@@ -1,0 +1,17 @@
+id: katana-crawl
+binary: katana
+category: web
+phase: 2
+description:
+  en: Crawls the target and writes discovered endpoints as JSON lines.
+  pl: Przeszukuje cel i zapisuje odkryte endpointy jako linie JSON.
+args: ["-u", "{target}", "-silent", "-jsonl", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 1800
+tags: [crawl, http, endpoints]
+references:
+  - https://github.com/projectdiscovery/katana

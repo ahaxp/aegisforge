@@ -1,0 +1,17 @@
+id: dalfox-xss
+binary: dalfox
+category: vulnerability
+phase: 3
+description:
+  en: Tests URL parameters for reflected and DOM cross-site scripting.
+  pl: Testuje parametry URL pod kątem reflected i DOM cross-site scripting.
+args: ["url", "{target}", "--silence", "--output", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 1800
+tags: [xss, injection, intrusive]
+references:
+  - https://github.com/hahwul/dalfox

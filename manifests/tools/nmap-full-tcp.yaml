@@ -1,0 +1,17 @@
+id: nmap-full-tcp
+binary: nmap
+category: network-discovery
+phase: 2
+description:
+  en: Full 65535-port TCP scan with service detection. Slow by design.
+  pl: Pełny skan TCP 65535 portów z detekcją usług. Wolny z założenia.
+args: ["-sT", "-sV", "-p-", "-Pn", "-oX", "{output}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: nmap-xml
+timeout_secs: 3600
+tags: [tcp, ports, full, slow]
+references:
+  - https://nmap.org/book/man-port-scanning-basics.html

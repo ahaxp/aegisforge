@@ -1,0 +1,17 @@
+id: naabu-top1000
+binary: naabu
+category: network-discovery
+phase: 1
+description:
+  en: Fast SYN/CONNECT discovery of the top 1000 ports.
+  pl: Szybkie wykrywanie 1000 najpopularniejszych portów (SYN/CONNECT).
+args: ["-host", "{target}", "-top-ports", "1000", "-silent", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 600
+tags: [tcp, ports, fast]
+references:
+  - https://github.com/projectdiscovery/naabu

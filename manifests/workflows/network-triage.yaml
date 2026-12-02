@@ -1,0 +1,10 @@
+name: network-triage
+description:
+  en: TCP top-ports inventory followed by a focused UDP pass.
+  pl: Inwentaryzacja TCP najpopularniejszych portów, potem wybrany zakres UDP.
+steps:
+  - id: tcp
+    tool: nmap-top1000
+  - id: udp
+    tool: nmap-udp-top
+    needs: [tcp]

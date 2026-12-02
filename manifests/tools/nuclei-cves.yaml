@@ -1,0 +1,17 @@
+id: nuclei-cves
+binary: nuclei
+category: vulnerability
+phase: 3
+description:
+  en: Runs only CVE templates against the target.
+  pl: Uruchamia wyłącznie szablony CVE przeciwko celowi.
+args: ["-u", "{target}", "-t", "cves/", "-jsonl", "-silent", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: nuclei-jsonl
+timeout_secs: 3600
+tags: [cve, vulnerabilities]
+references:
+  - https://github.com/projectdiscovery/nuclei-templates

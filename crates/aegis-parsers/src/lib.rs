@@ -1,10 +1,160 @@
 //! AegisForge output normalizers.
 //!
 //! Each tool speaks a different dialect. Parsers in this crate translate raw
-//! output (Nmap XML, JSON-lines scanners, PCAP captures) into the shared
-//! domain model from [`aegis_core::model`].
+//! output into the shared domain model so reports and the store never have to
+//! know whether a record came from Nmap, httpx, nuclei, ffuf or a capture.
+//!
+//! ```no_run
+//! use aegis_parsers::{parse_output, ParseContext};
+//! use aegis_core::registry::OutputFormat;
+//!
+//! let context = ParseContext::new("nmap-top1000", "192.0.2.10");
+//! let text = std::fs::read_to_string("scan.xml")?;
+//! let normalized = parse_output(OutputFormat::NmapXml, &text, &context)?;
+//! println!("{} services", normalized.services.len());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
-/// Returns the parser crate version.
-pub fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+pub mod error;
+pub mod jsonl;
+pub mod nmap;
+pub mod pcap;
+
+use std::collections::BTreeSet;
+use std::net::IpAddr;
+
+use aegis_core::model::{Asset, AssetKind, Finding, Service};
+use aegis_core::registry::OutputFormat;
+
+pub use error::ParseError;
+pub use jsonl::{parse_ffuf_json, parse_httpx_jsonl, parse_nuclei_jsonl};
+pub use nmap::parse_nmap_xml;
+pub use pcap::{summarize_pcap, summarize_pcap_file, PcapSummary, Talker};
+
+/// Attribution for everything produced by one parser invocation.
+#[derive(Debug, Clone)]
+pub struct ParseContext {
+    /// Manifest id of the tool that produced the output.
+    pub tool_id: String,
+    /// Target the tool ran against, recorded on findings.
+    pub target: String,
+}
+
+impl ParseContext {
+    /// Creates a context.
+    pub fn new(tool_id: impl Into<String>, target: impl Into<String>) -> Self {
+        ParseContext {
+            tool_id: tool_id.into(),
+            target: target.into(),
+        }
+    }
+}
+
+/// Everything a parser extracted from one output file.
+#[derive(Debug, Clone, Default)]
+pub struct ParseOutput {
+    /// Hosts, addresses, domains and URLs.
+    pub assets: Vec<Asset>,
+    /// Open ports and detected services.
+    pub services: Vec<Service>,
+    /// Observations and weaknesses.
+    pub findings: Vec<Finding>,
+    seen_assets: BTreeSet<String>,
+}
+
+impl ParseOutput {
+    /// Adds an asset unless the same `kind:value` was already produced.
+    pub fn push_asset(&mut self, kind: AssetKind, value: &str, tool_id: &str) {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let key = format!("{}:{}", kind.as_str(), trimmed.to_ascii_lowercase());
+        if self.seen_assets.insert(key) {
+            self.assets.push(Asset::new(kind, trimmed, tool_id));
+        }
+    }
+
+    /// Merges another parse result into this one.
+    pub fn merge(&mut self, other: ParseOutput) {
+        for asset in other.assets {
+            self.push_asset(asset.kind, &asset.value, &asset.source_tool);
+        }
+        self.services.extend(other.services);
+        self.findings.extend(other.findings);
+    }
+
+    /// Whether the parser extracted nothing at all.
+    pub fn is_empty(&self) -> bool {
+        self.assets.is_empty() && self.services.is_empty() && self.findings.is_empty()
+    }
+
+    /// Concise `(assets, services, findings)` counts for CLI output.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        (self.assets.len(), self.services.len(), self.findings.len())
+    }
+}
+
+/// Guesses the asset kind for a bare host or URL from tool output.
+pub fn classify_asset(value: &str) -> Option<AssetKind> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.contains("://") {
+        return Some(AssetKind::Url);
+    }
+    if trimmed.parse::<IpAddr>().is_ok() {
+        return Some(AssetKind::Ip);
+    }
+    let host = trimmed
+        .split_once(':')
+        .map(|(host, _)| host)
+        .unwrap_or(trimmed);
+    if host.contains('.') && !host.contains('/') && !host.contains(' ') {
+        return Some(AssetKind::Domain);
+    }
+    None
+}
+
+/// Normalizes output according to the manifest's declared format.
+pub fn parse_output(
+    format: OutputFormat,
+    text: &str,
+    context: &ParseContext,
+) -> Result<ParseOutput, ParseError> {
+    match format {
+        OutputFormat::NmapXml => parse_nmap_xml(text, context),
+        OutputFormat::HttpxJsonl => parse_httpx_jsonl(text, context),
+        OutputFormat::NucleiJsonl => parse_nuclei_jsonl(text, context),
+        OutputFormat::FfufJson => parse_ffuf_json(text, context),
+        OutputFormat::Text => Ok(ParseOutput::default()),
+    }
+}
+
+/// Parser crate version.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_assets() {
+        assert_eq!(classify_asset("https://example.com"), Some(AssetKind::Url));
+        assert_eq!(classify_asset("192.0.2.10"), Some(AssetKind::Ip));
+        assert_eq!(classify_asset("example.com:443"), Some(AssetKind::Domain));
+        assert_eq!(classify_asset("not a host"), None);
+    }
+
+    #[test]
+    fn assets_are_deduplicated_per_output() {
+        let mut output = ParseOutput::default();
+        output.push_asset(AssetKind::Domain, "Example.com", "httpx");
+        output.push_asset(AssetKind::Domain, "example.com", "nuclei");
+        assert_eq!(output.assets.len(), 1);
+        assert_eq!(output.counts(), (1, 0, 0));
+    }
 }

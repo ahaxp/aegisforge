@@ -1,0 +1,13 @@
+name: quick-web-check
+description:
+  en: Fast triage for a single web target - probe, server checks, CVE templates.
+  pl: Szybki triage pojedynczego celu WWW - probe, testy serwera, szablony CVE.
+steps:
+  - id: probe
+    tool: httpx-probe
+  - id: server
+    tool: nikto-scan
+    needs: [probe]
+  - id: cves
+    tool: nuclei-cves
+    needs: [probe]

@@ -1,0 +1,16 @@
+id: openssl-cert
+binary: openssl
+category: tls
+phase: 1
+description:
+  en: Dumps the certificate chain presented on port 443.
+  pl: Zrzuca łańcuch certyfikatów prezentowany na porcie 443.
+args: ["s_client", "-connect", "{target}:443", "-servername", "{target}", "-showcerts"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output:
+  format: text
+timeout_secs: 120
+tags: [tls, certificates]
+references:
+  - https://docs.openssl.org/master/man1/openssl-s_client/

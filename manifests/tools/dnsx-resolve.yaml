@@ -1,0 +1,17 @@
+id: dnsx-resolve
+binary: dnsx
+category: dns
+phase: 1
+description:
+  en: Resolves A records for a domain and prints the response records.
+  pl: Rozwiązuje rekordy A dla domeny i wypisuje odpowiedzi.
+args: ["-d", "{target}", "-a", "-resp", "-silent", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 300
+tags: [dns, resolution]
+references:
+  - https://github.com/projectdiscovery/dnsx

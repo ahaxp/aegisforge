@@ -1,0 +1,17 @@
+id: whatweb-fingerprint
+binary: whatweb
+category: web
+phase: 1
+description:
+  en: Aggressive web technology fingerprinting with a JSON log.
+  pl: Agresywne odciskanie technologii webowych z logiem JSON.
+args: ["-a", "3", "{target}", "--log-json={output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 300
+tags: [http, fingerprint]
+references:
+  - https://github.com/urbanadventurer/WhatWeb

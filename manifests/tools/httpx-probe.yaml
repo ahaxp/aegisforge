@@ -1,0 +1,18 @@
+id: httpx-probe
+binary: httpx
+category: web
+phase: 1
+description:
+  en: Probes HTTP(S) endpoints and records status, title, server and technologies.
+  pl: Sonduje endpointy HTTP(S) i zapisuje status, tytuł, serwer i technologie.
+args:
+  ["-u", "{target}", "-silent", "-json", "-tech-detect", "-status-code", "-title", "-web-server", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: httpx-jsonl
+timeout_secs: 600
+tags: [http, fingerprint, web]
+references:
+  - https://github.com/projectdiscovery/httpx

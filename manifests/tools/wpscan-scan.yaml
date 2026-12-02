@@ -1,0 +1,17 @@
+id: wpscan-scan
+binary: wpscan
+category: cms
+phase: 2
+description:
+  en: WordPress enumeration and vulnerability lookup, JSON output.
+  pl: Enumeracja WordPressa i sprawdzanie podatności, wynik JSON.
+args: ["--url", "{target}", "--format", "json", "--output", "{output}", "--no-banner"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 1800
+tags: [wordpress, cms, enumeration]
+references:
+  - https://github.com/wpscanteam/wpscan

@@ -1,0 +1,19 @@
+name: web-recon
+description:
+  en: Subdomain discovery, resolution, HTTP probing, template checks and content discovery.
+  pl: Odkrywanie subdomen, resolucja, sondowanie HTTP, szablony i odkrywanie zasobów.
+steps:
+  - id: subdomains
+    tool: subfinder-enum
+  - id: resolve
+    tool: dnsx-resolve
+    needs: [subdomains]
+  - id: probe
+    tool: httpx-probe
+    needs: [resolve]
+  - id: templates
+    tool: nuclei-scan
+    needs: [probe]
+  - id: content
+    tool: ffuf-content
+    needs: [probe]
