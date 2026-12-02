@@ -22,8 +22,9 @@ i gotowy do raportu.
   powstaje.
 - **Zero powłoki.** Narzędzia uruchamiane są przez `Command::new` z owned
   `Vec<String>`. Bez interpolacji, bez potoków, bez `sh -c`.
-- **Narzędzia deklaratywne.** 200–300 narzędzi to manifesty YAML, nie moduły
-  w Rust. Dodanie narzędzia to jeden mały plik do review.
+- **Narzędzia deklaratywne.** Każde narzędzie to manifest YAML, nie moduł
+  w Rust. Dodanie kolejnego to jeden mały plik do review — drzewo skaluje się
+  do 200–300 manifestów z założeń projektu.
 - **Jedna baza.** Przebiegi, hosty, usługi, findings i artefakty trafiają do
   wbudowanego, transakcyjnego magazynu — raport jest zapytaniem, nie zbieraniem
   plików z `~/skany`.
@@ -118,6 +119,10 @@ cargo test --workspace        # testy jednostkowe i integracyjne
 cargo clippy --workspace --all-targets
 cargo fmt --check
 ```
+
+Na Windows potrzebny jest toolchain MSVC z workloadem C++ Visual Studio albo
+pełny MinGW-w64 (`gcc`, `as`, `dlltool`, `ld`) w `PATH`; szczegóły w
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#build-environment).
 
 Workspace zabrania `unsafe` i ostrzega przed `unwrap`, `expect`, `dbg!`
 i `todo!` w kodzie bibliotek, bo skaner, który panikuje na uszkodzonym pliku

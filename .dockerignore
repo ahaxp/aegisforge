@@ -1,0 +1,10 @@
+target
+.git
+.github
+data
+reports
+.toolchain
+.tmp
+.probe
+*.db
+*.redb

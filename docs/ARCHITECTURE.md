@@ -1,0 +1,139 @@
+# AegisForge architecture
+
+AegisForge is a single binary that runs authorized security tooling from
+declarative YAML manifests. This document explains how the pieces fit, which
+invariants the engine relies on, and why a few implementation choices differ
+from the original v1.0 design notes.
+
+## Goals and non-goals
+
+**Goals**
+
+- Make an engagement reproducible: scope file in, evidence and report out.
+- Keep the dangerous part small: one scope guard, one process runner.
+- Make tool definitions reviewable data, not code.
+- Keep crates small enough that a human or an assistant can work on one
+  without loading the whole workspace into context.
+
+**Non-goals**
+
+- A replacement for project management, reporting suites or a SIEM.
+- Exploitation automation. The catalog stops at assessment and discovery.
+- Hiding what happens. Every process launch is audited, every argument vector
+  is validated and every artifact is hashed.
+
+## Workspace
+
+| Crate | Responsibility |
+| --- | --- |
+| `aegis-core` | Scope guard, shell-free runner, manifest schema/registry, workflow DAG, PL/EN catalog, audit log, configuration, domain model, SHA-256 helpers |
+| `aegis-db` | Embedded transactional store: schema version, repository API, deduplication, engagement statistics |
+| `aegis-parsers` | Normalizers for Nmap XML, httpx/nuclei/ffuf JSON, and PCAP/PCAPNG summaries |
+| `aegis-cli` | `aegis` binary: clap command surface, command implementations, Markdown/HTML reports, ratatui dashboard |
+
+Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
+`aegis-parsers`) and (`aegis-db`, `aegis-parsers`) → `aegis-core`. No crate in
+the workspace depends on the CLI.
+
+## Safety model
+
+1. **Deny by default.** `ScopeGuard::check` returns `Allowed` only for an exact
+   IP match, an address inside an authorized CIDR, a fully contained network,
+   an exact domain, or a subdomain of a `*.` wildcard rule. An expired
+   engagement denies everything. Malformed input is denied, never guessed.
+2. **No shell.** `runner::run` calls `Command::new(program).args(&args)` with an
+   owned `Vec<String>`. There is no `sh -c`, no string concatenation and no
+   redirection. Manifest arguments containing `$`, backticks, `|`, `&`, `;`,
+   `>` or `<` are rejected at load time.
+3. **Typed placeholders.** Values are validated per kind before rendering.
+   A `scope_target` cannot start with `-` (argument injection) or contain
+   whitespace; every value is capped at 4096 bytes and checked for control
+   characters.
+4. **Bounded execution.** Every manifest declares a timeout (1 second to 24
+   hours). Timed-out children are killed and reaped; stdout/stderr are drained
+   on separate threads so a chatty tool cannot deadlock the parent.
+5. **Evidence, not vibes.** stdout, stderr and the rendered command are written
+   to `data/runs/<run id>/`; parsed artifacts get a SHA-256. The audit log is
+   append-only JSON-lines.
+6. **Authorized use.** The scope guard is a rail, not a license. Rules of
+   engagement and the law still apply; see `SECURITY.md`.
+
+## Run lifecycle
+
+1. `App::load` resolves `aegis.toml` (or defaults) and the language override.
+2. The registry parses every manifest in `manifests/tools` and validates ids,
+   binaries, phases, timeouts, placeholders and shell metacharacters.
+3. The scope file is deserialized and compiled; invalid domains fail before
+   any command is built.
+4. `Execution::execute` checks the target, refuses denials (the run is stored
+   with status `blocked`), renders the argv template, and writes
+   `command.txt`.
+5. With `--dry-run` the run is stored as `planned` and nothing is spawned.
+6. Otherwise the process runs with its manifest timeout. Output is captured,
+   hashed and recorded.
+7. The declared parser normalizes the output; assets are deduplicated by
+   `kind:value`, services and findings are appended, and the run's final status
+   is persisted.
+8. `aegis report` renders the store snapshot; `aegis tui` shows the same data
+   interactively.
+
+## Storage
+
+The store is an embedded, transactional key/value database (`redb`) with six
+tables: `meta`, `runs`, `assets`, `services`, `findings`, `artifacts` (see
+`crates/aegis-db/src/schema.rs`). Values are JSON documents from the shared
+domain model, keyed by stable identifiers, so evidence can be inspected without
+the tool. The schema version lives in `meta`; a store written by a newer build
+is refused instead of being silently downgraded.
+
+**Why not SQLite?** The v1.0 notes named SQLite (`sqlx`). This build uses a
+pure-Rust engine instead so `cargo test` stays hermetic on machines without a C
+toolchain: the bundled SQLite build needs a working C compiler, and linking
+`rusqlite` also implies native build scripts. The repository API is small
+enough that swapping the backend later only touches `aegis-db`.
+
+## Invariants
+
+- No `unsafe` in first-party crates (`unsafe_code = "forbid"` at workspace
+  level); third-party engines encapsulate their own.
+- Public domain types own their data (`String`, `Vec<T>`); no borrowed
+  lifetimes in the model, scope, registry or storage APIs.
+- Deterministic ordering: tools sort by phase then id, findings by severity
+  then recency, workflow order is a stable topological sort.
+- Manifests are data. A manifest cannot add a step, call a shell or change the
+  argument vector of another tool.
+- Every user-facing message exists in Polish and English; the catalog test
+  enforces non-empty entries and unique keys.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success (including a dry run) |
+| `1` | Unexpected error (I/O, store, parse of configuration) |
+| `2` | Invalid configuration or manifest; `tools validate` failure |
+| `3` | Target denied by the scope guard (no process spawned) |
+| `4` | Tool failed, timed out or could not be spawned |
+
+## Build environment
+
+`cargo test --workspace` is the contract. On Windows, two toolchain setups are
+common:
+
+- **MSVC toolchain** (`stable-x86_64-pc-windows-msvc`) with the Visual Studio
+  C++ workload and a Windows SDK.
+- **GNU toolchain** with MinGW-w64 (`gcc`, `as`, `dlltool`, `ld`) on `PATH`.
+  The binutils bundled inside a rustup GNU sysroot are a stripped subset and
+  cannot generate the import libraries some crates need.
+
+Nothing in the project requires a C compiler; the requirement comes from the
+linker only.
+
+## Extending
+
+- **New tool:** add `manifests/tools/<id>.yaml`, run `aegis tools validate`,
+  then a `--dry-run` against a lab target.
+- **New output dialect:** add a parser in `aegis-parsers`, a variant in
+  `OutputFormat`, and a file-name mapping in `aegis-cli`.
+- **New workflow:** add `manifests/workflows/<name>.yaml`; the DAG must be
+  acyclic and every step must reference a known tool.

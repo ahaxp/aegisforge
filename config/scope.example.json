@@ -1,0 +1,8 @@
+{
+  "engagement": "LAB-2026-001",
+  "authorized_by": "replace with the person who signed the rules of engagement",
+  "expires_at": null,
+  "cidrs": ["192.0.2.0/24", "2001:db8::/48"],
+  "ips": [],
+  "domains": ["example.com", "*.lab.example.com"]
+}

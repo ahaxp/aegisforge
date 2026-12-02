@@ -1,0 +1,12 @@
+# Copy to aegis.toml (or run `aegis init`) and adjust the paths.
+# All relative paths are resolved against the directory containing this file.
+
+language = "pl"                       # "pl" or "en"
+db_path = "data/aegis.redb"           # embedded findings store
+manifests_dir = "manifests/tools"
+workflows_dir = "manifests/workflows"
+scope_path = "scope.json"             # written authorization for the engagement
+data_dir = "data"                     # run evidence and audit log
+reports_dir = "reports"
+default_timeout_secs = 600
+allow_binaries = []                   # empty = trust the manifests' binaries

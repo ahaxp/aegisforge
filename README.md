@@ -23,8 +23,9 @@ other way around:
   of CIDRs, IPs and domains. Out-of-scope means the process is never spawned.
 - **No shell, ever.** Tools are started with `Command::new` and an owned
   `Vec<String>`. No interpolation, no pipes, no `sh -c`.
-- **Declarative tools.** ~200–300 tools are YAML manifests, not Rust modules.
-  Adding a tool is a pull request with one small file, reviewable in a minute.
+- **Declarative tools.** Every tool is a YAML manifest, not a Rust module.
+  Adding one is a pull request with a single small file, reviewable in a
+  minute; the tree scales to the 200–300 manifests the design calls for.
 - **One store.** Runs, assets, services, findings and artifacts land in an
   embedded, transactional store, so reports are a query, not a scavenger hunt
   through `~/scans`.
@@ -119,6 +120,11 @@ cargo test --workspace        # unit + integration tests
 cargo clippy --workspace --all-targets
 cargo fmt --check
 ```
+
+On Windows either the MSVC toolchain with the Visual Studio C++ workload or a
+GNU toolchain with a complete MinGW-w64 (`gcc`, `as`, `dlltool`, `ld`) on
+`PATH` is required; see
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#build-environment).
 
 The engine forbids `unsafe` at the workspace level and lints against `unwrap`,
 `expect`, `dbg!` and `todo!` in library code, because a scanner that panics on
