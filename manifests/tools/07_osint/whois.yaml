@@ -1,0 +1,28 @@
+id: whois
+binary: whois
+category: osint
+phase: 1
+name:
+  en: "whois — registration lookup"
+  pl: "whois — odczyt rejestracji domeny"
+description:
+  en: "Prints registrar, dates and nameservers for a domain or address block."
+  pl: "Wypisuje rejestratora, daty i serwery nazw dla domeny lub bloku adresów."
+install: { apt: whois, brew: whois, pacman: whois }
+risk_level: low
+requires_scope: true
+default_profile: lookup
+profiles:
+  lookup:
+    description:
+      en: "Standard registration query on stdout."
+      pl: "Standardowe zapytanie o rejestrację na stdout."
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output:
+  format: text
+timeout_secs: 60
+tags: [osint, registration, passive]
+references:
+  - https://www.rfc-editor.org/rfc/rfc3912

@@ -259,7 +259,12 @@ fn executable_extensions() -> Vec<String> {
 
 /// Builds the `--version` plan for the doctor command.
 pub fn version_plan(program: &str) -> CommandPlan {
-    CommandPlan::new(program.to_string(), vec!["--version".to_string()])
+    version_plan_with(program, "--version")
+}
+
+/// Builds a version probe using the flag a manifest declares.
+pub fn version_plan_with(program: &str, version_arg: &str) -> CommandPlan {
+    CommandPlan::new(program.to_string(), vec![version_arg.to_string()])
 }
 
 #[cfg(test)]

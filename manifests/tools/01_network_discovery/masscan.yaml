@@ -1,0 +1,30 @@
+id: masscan
+binary: masscan
+category: network-discovery
+phase: 1
+name:
+  en: "Masscan — asynchronous port scanner"
+  pl: "Masscan — asynchroniczny skaner portów"
+description:
+  en: "Very fast full-port sweep. Needs root, sends raw packets and can saturate a link."
+  pl: "Bardzo szybki przegląd wszystkich portów. Wymaga roota, wysyła surowe pakiety i może wysycić łącze."
+install: { apt: masscan, brew: masscan, pacman: masscan }
+risk_level: high
+requires_scope: true
+default_profile: full_sweep
+profiles:
+  full_sweep:
+    description:
+      en: "All TCP ports at a conservative 1000 packets per second."
+      pl: "Wszystkie porty TCP przy zachowawczych 1000 pakietach na sekundę."
+    args: ["{target}", "-p", "0-65535", "--rate", "1000", "-oX", "{output}"]
+    timeout_secs: 1800
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: nmap-xml
+timeout_secs: 1800
+tags: [tcp, ports, fast, privileges]
+references:
+  - https://github.com/robertdavidgraham/masscan

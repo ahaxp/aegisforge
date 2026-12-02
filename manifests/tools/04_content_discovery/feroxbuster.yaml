@@ -1,0 +1,31 @@
+id: feroxbuster
+binary: feroxbuster
+category: content-discovery
+phase: 2
+name:
+  en: "feroxbuster — recursive content discovery"
+  pl: "feroxbuster — rekurencyjne odkrywanie zasobów"
+description:
+  en: "Recursive content discovery with one JSON object per response."
+  pl: "Rekurencyjne odkrywanie zasobów z obiektem JSON dla każdej odpowiedzi."
+install: { brew: feroxbuster }
+risk_level: medium
+requires_scope: true
+default_profile: recursive
+profiles:
+  recursive:
+    description:
+      en: "Quiet recursive scan without state files."
+      pl: "Cichy skan rekurencyjny bez plików stanu."
+    args:
+      ["-u", "{target}", "-w", "{wordlist}", "-q", "--json", "-o", "{output}", "--no-state"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+  wordlist: { kind: wordlist, required: true }
+output:
+  format: text
+timeout_secs: 1800
+tags: [brute-force, content-discovery, wordlist]
+references:
+  - https://github.com/epi052/feroxbuster

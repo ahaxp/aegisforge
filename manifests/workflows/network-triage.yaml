@@ -4,7 +4,9 @@ description:
   pl: Inwentaryzacja TCP najpopularniejszych portów, potem wybrany zakres UDP.
 steps:
   - id: tcp
-    tool: nmap-top1000
+    tool: nmap
+    profile: top1000
   - id: udp
-    tool: nmap-udp-top
+    tool: nmap
+    profile: udp_top
     needs: [tcp]

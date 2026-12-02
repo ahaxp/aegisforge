@@ -65,6 +65,14 @@ pub enum ManifestError {
     UnsafeValue { name: String, reason: String },
     #[error("placeholder {{{0}}} is declared but never used in args")]
     UnusedPlaceholder(String),
+    #[error("tool {id} has no profile named {profile:?} (available: {available})")]
+    UnknownProfile {
+        id: String,
+        profile: String,
+        available: String,
+    },
+    #[error("tool {0} declares several profiles but no default_profile")]
+    NoDefaultProfile(String),
 }
 
 /// Problems while compiling or checking a target scope file.

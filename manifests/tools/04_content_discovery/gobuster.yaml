@@ -1,0 +1,31 @@
+id: gobuster
+binary: gobuster
+category: content-discovery
+phase: 2
+name:
+  en: "Gobuster — directory brute-forcing"
+  pl: "Gobuster — zgadywanie katalogów"
+description:
+  en: "Directory and file brute-forcing with a wordlist."
+  pl: "Zgadywanie katalogów i plików z użyciem wordlisty."
+install: { apt: gobuster, brew: gobuster }
+risk_level: medium
+requires_scope: true
+default_profile: dirs
+profiles:
+  dirs:
+    description:
+      en: "Directory mode, quiet, results written to a file."
+      pl: "Tryb katalogów, cicho, wyniki do pliku."
+    args: ["dir", "-u", "{target}", "-w", "{wordlist}", "-q", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+  wordlist: { kind: wordlist, required: true }
+output:
+  format: text
+timeout_secs: 1800
+version_arg: "version"
+tags: [brute-force, content-discovery, wordlist]
+references:
+  - https://github.com/OJ/gobuster

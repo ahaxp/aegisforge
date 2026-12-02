@@ -1,27 +1,63 @@
 # Manifest reference
 
-A manifest is a reviewed YAML file under `manifests/tools/`. It names a
-binary, a fixed argument template and the placeholders the operator may fill.
-It cannot execute code, spawn a shell or reference another manifest.
+A manifest is a reviewed YAML file below `manifests/tools/`. It names a
+binary, one or more named argument templates ("profiles") and the
+placeholders the operator may fill. It cannot execute code, spawn a shell or
+reference another manifest.
+
+One tool is one file, and category directories keep a large catalog
+navigable:
+
+```text
+manifests/tools/
+├── 01_network_discovery/nmap.yaml
+├── 02_dns/subfinder.yaml
+├── 03_web/httpx.yaml
+├── 04_content_discovery/ffuf.yaml
+├── 05_vulnerability/nuclei.yaml
+├── 06_tls/testssl.yaml
+└── 07_osint/whois.yaml
+```
+
+The loader walks the tree recursively (up to four levels), so the directory
+names are a filing convention, not code. A new category is a new folder.
 
 ## Tool manifest
 
 ```yaml
-id: nmap-top1000
+id: nmap
 binary: nmap
 category: network-discovery
 phase: 1
+name:
+  en: "Nmap — network mapper and service auditor"
+  pl: "Nmap — skaner sieci i audytor usług"
 description:
-  en: TCP connect scan of the top 1000 ports with service detection.
-  pl: Skan TCP 1000 najpopularniejszych portów z detekcją usług.
-args: ["-sT", "-sV", "--top-ports", "1000", "-Pn", "-oX", "{output}", "{target}"]
+  en: Discovers live hosts, open ports and service versions; writes nmap XML.
+  pl: Wykrywa aktywne hosty, otwarte porty i wersje usług; zapisuje XML nmap.
+install: { apt: nmap, brew: nmap, pacman: nmap }
+risk_level: medium
+requires_scope: true
+default_profile: top1000
+profiles:
+  top1000:
+    description:
+      en: TCP connect scan of the top 1000 ports with service detection.
+      pl: Skan TCP 1000 najpopularniejszych portów z detekcją usług.
+    args: ["-sT", "-sV", "--top-ports", "1000", "-Pn", "-oX", "{output}", "{target}"]
+  full_tcp:
+    description:
+      en: Full 65535-port TCP scan with service detection; slow by design.
+      pl: Pełny skan TCP 65535 portów z detekcją usług; wolny z założenia.
+    args: ["-sT", "-sV", "-p-", "-Pn", "-oX", "{output}", "{target}"]
+    timeout_secs: 3600
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
 output:
   format: nmap-xml
 timeout_secs: 900
-tags: [tcp, ports, services]
+tags: [tcp, udp, ports, services]
 references:
   - https://nmap.org/book/man.html
 ```
@@ -30,18 +66,44 @@ references:
 | --- | --- | --- |
 | `id` | yes | lowercase kebab-case, unique in the registry |
 | `binary` | yes | bare executable name (letters, digits, `-`, `_`, `.`, `+`); no paths |
-| `category` | yes | free-form grouping label, non-empty |
+| `category` | yes | grouping label, non-empty |
 | `phase` | yes | 1–5 (1 recon, 2 enumeration, 3 assessment, …) |
+| `name.en` / `.pl` | yes | short display name, both languages |
 | `description.en` / `.pl` | yes | both non-empty; used by `tools list` and the TUI |
-| `args` | yes | non-empty template; no shell metacharacters |
+| `profiles` | yes | one or more named argument templates |
+| `default_profile` | several profiles | must name one of `profiles` |
 | `placeholders` | no | map of `name → { kind, required }` |
 | `output.format` | no | `nmap-xml`, `httpx-jsonl`, `nuclei-jsonl`, `ffuf-json`, `text` |
-| `timeout_secs` | no | 1–86400, default 600 |
+| `version_arg` | no | flag for `doctor`, default `--version` |
+| `install` | no | `apt` / `brew` / `pacman` hints shown when the binary is missing |
+| `risk_level` | no | `low`, `medium` (default) or `high` |
+| `requires_scope` | no | default `true`; a tool without a `scope_target` must set `false` |
+| `timeout_secs` | no | 1–86400, default 600; a profile can override it |
 | `tags` | no | free-form labels for filtering and review |
 | `references` | no | advisory links copied into findings where relevant |
 | `requires` | no | extra binaries the tool needs, shown by `doctor` |
 
-### Placeholders
+## Profiles
+
+A profile is an argument template plus its own bilingual description. It is
+how one binary covers several techniques without duplicating the tool entry:
+
+```bash
+aegis run nmap --profile safe_discovery --target 192.0.2.10 --dry-run
+aegis run nuclei --profile cves --target https://lab.example --dry-run
+aegis tools show nmap        # every profile, rendered as YAML
+```
+
+- `aegis run <id>` uses `default_profile`. A tool with several profiles and no
+  `default_profile` fails `tools validate`; nothing is guessed.
+- `aegis tools list` prints `top1000* +3` — the default profile and how many
+  others exist. `tools show` prints the full set.
+- `timeout_secs` inside a profile overrides the tool-level timeout.
+- Required placeholders must appear in **every** profile, so a profile can
+  never render a command with a hole in it.
+- Workflow steps select a profile with `profile:`.
+
+## Placeholders
 
 | Kind | Intended value | Extra validation |
 | --- | --- | --- |
@@ -53,19 +115,19 @@ references:
 Rendering rules:
 
 - `{name}` is replaced with the value for `name`; `{name}:443` works.
-- A placeholder used in `args` must be declared, and a declared *required*
-  placeholder must appear in `args`.
+- A placeholder used in `args` must be declared, and a declared placeholder
+  must be used by at least one profile.
 - Required values must be supplied. Missing values are reported by name.
 - Templates with `$`, backticks, `|`, `&`, `;`, `>` or `<` are rejected when
   the registry loads, before any process exists.
 - If a manifest declares an `output` file but no `output` placeholder, the
-  parser reads stdout instead (useful for `dig`, `openssl`, `sqlmap`).
+  parser reads stdout instead (useful for `dig`, `whois`, `sqlmap`).
 
-### Output formats
+## Output formats
 
 | Format | Producer | Normalized into |
 | --- | --- | --- |
-| `nmap-xml` | `nmap -oX` | assets (IP/domain), open services |
+| `nmap-xml` | `nmap -oX`, `masscan -oX` | assets (IP/domain), open services |
 | `httpx-jsonl` | `httpx -json` | URL/domain assets, info findings per endpoint |
 | `nuclei-jsonl` | `nuclei -jsonl` | findings with severity, references, evidence |
 | `ffuf-json` | `ffuf -of json` | URL assets, info findings per hit |
@@ -82,20 +144,24 @@ description:
   pl: Odkrywanie subdomen, resolucja, sondowanie HTTP i odkrywanie zasobów.
 steps:
   - id: subdomains
-    tool: subfinder-enum
+    tool: subfinder
   - id: probe
-    tool: httpx-probe
+    tool: httpx
     needs: [subdomains]
   - id: content
-    tool: ffuf-content
+    tool: ffuf
     needs: [probe]
     inputs:
       wordlist: /usr/share/wordlists/common.txt
+  - id: cves
+    tool: nuclei
+    profile: cves
+    needs: [probe]
 ```
 
 - `steps[].id` must be unique; `needs` must reference existing steps.
-- `tool` must exist in the registry; `inputs` keys must be declared
-  placeholders of that tool.
+- `tool` must exist in the registry; `profile` must exist on that tool.
+- `inputs` keys must be declared placeholders of that tool.
 - Cycles are rejected by validation, not discovered at run time.
 - Execution order is a stable topological sort; ties keep declaration order.
 - The engine supplies `target` and `output` for every step. `--wordlist`
@@ -103,31 +169,54 @@ steps:
 - A denial stops the workflow (`exit 3`). A failure stops the workflow unless
   `--keep-going` is passed (`exit 4`).
 
-## Catalog scale
+## Scaling to 200–300 tools
 
-The v1.0 notes target 200–300 tools. This repository ships a reviewed starter
-catalog of 21 tools instead of hundreds of untested entries: a manifest that
-points at the wrong flag produces broken evidence, which is worse than a
-missing manifest. Growing the catalog is one file per tool — that is the whole
-point of the architecture — and `aegis tools validate` plus a dry run are the
-review gate.
+The point of this schema is that the 200th tool costs one YAML file and no
+Rust code. There is no `run_nmap()`, `run_ffuf()` or match arm per tool:
 
-Recommended review checklist for a new manifest:
+1. **One file per tool, one entry per technique.** Adding a profile to
+   `nmap.yaml` is cheaper than a second manifest that repeats the binary and
+   category.
+2. **Category folders instead of a flat directory.** `manifests/tools/` is walked
+   recursively, so `08_cloud/` or `09_wireless/` is a new directory, not a code
+   change.
+3. **Everything is data.** Binary, flags, timeout, risk, install hints, parser
+   and bilingual text live in YAML; the registry validates the whole tree in
+   one pass (`aegis tools validate` prints how long it took).
+4. **Availability is discovered, not hard-coded.** `aegis doctor` resolves each
+   binary through `PATH`, probes it with the declared `version_arg` and, when it
+   is missing, prints the manifest's package-manager hint. `aegis tools list
+   --installed` filters the catalog to what this host can actually run.
+5. **Risk is visible.** `risk_level` is shown by `tools list` so a review can
+   sort the catalog by blast radius instead of guessing.
+6. **One review gate for every entry.** `aegis tools validate` plus a dry run
+   is the same gate for tool one and tool three hundred.
+
+The repository ships a reviewed starter catalog (25 tools, 30+ profiles)
+rather than hundreds of untested entries: a manifest with the wrong flag
+produces broken evidence, which is worse than a missing manifest. The loader
+is exercised against a generated 300-manifest tree in
+`crates/aegis-core/src/registry.rs`, so the scaling claim is tested, not
+assumed.
+
+### Review checklist for a new manifest
 
 1. Does the binary exist in `PATH` (`aegis doctor`)?
 2. Do the flags match the installed version's help output?
-3. Is the timeout realistic for the target size?
+3. Is the timeout realistic for the target size (per profile if needed)?
 4. Does the tool write to `{output}` when one is declared?
 5. Is the declared `output.format` the dialect the tool actually writes?
-6. Would the tool need credentials or elevated privileges? Document it in the
-   description or `requires`.
+6. Would the tool need credentials or elevated privileges? Say so in the
+   description, `risk_level` or `requires`.
 7. Is the technique within the signed scope and rules of engagement?
 
-## Authoring tips
+### Authoring tips
 
 - Prefer explicit, non-interactive flags (`-batch`, `-silent`, `-no-banner`).
 - Keep `args` static; put every variable behind a typed placeholder.
 - Do not encode shell redirection; if a tool only prints to stdout, omit the
   `output` placeholder and let the engine capture stdout.
-- Use `aegis run <id> --target <lab target> --dry-run` to inspect the exact
-  argv before running anything.
+- Reuse a profile name for the same technique across tools (`enum`, `scan`,
+  `audit`) so `aegis run` feels predictable.
+- Use `aegis run <id> --profile <name> --target <lab target> --dry-run` to
+  inspect the exact argv before running anything.

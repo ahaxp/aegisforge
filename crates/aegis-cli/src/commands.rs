@@ -36,7 +36,7 @@ const EXIT_SCOPE: u8 = 3;
 const EXIT_RUN: u8 = 4;
 
 /// A manifest shipped as a starting point by `aegis init`.
-const DEMO_MANIFEST: &str = include_str!("../../../manifests/tools/nmap-top1000.yaml");
+const DEMO_MANIFEST: &str = include_str!("../../../manifests/tools/01_network_discovery/nmap.yaml");
 
 /// Routes a parsed command line to its implementation.
 pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
@@ -96,7 +96,7 @@ fn init(app: &App, args: InitArgs) -> Result<u8, CliError> {
         println!("{} {}", style::info(), scope_path.display());
     }
 
-    let demo_tool = app.resolve(&config.manifests_dir).join("nmap-top1000.yaml");
+    let demo_tool = app.resolve(&config.manifests_dir).join("nmap.yaml");
     if !demo_tool.is_file() {
         write_file(&demo_tool, DEMO_MANIFEST.as_bytes())?;
         println!("{} {}", style::info(), demo_tool.display());
@@ -109,7 +109,7 @@ fn init(app: &App, args: InitArgs) -> Result<u8, CliError> {
         scope_path.display()
     );
     println!("  2. Run `aegis doctor` to see which tools are installed.");
-    println!("  3. Try `aegis run nmap-top1000 --target 192.0.2.10 --dry-run`.");
+    println!("  3. Try `aegis run nmap --profile top1000 --target 192.0.2.10 --dry-run`.");
     Ok(EXIT_OK)
 }
 
@@ -133,13 +133,19 @@ fn doctor(app: &App) -> Result<u8, CliError> {
                 registry.len(),
                 app.resolve(&app.config.manifests_dir).display()
             );
-            let mut binaries: BTreeMap<String, usize> = BTreeMap::new();
+            let mut binaries: BTreeMap<String, (usize, &ToolManifest)> = BTreeMap::new();
             for tool in registry.iter() {
-                *binaries.entry(tool.binary.clone()).or_insert(0) += 1;
+                binaries
+                    .entry(tool.binary.clone())
+                    .and_modify(|entry| entry.0 += 1)
+                    .or_insert((1, tool));
             }
-            for (binary, count) in binaries {
+            for (binary, (count, manifest)) in binaries {
                 match runner::find_in_path(&binary) {
-                    Some(path) => match runner::version_line(&runner::version_plan(&binary)) {
+                    Some(path) => match runner::version_line(&runner::version_plan_with(
+                        &binary,
+                        &manifest.version_arg,
+                    )) {
                         Some(version) => println!(
                             "  {} {binary} ({count} tools) {} — {version}",
                             style::allow(),
@@ -148,19 +154,21 @@ fn doctor(app: &App) -> Result<u8, CliError> {
                         None => {
                             warnings += 1;
                             println!(
-                                "  {} {binary} ({count} tools) {} — --version failed; is this the right tool?",
+                                "  {} {binary} ({count} tools) {} — {} failed; is this the right tool?",
                                 style::warn(),
-                                style::dim(&path.display().to_string())
+                                style::dim(&path.display().to_string()),
+                                manifest.version_arg
                             );
                         }
                     },
                     None => {
                         warnings += 1;
-                        println!(
-                            "  {} {binary} ({count} tools) — {}",
-                            style::warn(),
-                            app.t("doctor.missing")
-                        );
+                        let hint = manifest
+                            .install
+                            .as_ref()
+                            .and_then(|hints| hints.hint())
+                            .unwrap_or_else(|| app.t("doctor.missing").to_string());
+                        println!("  {} {binary} ({count} tools) — {hint}", style::warn());
                     }
                 }
             }
@@ -274,25 +282,41 @@ fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
 
 fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
     match command {
-        ToolsCommand::Validate => match app.registry() {
-            Ok(registry) => {
-                println!("{} {} manifests valid", style::allow(), registry.len());
-                for (category, count) in registry.categories() {
-                    println!("  {category:<24} {count}");
+        ToolsCommand::Validate => {
+            let started = std::time::Instant::now();
+            match app.registry() {
+                Ok(registry) => {
+                    println!(
+                        "{} {} manifests / {} profiles valid in {} ms",
+                        style::allow(),
+                        registry.len(),
+                        registry.profile_count(),
+                        started.elapsed().as_millis()
+                    );
+                    for (category, count) in registry.categories() {
+                        println!("  {category:<24} {count}");
+                    }
+                    Ok(EXIT_OK)
                 }
-                Ok(EXIT_OK)
+                Err(error) => {
+                    println!("{} {error}", style::deny());
+                    Ok(EXIT_CONFIG)
+                }
             }
-            Err(error) => {
-                println!("{} {error}", style::deny());
-                Ok(EXIT_CONFIG)
-            }
-        },
+        }
         ToolsCommand::List {
             phase,
             category,
+            installed,
             json,
         } => {
             let registry = app.registry()?;
+            let mut available: BTreeMap<String, bool> = BTreeMap::new();
+            for tool in registry.iter() {
+                available
+                    .entry(tool.binary.clone())
+                    .or_insert_with(|| runner::find_in_path(&tool.binary).is_some());
+            }
             let selected: Vec<&ToolManifest> = registry
                 .iter()
                 .filter(|tool| phase.map(|phase| tool.phase == phase).unwrap_or(true))
@@ -302,6 +326,7 @@ fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
                         .map(|category| tool.category.eq_ignore_ascii_case(category))
                         .unwrap_or(true)
                 })
+                .filter(|tool| !installed || available.get(&tool.binary).copied().unwrap_or(false))
                 .collect();
             if json {
                 let encoded = serde_json::to_string_pretty(&selected)
@@ -314,22 +339,30 @@ fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
                 return Ok(EXIT_OK);
             }
             println!(
-                "{:<5} {:<22} {:<20} {:<16} {}",
+                "{:<5} {:<16} {:<20} {:<7} {:<9} {:<22} {}",
                 style::heading("PHASE"),
                 style::heading("ID"),
                 style::heading("CATEGORY"),
-                style::heading("BINARY"),
-                style::heading("OUTPUT")
+                style::heading("RISK"),
+                style::heading("INSTALLED"),
+                style::heading("PROFILES"),
+                style::heading("BINARY")
             );
             for tool in selected {
-                let output = tool
-                    .output
-                    .as_ref()
-                    .map(|spec| spec.format.as_str())
-                    .unwrap_or("stdout");
+                let state = if available.get(&tool.binary).copied().unwrap_or(false) {
+                    "yes"
+                } else {
+                    "missing"
+                };
                 println!(
-                    "{:<5} {:<22} {:<20} {:<16} {}",
-                    tool.phase, tool.id, tool.category, tool.binary, output
+                    "{:<5} {:<16} {:<20} {:<7} {:<9} {:<22} {}",
+                    tool.phase,
+                    tool.id,
+                    tool.category,
+                    tool.risk_level.as_str(),
+                    state,
+                    profile_label(tool),
+                    tool.binary
                 );
             }
             Ok(EXIT_OK)
@@ -362,13 +395,15 @@ impl Execution<'_> {
     fn execute(
         &self,
         manifest: &ToolManifest,
+        profile_name: &str,
         target: &str,
         base_dir: &Path,
         overrides: &BTreeMap<String, String>,
     ) -> Result<Executed, CliError> {
+        let (_, profile) = manifest.profile(Some(profile_name))?;
         let decision = self.scope.check(target);
         let mut run = ToolRun::planned(manifest.id.clone(), target);
-        let detail = format!("{} -> {}", manifest.id, target);
+        let detail = format!("{}:{} -> {}", manifest.id, profile_name, target);
 
         if !decision.is_allowed() {
             let reason = decision
@@ -412,7 +447,7 @@ impl Execution<'_> {
             }
         }
 
-        let plan = manifest.render(&values)?;
+        let plan = manifest.render(Some(profile_name), &values)?;
         run.command = plan.display();
         write_file(
             &run_dir.join("command.txt"),
@@ -433,7 +468,7 @@ impl Execution<'_> {
         self.store.save_run(&run)?;
         self.audit.record("run.start", &detail, "running")?;
 
-        let timeout = Duration::from_secs(manifest.timeout_secs);
+        let timeout = Duration::from_secs(manifest.timeout_for(profile));
         let outcome = match runner::run(&plan, timeout) {
             Ok(outcome) => outcome,
             Err(error) => {
@@ -534,6 +569,8 @@ impl Execution<'_> {
 fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
     let registry = app.registry()?;
     let manifest = registry.require(&args.tool)?;
+    let (profile_name, _) = manifest.profile(args.profile.as_deref())?;
+    let profile_name = profile_name.to_string();
     let scope = app.scope()?;
     let store = app.store()?;
     let audit = app.audit();
@@ -544,7 +581,13 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
         wordlist: args.wordlist,
         dry_run: args.dry_run,
     };
-    let executed = execution.execute(manifest, &args.target, &app.runs_dir(), &BTreeMap::new())?;
+    let executed = execution.execute(
+        manifest,
+        &profile_name,
+        &args.target,
+        &app.runs_dir(),
+        &BTreeMap::new(),
+    )?;
     print_execution(app, &executed);
     Ok(exit_for(executed.run.status))
 }
@@ -613,13 +656,22 @@ fn run_workflow(
     for index in order {
         let step = &flow.steps[index];
         let manifest = registry.require(&step.tool)?;
+        let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
+        let profile_name = profile_name.to_string();
         println!(
-            "{} {} ({})",
+            "{} {} ({}/{})",
             style::info(),
             style::heading(&step.id),
-            manifest.id
+            manifest.id,
+            profile_name
         );
-        let executed = execution.execute(manifest, target, &base.join(&step.id), &step.inputs)?;
+        let executed = execution.execute(
+            manifest,
+            &profile_name,
+            target,
+            &base.join(&step.id),
+            &step.inputs,
+        )?;
         print_execution(app, &executed);
         match executed.run.status {
             RunStatus::Blocked => return Ok(EXIT_SCOPE),
@@ -773,6 +825,19 @@ fn exit_for(status: RunStatus) -> u8 {
         RunStatus::Blocked => EXIT_SCOPE,
         RunStatus::Failed | RunStatus::TimedOut => EXIT_RUN,
         _ => EXIT_OK,
+    }
+}
+
+/// Short profile summary for the listing table; `*` marks the default.
+fn profile_label(manifest: &ToolManifest) -> String {
+    let default = match &manifest.default_profile {
+        Some(name) => name.clone(),
+        None => manifest.profiles.keys().next().cloned().unwrap_or_default(),
+    };
+    match manifest.profiles.len() {
+        0 => String::new(),
+        1 => default,
+        count => format!("{default}* +{}", count - 1),
     }
 }
 

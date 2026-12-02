@@ -131,8 +131,10 @@ linker only.
 
 ## Extending
 
-- **New tool:** add `manifests/tools/<id>.yaml`, run `aegis tools validate`,
-  then a `--dry-run` against a lab target.
+- **New tool:** add `manifests/tools/<category>/<id>.yaml` with at least one
+  profile, run `aegis tools validate`, then a `--profile` dry run against a lab
+  target. No Rust change: the registry walks category folders and validates
+  the whole tree.
 - **New output dialect:** add a parser in `aegis-parsers`, a variant in
   `OutputFormat`, and a file-name mapping in `aegis-cli`.
 - **New workflow:** add `manifests/workflows/<name>.yaml`; the DAG must be

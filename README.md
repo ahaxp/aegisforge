@@ -46,7 +46,7 @@ aegisforge/
 │   ├── aegis-db/               # embedded store: schema, repositories, stats
 │   └── aegis-parsers/          # Nmap XML, JSON-lines scanners, PCAP summaries
 ├── manifests/                  # declarative tool definitions (YAML)
-│   ├── tools/                  # one file per tool/technique
+│   ├── tools/                  # one file per tool, grouped by category
 │   └── workflows/              # multi-step pipelines
 ├── config/                     # example configuration
 └── docs/                       # architecture and manifest reference
@@ -61,8 +61,8 @@ cargo build --release
 ./target/release/aegis scope show
 ./target/release/aegis scope check 192.0.2.10
 ./target/release/aegis doctor               # which tools are installed?
-./target/release/aegis tools list
-./target/release/aegis run nmap-top1000 --target 192.0.2.10
+./target/release/aegis tools list --installed
+./target/release/aegis run nmap --profile top1000 --target 192.0.2.10
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis tui
 ```
@@ -73,7 +73,7 @@ A first run looks like this:
 $ aegis scope check 10.10.0.5
 DENY  10.10.0.5 — outside of the engagement scope (no matching CIDR or domain)
 
-$ aegis run nmap-top1000 --target 192.0.2.10 --dry-run
+$ aegis run nmap --profile top1000 --target 192.0.2.10 --dry-run
 PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
 ```
 
@@ -87,31 +87,52 @@ PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
 4. The tool runs without a shell, with a timeout, capturing stdout/stderr to
    `data/runs/<run-id>/`.
 5. The configured parser normalizes the output; assets, services, findings and
-   artifacts are stored in SQLite and the audit log gets a line.
+   artifacts are stored in the embedded database and the audit log gets a line.
 
 ## Adding a tool
 
-No Rust required. Drop a YAML file into `manifests/tools/`:
+No Rust required. Drop a YAML file into a category folder under
+`manifests/tools/`:
 
 ```yaml
-id: nmap-top1000
+id: nmap
 binary: nmap
 category: network-discovery
 phase: 1
+name:
+  en: "Nmap — network mapper"
+  pl: "Nmap — skaner sieci"
 description:
   en: TCP connect scan of the top 1000 ports with service detection.
   pl: Skan TCP 1000 najpopularniejszych portów z detekcją usług.
-args: ["-sT", "-sV", "--top-ports", "1000", "-oX", "{output}", "{target}"]
+install: { apt: nmap, brew: nmap }
+risk_level: medium
+default_profile: top1000
+profiles:
+  top1000:
+    description:
+      en: Top 1000 ports with versions.
+      pl: 1000 portów z wersjami usług.
+    args: ["-sT", "-sV", "--top-ports", "1000", "-oX", "{output}", "{target}"]
+  full_tcp:
+    description:
+      en: Full 65535-port scan; slow by design.
+      pl: Pełny skan 65535 portów; wolny z założenia.
+    args: ["-sT", "-p-", "-oX", "{output}", "{target}"]
+    timeout_secs: 3600
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
 output: { format: nmap-xml }
-timeout_secs: 600
+timeout_secs: 900
 ```
 
-Run `aegis tools validate` to lint every manifest in the directory: unknown
-placeholders, missing required values, shell metacharacters and duplicate ids
-are reported before anything executes.
+Run `aegis tools validate` to lint every manifest in the tree: unknown
+placeholders, profiles without a default, missing required values, shell
+metacharacters and duplicate ids are reported before anything executes. One
+file per tool means the 200th tool needs no Rust code; the handbook section
+[`docs/MANIFESTS.md#scaling-to-200300-tools`](docs/MANIFESTS.md#scaling-to-200300-tools)
+explains the layout and the review gate.
 
 ## Development
 

@@ -93,6 +93,9 @@ pub enum ToolsCommand {
         /// Only show tools in this category.
         #[arg(long)]
         category: Option<String>,
+        /// Only show tools whose binary is installed.
+        #[arg(long)]
+        installed: bool,
         /// Print machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -111,6 +114,9 @@ pub enum ToolsCommand {
 pub struct RunArgs {
     /// Manifest id to execute.
     pub tool: String,
+    /// Profile to execute; defaults to the manifest's default_profile.
+    #[arg(long)]
+    pub profile: Option<String>,
     /// Authorized target (address, network, domain or URL).
     #[arg(long)]
     pub target: String,

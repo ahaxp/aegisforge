@@ -1,0 +1,29 @@
+id: testssl
+binary: testssl.sh
+category: tls
+phase: 3
+name:
+  en: "testssl.sh — TLS configuration audit"
+  pl: "testssl.sh — audyt konfiguracji TLS"
+description:
+  en: "Audits TLS/SSL protocols, cipher suites, certificate and known TLS issues."
+  pl: "Audytuje protokoły TLS/SSL, zestawy szyfrów, certyfikat i znane problemy TLS."
+install: { apt: testssl.sh, brew: testssl }
+risk_level: medium
+requires_scope: true
+default_profile: audit
+profiles:
+  audit:
+    description:
+      en: "Quiet full audit with a JSON result file."
+      pl: "Cichy pełny audyt z plikiem wyników JSON."
+    args: ["--quiet", "--jsonfile", "{output}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 900
+tags: [tls, crypto, certificates]
+references:
+  - https://github.com/drwetter/testssl.sh

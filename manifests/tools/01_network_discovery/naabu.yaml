@@ -1,0 +1,30 @@
+id: naabu
+binary: naabu
+category: network-discovery
+phase: 1
+name:
+  en: "Naabu — fast port discovery"
+  pl: "Naabu — szybkie wykrywanie portów"
+description:
+  en: "Fast SYN/CONNECT discovery of the top 1000 ports with a plain-text result file."
+  pl: "Szybkie wykrywanie 1000 najpopularniejszych portów (SYN/CONNECT) z wynikiem tekstowym."
+install: { brew: naabu }
+risk_level: medium
+requires_scope: true
+default_profile: top1000
+profiles:
+  top1000:
+    description:
+      en: "Top 1000 ports, silent output, host:port per line."
+      pl: "1000 najpopularniejszych portów, ciche wyjście, host:port w linii."
+    args: ["-host", "{target}", "-top-ports", "1000", "-silent", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 600
+version_arg: "-version"
+tags: [tcp, ports, fast]
+references:
+  - https://github.com/projectdiscovery/naabu

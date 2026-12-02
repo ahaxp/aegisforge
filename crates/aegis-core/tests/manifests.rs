@@ -21,9 +21,17 @@ fn every_tool_manifest_is_valid() {
         "expected a useful starter catalog, found {}",
         registry.len()
     );
+    assert!(
+        registry.profile_count() >= registry.len(),
+        "every tool needs at least one profile"
+    );
     for tool in registry.iter() {
         assert!(!tool.description.en.trim().is_empty(), "{}", tool.id);
         assert!(!tool.description.pl.trim().is_empty(), "{}", tool.id);
+        assert!(!tool.name.en.trim().is_empty(), "{}", tool.id);
+        assert!(!tool.name.pl.trim().is_empty(), "{}", tool.id);
+        tool.profile(None)
+            .unwrap_or_else(|error| panic!("{}: {error}", tool.id));
     }
 }
 

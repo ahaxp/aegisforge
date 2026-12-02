@@ -1,0 +1,47 @@
+id: nmap
+binary: nmap
+category: network-discovery
+phase: 1
+name:
+  en: "Nmap — network mapper and service auditor"
+  pl: "Nmap — skaner sieci i audytor usług"
+description:
+  en: "Discovers live hosts, open ports and service versions; writes nmap XML."
+  pl: "Wykrywa aktywne hosty, otwarte porty i wersje usług; zapisuje XML nmap."
+install: { apt: nmap, brew: nmap, pacman: nmap }
+risk_level: medium
+requires_scope: true
+default_profile: top1000
+profiles:
+  top1000:
+    description:
+      en: "TCP connect scan of the top 1000 ports with service detection."
+      pl: "Skan TCP 1000 najpopularniejszych portów z detekcją usług."
+    args: ["-sT", "-sV", "--top-ports", "1000", "-Pn", "-oX", "{output}", "{target}"]
+  safe_discovery:
+    description:
+      en: "Fast identification of common TCP ports without version probes."
+      pl: "Szybka identyfikacja popularnych portów TCP bez sond wersji."
+    args: ["-sT", "-T3", "--top-ports", "100", "-Pn", "-oX", "{output}", "{target}"]
+    timeout_secs: 300
+  full_tcp:
+    description:
+      en: "Full 65535-port TCP scan with service detection; slow by design."
+      pl: "Pełny skan TCP 65535 portów z detekcją usług; wolny z założenia."
+    args: ["-sT", "-sV", "-p-", "-Pn", "-oX", "{output}", "{target}"]
+    timeout_secs: 3600
+  udp_top:
+    description:
+      en: "UDP scan of the 50 most common ports; needs elevated privileges."
+      pl: "Skan UDP 50 najpopularniejszych portów; wymaga podwyższonych uprawnień."
+    args: ["-sU", "--top-ports", "50", "-Pn", "-oX", "{output}", "{target}"]
+    timeout_secs: 1800
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: nmap-xml
+timeout_secs: 900
+tags: [tcp, udp, ports, services]
+references:
+  - https://nmap.org/book/man.html

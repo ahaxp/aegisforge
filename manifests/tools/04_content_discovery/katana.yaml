@@ -1,0 +1,29 @@
+id: katana
+binary: katana
+category: content-discovery
+phase: 2
+name:
+  en: "Katana — web crawler"
+  pl: "Katana — crawler WWW"
+description:
+  en: "Crawls the target and writes discovered endpoints as JSON lines."
+  pl: "Przeszukuje cel i zapisuje odkryte endpointy jako linie JSON."
+risk_level: medium
+requires_scope: true
+default_profile: crawl
+profiles:
+  crawl:
+    description:
+      en: "Headless-safe default crawl with a JSONL result file."
+      pl: "Domyślne crawl bez trybu headless, wynik JSONL."
+    args: ["-u", "{target}", "-silent", "-jsonl", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 1800
+version_arg: "-version"
+tags: [crawl, http, endpoints]
+references:
+  - https://github.com/projectdiscovery/katana

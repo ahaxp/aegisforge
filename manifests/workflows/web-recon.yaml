@@ -4,16 +4,16 @@ description:
   pl: Odkrywanie subdomen, resolucja, sondowanie HTTP, szablony i odkrywanie zasobów.
 steps:
   - id: subdomains
-    tool: subfinder-enum
+    tool: subfinder
   - id: resolve
-    tool: dnsx-resolve
+    tool: dnsx
     needs: [subdomains]
   - id: probe
-    tool: httpx-probe
+    tool: httpx
     needs: [resolve]
   - id: templates
-    tool: nuclei-scan
+    tool: nuclei
     needs: [probe]
   - id: content
-    tool: ffuf-content
+    tool: ffuf
     needs: [probe]

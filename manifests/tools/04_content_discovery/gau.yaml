@@ -1,0 +1,28 @@
+id: gau
+binary: gau
+category: content-discovery
+phase: 1
+name:
+  en: "gau — URLs from public archives"
+  pl: "gau — adresy URL z publicznych archiwów"
+description:
+  en: "Fetches known URLs for a domain from the Wayback Machine, Common Crawl and OTX."
+  pl: "Pobiera znane adresy URL domeny z Wayback Machine, Common Crawl i OTX."
+install: { brew: gau }
+risk_level: low
+requires_scope: true
+default_profile: archive
+profiles:
+  archive:
+    description:
+      en: "Known URLs printed to stdout."
+      pl: "Znane adresy URL wypisane na stdout."
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output:
+  format: text
+timeout_secs: 600
+tags: [osint, urls, passive]
+references:
+  - https://github.com/lc/gau

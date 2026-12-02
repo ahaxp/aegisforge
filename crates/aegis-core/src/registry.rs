@@ -1,10 +1,18 @@
 //! Declarative tool manifests and their registry.
 //!
-//! A manifest is data, never code: it names a binary, a fixed argument
-//! template and a small set of typed placeholders. Rendering substitutes
-//! owned strings into that template and validates every value, so a manifest
-//! cannot smuggle a shell operator or an option-looking target into the
-//! argument vector.
+//! A manifest is data, never code: it names a binary, one or more named
+//! argument templates ("profiles") and a small set of typed placeholders.
+//! Rendering substitutes owned strings into a template and validates every
+//! value, so a manifest cannot smuggle a shell operator or an option-looking
+//! target into the argument vector.
+//!
+//! One tool is one YAML file, and category sub-directories keep a catalog of
+//! hundreds of tools navigable without touching Rust:
+//!
+//! ```text
+//! manifests/tools/01_network_discovery/nmap.yaml
+//! manifests/tools/04_content_discovery/ffuf.yaml
+//! ```
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -15,12 +23,16 @@ use crate::error::{CoreError, ManifestError};
 use crate::i18n::Lang;
 use crate::runner::CommandPlan;
 
-/// Default per-tool timeout when a manifest does not specify one.
+/// Default per-tool timeout when neither the tool nor the profile sets one.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 600;
 /// Upper bound for a manifest timeout (24 hours).
 pub const MAX_TIMEOUT_SECS: u64 = 86_400;
+/// Argument used to ask a tool for its version when a manifest is silent.
+pub const DEFAULT_VERSION_ARG: &str = "--version";
 /// Upper bound for one rendered placeholder value.
 const MAX_VALUE_LEN: usize = 4_096;
+/// How deep category directories may nest below the manifest root.
+const MAX_MANIFEST_DEPTH: usize = 4;
 
 /// A description available in Polish and English.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +51,16 @@ impl LocalizedText {
             Lang::Pl => &self.pl,
             Lang::En => &self.en,
         }
+    }
+
+    fn validate(&self, id: &str, field: &str) -> Result<(), ManifestError> {
+        if self.en.trim().is_empty() || self.pl.trim().is_empty() {
+            return Err(invalid(
+                id,
+                &format!("{field} needs both English and Polish text"),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -104,7 +126,79 @@ pub struct OutputSpec {
     pub format: OutputFormat,
 }
 
-/// One tool definition loaded from `manifests/tools/*.yaml`.
+/// How much caution a profile deserves during an engagement.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RiskLevel {
+    /// Passive or read-only lookups.
+    Low,
+    /// Active scanning that is normally safe on a lab target.
+    #[default]
+    Medium,
+    /// Intrusive, privileged or potentially disruptive activity.
+    High,
+}
+
+impl RiskLevel {
+    /// Stable name used in manifests, listings and reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RiskLevel::Low => "low",
+            RiskLevel::Medium => "medium",
+            RiskLevel::High => "high",
+        }
+    }
+}
+
+/// Package-manager hints shown by `aegis doctor` when a binary is missing.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstallHints {
+    /// Debian/Ubuntu package name.
+    #[serde(default)]
+    pub apt: Option<String>,
+    /// Homebrew formula name.
+    #[serde(default)]
+    pub brew: Option<String>,
+    /// Arch Linux package name.
+    #[serde(default)]
+    pub pacman: Option<String>,
+}
+
+impl InstallHints {
+    /// One copy-paste hint, preferring the first package manager listed.
+    pub fn hint(&self) -> Option<String> {
+        self.apt
+            .as_ref()
+            .map(|package| format!("apt install {package}"))
+            .or_else(|| {
+                self.brew
+                    .as_ref()
+                    .map(|package| format!("brew install {package}"))
+            })
+            .or_else(|| {
+                self.pacman
+                    .as_ref()
+                    .map(|package| format!("pacman -S {package}"))
+            })
+    }
+}
+
+/// One named argument template of a tool.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolProfile {
+    /// Bilingual description shown by `tools list` and `tools show`.
+    pub description: LocalizedText,
+    /// Fixed argument template with `{placeholder}` slots.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Optional timeout override for this profile only.
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
+}
+
+/// One tool definition loaded from a YAML file below `manifests/tools/`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolManifest {
@@ -116,18 +210,34 @@ pub struct ToolManifest {
     pub category: String,
     /// Engagement phase, 1–5 (recon, enumeration, assessment, ...).
     pub phase: u8,
+    /// Bilingual display name.
+    pub name: LocalizedText,
     /// Bilingual description.
     pub description: LocalizedText,
-    /// Fixed argument template with `{placeholder}` slots.
+    /// Argument the binary needs to print its version.
+    #[serde(default = "default_version_arg")]
+    pub version_arg: String,
+    /// Install hints for `doctor`.
     #[serde(default)]
-    pub args: Vec<String>,
+    pub install: Option<InstallHints>,
+    /// How careful the operator should be.
+    #[serde(default)]
+    pub risk_level: RiskLevel,
+    /// Whether every profile needs a scope-checked target.
+    #[serde(default = "default_true")]
+    pub requires_scope: bool,
+    /// Named argument templates, keyed by profile name.
+    pub profiles: BTreeMap<String, ToolProfile>,
+    /// Profile used by `aegis run` when `--profile` is omitted.
+    #[serde(default)]
+    pub default_profile: Option<String>,
     /// Declared placeholders, keyed by name.
     #[serde(default)]
     pub placeholders: BTreeMap<String, Placeholder>,
     /// Parser for the captured output, if any.
     #[serde(default)]
     pub output: Option<OutputSpec>,
-    /// Hard timeout in seconds.
+    /// Hard timeout in seconds for profiles without an override.
     #[serde(default = "default_timeout_secs")]
     pub timeout_secs: u64,
     /// Free-form tags for filtering.
@@ -143,6 +253,14 @@ pub struct ToolManifest {
 
 fn default_timeout_secs() -> u64 {
     DEFAULT_TIMEOUT_SECS
+}
+
+fn default_version_arg() -> String {
+    DEFAULT_VERSION_ARG.to_string()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl ToolManifest {
@@ -163,22 +281,20 @@ impl ToolManifest {
         if !(1..=5).contains(&self.phase) {
             return Err(invalid(&self.id, "phase must be between 1 and 5"));
         }
-        if self.timeout_secs == 0 || self.timeout_secs > MAX_TIMEOUT_SECS {
+        self.name.validate(&self.id, "name")?;
+        self.description.validate(&self.id, "description")?;
+        if self.version_arg.trim().is_empty() {
+            return Err(invalid(&self.id, "version_arg must not be empty"));
+        }
+        if self.version_arg.chars().any(char::is_control) {
             return Err(invalid(
                 &self.id,
-                &format!("timeout_secs must be between 1 and {MAX_TIMEOUT_SECS}"),
+                "version_arg must not contain control characters",
             ));
         }
-        if self.args.is_empty() {
-            return Err(invalid(&self.id, "args must not be empty"));
-        }
-        for arg in &self.args {
-            if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
-                return Err(invalid(
-                    &self.id,
-                    &format!("argument {arg:?} contains the shell metacharacter {bad:?}"),
-                ));
-            }
+        check_timeout(&self.id, self.timeout_secs, "timeout_secs")?;
+        if self.profiles.is_empty() {
+            return Err(invalid(&self.id, "at least one profile is required"));
         }
         for name in self.placeholders.keys() {
             if !is_placeholder_name(name) {
@@ -188,32 +304,160 @@ impl ToolManifest {
                 ));
             }
         }
-        let mut used = BTreeSet::new();
-        for arg in &self.args {
-            for name in placeholder_names(arg).map_err(|error| attach_id(error, &self.id))? {
-                if !self.placeholders.contains_key(&name) {
-                    return Err(ManifestError::UndeclaredPlaceholder(name));
-                }
-                used.insert(name);
-            }
+
+        let required: BTreeSet<String> = self
+            .placeholders
+            .iter()
+            .filter(|(_, spec)| spec.required)
+            .map(|(name, _)| name.clone())
+            .collect();
+        let mut used_anywhere = BTreeSet::new();
+        for (name, profile) in &self.profiles {
+            used_anywhere.extend(self.validate_profile(name, profile, &required)?);
         }
-        for (name, spec) in &self.placeholders {
-            if spec.required && !used.contains(name) {
+
+        for name in self.placeholders.keys() {
+            if !used_anywhere.contains(name) {
                 return Err(ManifestError::UnusedPlaceholder(name.clone()));
             }
+        }
+
+        match &self.default_profile {
+            Some(name) => {
+                if !self.profiles.contains_key(name) {
+                    return Err(invalid(
+                        &self.id,
+                        &format!("default_profile {name:?} is not one of the declared profiles"),
+                    ));
+                }
+            }
+            None => {
+                if self.profiles.len() > 1 {
+                    return Err(invalid(
+                        &self.id,
+                        "a tool with several profiles needs an explicit default_profile",
+                    ));
+                }
+            }
+        }
+
+        let scope_placeholders = self
+            .placeholders
+            .values()
+            .filter(|spec| spec.kind == PlaceholderKind::ScopeTarget)
+            .count();
+        if self.requires_scope && scope_placeholders == 0 {
+            return Err(invalid(
+                &self.id,
+                "requires_scope is true but no scope_target placeholder is declared",
+            ));
+        }
+        if !self.requires_scope && scope_placeholders > 0 {
+            return Err(invalid(
+                &self.id,
+                "requires_scope is false but a scope_target placeholder is declared",
+            ));
         }
         Ok(())
     }
 
-    /// Renders the argument template into a validated command plan.
-    pub fn render(&self, values: &BTreeMap<String, String>) -> Result<CommandPlan, ManifestError> {
+    fn validate_profile(
+        &self,
+        name: &str,
+        profile: &ToolProfile,
+        required: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, ManifestError> {
+        if !is_placeholder_name(name) {
+            return Err(invalid(
+                &self.id,
+                &format!("profile name {name:?} must be [a-z0-9_]+"),
+            ));
+        }
+        profile
+            .description
+            .validate(&self.id, &format!("profile {name} description"))?;
+        if profile.args.is_empty() {
+            return Err(invalid(
+                &self.id,
+                &format!("profile {name:?} needs at least one argument"),
+            ));
+        }
+        if let Some(timeout) = profile.timeout_secs {
+            check_timeout(&self.id, timeout, &format!("profile {name} timeout_secs"))?;
+        }
+        let mut used = BTreeSet::new();
+        for arg in &profile.args {
+            if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
+                return Err(invalid(
+                    &self.id,
+                    &format!("argument {arg:?} contains the shell metacharacter {bad:?}"),
+                ));
+            }
+            for placeholder in placeholder_names(arg).map_err(|error| attach_id(error, &self.id))? {
+                if !self.placeholders.contains_key(&placeholder) {
+                    return Err(ManifestError::UndeclaredPlaceholder(placeholder));
+                }
+                used.insert(placeholder);
+            }
+        }
+        for placeholder in required {
+            if !used.contains(placeholder) {
+                return Err(invalid(
+                    &self.id,
+                    &format!(
+                        "required placeholder {{{placeholder}}} is missing from profile {name:?}"
+                    ),
+                ));
+            }
+        }
+        Ok(used)
+    }
+
+    /// Resolves a requested profile name, falling back to `default_profile`.
+    pub fn profile(&self, requested: Option<&str>) -> Result<(&str, &ToolProfile), ManifestError> {
+        let name = requested.or(self.default_profile.as_deref()).or_else(|| {
+            (self.profiles.len() == 1)
+                .then(|| self.profiles.keys().next().map(String::as_str))
+                .flatten()
+        });
+        let name = match name {
+            Some(name) => name,
+            None => return Err(ManifestError::NoDefaultProfile(self.id.clone())),
+        };
+        match self.profiles.get_key_value(name) {
+            Some((key, profile)) => Ok((key.as_str(), profile)),
+            None => Err(ManifestError::UnknownProfile {
+                id: self.id.clone(),
+                profile: name.to_string(),
+                available: self.profile_names(),
+            }),
+        }
+    }
+
+    /// Profile names in declaration order (alphabetical, stable).
+    pub fn profile_names(&self) -> String {
+        self.profiles.keys().cloned().collect::<Vec<_>>().join(", ")
+    }
+
+    /// Timeout that applies to one profile.
+    pub fn timeout_for(&self, profile: &ToolProfile) -> u64 {
+        profile.timeout_secs.unwrap_or(self.timeout_secs)
+    }
+
+    /// Renders the selected profile into a validated command plan.
+    pub fn render(
+        &self,
+        requested: Option<&str>,
+        values: &BTreeMap<String, String>,
+    ) -> Result<CommandPlan, ManifestError> {
+        let (_, profile) = self.profile(requested)?;
         for (name, spec) in &self.placeholders {
             if spec.required && !values.contains_key(name) {
                 return Err(ManifestError::MissingValue(name.clone()));
             }
         }
-        let mut args = Vec::with_capacity(self.args.len());
-        for arg in &self.args {
+        let mut args = Vec::with_capacity(profile.args.len());
+        for arg in &profile.args {
             args.push(self.render_arg(arg, values)?);
         }
         Ok(CommandPlan::new(self.binary.clone(), args))
@@ -282,10 +526,13 @@ impl ToolRegistry {
         })
     }
 
-    /// Loads every `*.yaml` / `*.yml` file in a directory.
+    /// Loads every `*.yaml` / `*.yml` file below a directory, recursively.
+    ///
+    /// Category sub-directories are part of the layout, so a catalog of
+    /// hundreds of tools stays navigable. The whole tree is parsed in one
+    /// pass; the loader is I/O bound, not algorithmically expensive.
     pub fn load_dir(dir: &Path) -> Result<Self, CoreError> {
-        let mut paths = yaml_files(dir)?;
-        paths.sort();
+        let paths = yaml_files(dir)?;
         let mut manifests = Vec::with_capacity(paths.len());
         for path in paths {
             let text = std::fs::read_to_string(&path).map_err(|source| CoreError::Read {
@@ -331,6 +578,14 @@ impl ToolRegistry {
         self.tools.is_empty()
     }
 
+    /// Total number of argument profiles across every tool.
+    pub fn profile_count(&self) -> usize {
+        self.tools
+            .iter()
+            .map(|tool| tool.profiles.len())
+            .sum::<usize>()
+    }
+
     /// Counts tools per category.
     pub fn categories(&self) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
@@ -341,33 +596,60 @@ impl ToolRegistry {
     }
 }
 
+fn check_timeout(id: &str, timeout: u64, field: &str) -> Result<(), ManifestError> {
+    if timeout == 0 || timeout > MAX_TIMEOUT_SECS {
+        return Err(invalid(
+            id,
+            &format!("{field} must be between 1 and {MAX_TIMEOUT_SECS}"),
+        ));
+    }
+    Ok(())
+}
+
 fn yaml_files(dir: &Path) -> Result<Vec<PathBuf>, CoreError> {
+    let mut paths = Vec::new();
+    collect_yaml(dir, 0, &mut paths)?;
+    paths.sort();
+    Ok(paths)
+}
+
+fn collect_yaml(dir: &Path, depth: usize, paths: &mut Vec<PathBuf>) -> Result<(), CoreError> {
+    if depth > MAX_MANIFEST_DEPTH {
+        return Ok(());
+    }
     let entries = std::fs::read_dir(dir).map_err(|source| CoreError::Read {
         path: dir.to_path_buf(),
         source,
     })?;
-    let mut paths = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|source| CoreError::Read {
             path: dir.to_path_buf(),
             source,
         })?;
         let path = entry.path();
-        if !path.is_file() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') {
             continue;
         }
-        let is_yaml = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(|extension| {
-                extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml")
-            })
-            .unwrap_or(false);
-        if is_yaml {
+        if path.is_dir() {
+            collect_yaml(&path, depth + 1, paths)?;
+            continue;
+        }
+        if path.is_file() && is_yaml(&path) {
             paths.push(path);
         }
     }
-    Ok(paths)
+    Ok(())
+}
+
+fn is_yaml(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| {
+            extension.eq_ignore_ascii_case("yaml") || extension.eq_ignore_ascii_case("yml")
+        })
+        .unwrap_or(false)
 }
 
 fn invalid(id: &str, message: &str) -> ManifestError {
@@ -466,14 +748,29 @@ mod tests {
     use super::*;
 
     const NMAP: &str = r#"
-id: nmap-top1000
+id: nmap
 binary: nmap
 category: network-discovery
 phase: 1
+name:
+  en: Nmap
+  pl: Nmap
 description:
   en: TCP connect scan of the top 1000 ports.
   pl: Skan TCP 1000 najpopularniejszych portów.
-args: ["-sT", "-sV", "--top-ports", "1000", "-oX", "{output}", "{target}"]
+default_profile: top1000
+profiles:
+  top1000:
+    description:
+      en: TCP connect scan of the top 1000 ports.
+      pl: Skan TCP 1000 najpopularniejszych portów.
+    args: ["-sT", "-sV", "--top-ports", "1000", "-oX", "{output}", "{target}"]
+  full_tcp:
+    description:
+      en: Full 65535-port TCP scan.
+      pl: Pełny skan TCP 65535 portów.
+    args: ["-sT", "-p-", "-oX", "{output}", "{target}"]
+    timeout_secs: 3600
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
@@ -486,14 +783,18 @@ timeout_secs: 600
         serde_yaml::from_str(text).expect("manifest")
     }
 
-    #[test]
-    fn parses_and_renders_a_manifest() {
-        let tool = manifest(NMAP);
-        tool.validate().expect("valid");
+    fn values() -> BTreeMap<String, String> {
         let mut values = BTreeMap::new();
         values.insert("target".to_string(), "192.0.2.10".to_string());
         values.insert("output".to_string(), "data/runs/x/nmap.xml".to_string());
-        let plan = tool.render(&values).expect("render");
+        values
+    }
+
+    #[test]
+    fn parses_and_renders_the_default_profile() {
+        let tool = manifest(NMAP);
+        tool.validate().expect("valid");
+        let plan = tool.render(None, &values()).expect("render");
         assert_eq!(plan.program, "nmap");
         assert_eq!(
             plan.args,
@@ -507,6 +808,41 @@ timeout_secs: 600
                 "192.0.2.10"
             ]
         );
+    }
+
+    #[test]
+    fn renders_a_named_profile_and_its_timeout() {
+        let tool = manifest(NMAP);
+        let (name, profile) = tool.profile(Some("full_tcp")).expect("profile");
+        assert_eq!(name, "full_tcp");
+        assert_eq!(tool.timeout_for(profile), 3600);
+        let plan = tool.render(Some("full_tcp"), &values()).expect("render");
+        assert_eq!(plan.args[1], "-p-");
+    }
+
+    #[test]
+    fn unknown_profiles_list_the_available_names() {
+        let tool = manifest(NMAP);
+        let error = tool.profile(Some("udp")).expect_err("unknown");
+        match error {
+            ManifestError::UnknownProfile { available, .. } => {
+                assert!(available.contains("top1000"), "{available}");
+                assert!(available.contains("full_tcp"), "{available}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn several_profiles_require_a_default() {
+        let text = NMAP.replace("default_profile: top1000\n", "");
+        let error = manifest(&text).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(message.contains("default_profile"), "{message}")
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
@@ -532,21 +868,37 @@ timeout_secs: 600
     }
 
     #[test]
+    fn required_placeholders_must_appear_in_every_profile() {
+        let text = NMAP.replace(
+            r#"args: ["-sT", "-p-", "-oX", "{output}", "{target}"]"#,
+            r#"args: ["-sT", "-p-", "{target}"]"#,
+        );
+        let error = manifest(&text).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(
+                    message.contains("required placeholder {output}"),
+                    "{message}"
+                )
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
     fn target_values_cannot_look_like_flags() {
         let tool = manifest(NMAP);
         tool.validate().expect("valid");
-        let mut values = BTreeMap::new();
+        let mut values = values();
         values.insert("target".to_string(), "--script=exploit".to_string());
-        values.insert("output".to_string(), "out.xml".to_string());
-        let error = tool.render(&values).expect_err("must fail");
+        let error = tool.render(None, &values).expect_err("must fail");
         assert!(matches!(error, ManifestError::UnsafeValue { .. }));
     }
 
     #[test]
     fn missing_values_are_reported_by_name() {
         let tool = manifest(NMAP);
-        let values = BTreeMap::new();
-        let error = tool.render(&values).expect_err("must fail");
+        let error = tool.render(None, &BTreeMap::new()).expect_err("must fail");
         match error {
             ManifestError::MissingValue(name) => {
                 assert!(
@@ -562,28 +914,61 @@ timeout_secs: 600
     fn registry_rejects_duplicate_ids() {
         let tool = manifest(NMAP);
         let error = ToolRegistry::new(vec![tool.clone(), tool]).expect_err("must fail");
-        assert!(matches!(error, ManifestError::Duplicate(id) if id == "nmap-top1000"));
+        assert!(matches!(error, ManifestError::Duplicate(id) if id == "nmap"));
     }
 
     #[test]
     fn registry_orders_tools_by_phase_then_id() {
         let first = manifest(NMAP);
-        let mut second = manifest(&NMAP.replace("nmap-top1000", "httpx-probe"));
+        let mut second = manifest(&NMAP.replace("id: nmap", "id: httpx"));
         second.phase = 2;
         let registry = ToolRegistry::new(vec![second, first]).expect("registry");
         let ids: Vec<&str> = registry.iter().map(|tool| tool.id.as_str()).collect();
-        assert_eq!(ids, vec!["nmap-top1000", "httpx-probe"]);
+        assert_eq!(ids, vec!["nmap", "httpx"]);
         assert_eq!(registry.len(), 2);
-        assert!(registry.get("httpx-probe").is_some());
+        assert_eq!(registry.profile_count(), 4);
+        assert!(registry.get("httpx").is_some());
     }
 
     #[test]
-    fn loads_manifests_from_a_directory() {
+    fn loads_manifests_from_category_directories() {
         let dir = std::env::temp_dir().join(crate::model::new_id("aegis-registry-test"));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        std::fs::write(dir.join("nmap.yaml"), NMAP).expect("write manifest");
+        std::fs::create_dir_all(dir.join("01_network_discovery")).expect("temp dir");
+        std::fs::write(dir.join("01_network_discovery").join("nmap.yaml"), NMAP)
+            .expect("write manifest");
+        std::fs::write(dir.join("notes.txt"), "ignored").expect("write junk");
         let registry = ToolRegistry::load_dir(&dir).expect("load");
         assert_eq!(registry.len(), 1);
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn loads_a_three_hundred_tool_catalog_quickly() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-registry-scale"));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        for index in 0..300 {
+            let category = format!("{:02}_category", index / 30);
+            std::fs::create_dir_all(dir.join(&category)).expect("category");
+            let manifest = NMAP
+                .replace("id: nmap", &format!("id: tool-{index}"))
+                .replace("binary: nmap", &format!("binary: tool-{index}"));
+            std::fs::write(
+                dir.join(&category).join(format!("tool-{index}.yaml")),
+                manifest,
+            )
+            .expect("write manifest");
+        }
+
+        let started = std::time::Instant::now();
+        let registry = ToolRegistry::load_dir(&dir).expect("load");
+        let elapsed = started.elapsed();
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+
+        assert_eq!(registry.len(), 300);
+        assert_eq!(registry.profile_count(), 600);
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "loading 300 manifests took {elapsed:?}"
+        );
     }
 }

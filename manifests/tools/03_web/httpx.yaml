@@ -1,0 +1,36 @@
+id: httpx
+binary: httpx
+category: web
+phase: 1
+name:
+  en: "httpx — HTTP probing and fingerprinting"
+  pl: "httpx — sondowanie i odcisk HTTP"
+description:
+  en: "Probes HTTP(S) endpoints and records status, title, server and technologies."
+  pl: "Sonduje endpointy HTTP(S) i zapisuje status, tytuł, serwer i technologie."
+risk_level: medium
+requires_scope: true
+default_profile: probe
+profiles:
+  probe:
+    description:
+      en: "Status, title, server and tech detection as JSON lines."
+      pl: "Status, tytuł, serwer i detekcja technologii jako linie JSON."
+    args:
+      ["-u", "{target}", "-silent", "-json", "-tech-detect", "-status-code", "-title", "-web-server", "-o", "{output}"]
+  headers:
+    description:
+      en: "Response headers only, for a quick security-header review."
+      pl: "Same nagłówki odpowiedzi, do szybkiego przeglądu nagłówków bezpieczeństwa."
+    args: ["-u", "{target}", "-silent", "-json", "-include-response-header", "-o", "{output}"]
+    timeout_secs: 120
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: httpx-jsonl
+timeout_secs: 600
+version_arg: "-version"
+tags: [http, fingerprint, web]
+references:
+  - https://github.com/projectdiscovery/httpx

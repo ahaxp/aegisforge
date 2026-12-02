@@ -1,0 +1,29 @@
+id: sslscan
+binary: sslscan
+category: tls
+phase: 3
+name:
+  en: "sslscan — TLS cipher enumeration"
+  pl: "sslscan — enumeracja szyfrów TLS"
+description:
+  en: "Enumerates supported protocols and ciphers and writes an XML report."
+  pl: "Enumeruje obsługiwane protokoły i szyfry oraz zapisuje raport XML."
+install: { apt: sslscan, brew: sslscan }
+risk_level: medium
+requires_scope: true
+default_profile: enum
+profiles:
+  enum:
+    description:
+      en: "XML report for one host on the default TLS port."
+      pl: "Raport XML dla jednego hosta na domyślnym porcie TLS."
+    args: ["--xml={output}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 900
+tags: [tls, crypto]
+references:
+  - https://github.com/rbsec/sslscan

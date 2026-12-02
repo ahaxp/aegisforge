@@ -4,10 +4,11 @@ description:
   pl: Szybki triage pojedynczego celu WWW - probe, testy serwera, szablony CVE.
 steps:
   - id: probe
-    tool: httpx-probe
+    tool: httpx
   - id: server
-    tool: nikto-scan
+    tool: nikto
     needs: [probe]
   - id: cves
-    tool: nuclei-cves
+    tool: nuclei
+    profile: cves
     needs: [probe]

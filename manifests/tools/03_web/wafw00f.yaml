@@ -1,0 +1,28 @@
+id: wafw00f
+binary: wafw00f
+category: web
+phase: 1
+name:
+  en: "Wafw00f — WAF detection"
+  pl: "Wafw00f — detekcja WAF"
+description:
+  en: "Identifies web application firewalls in front of the target."
+  pl: "Identyfikuje zapory aplikacyjne (WAF) przed celem."
+risk_level: low
+requires_scope: true
+default_profile: detect
+profiles:
+  detect:
+    description:
+      en: "Standard detection with a JSON result file."
+      pl: "Standardowa detekcja z plikiem wyników JSON."
+    args: ["{target}", "-o", "{output}", "-f", "json"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 300
+tags: [waf, http]
+references:
+  - https://github.com/EnableSecurity/wafw00f

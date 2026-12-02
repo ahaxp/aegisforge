@@ -1,0 +1,30 @@
+id: nikto
+binary: nikto
+category: web
+phase: 3
+name:
+  en: "Nikto — web server scanner"
+  pl: "Nikto — skaner serwera WWW"
+description:
+  en: "Checks a web server for dangerous files, outdated software and misconfigurations."
+  pl: "Sprawdza serwer WWW pod kątem niebezpiecznych plików, przestarzałego oprogramowania i błędów konfiguracji."
+install: { apt: nikto, brew: nikto, pacman: nikto }
+risk_level: medium
+requires_scope: true
+default_profile: scan
+profiles:
+  scan:
+    description:
+      en: "Default tuning with a plain-text report."
+      pl: "Domyślne ustawienia z raportem tekstowym."
+    args: ["-h", "{target}", "-nointeractive", "-o", "{output}", "-Format", "txt"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 1800
+version_arg: "-Version"
+tags: [http, misconfiguration]
+references:
+  - https://github.com/sullo/nikto

@@ -25,7 +25,7 @@ doctor: build
 
 demo: build
 	./target/debug/aegis tools validate
-	./target/debug/aegis run nmap-top1000 --target 192.0.2.10 --dry-run
+	./target/debug/aegis run nmap --profile top1000 --target 192.0.2.10 --dry-run
 
 clean:
 	cargo clean

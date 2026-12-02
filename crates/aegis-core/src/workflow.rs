@@ -22,6 +22,9 @@ pub struct WorkflowStep {
     pub id: String,
     /// Tool id from the manifest registry.
     pub tool: String,
+    /// Profile of that tool; defaults to the manifest's `default_profile`.
+    #[serde(default)]
+    pub profile: Option<String>,
     /// Placeholder values supplied by the operator or the engine.
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
@@ -65,6 +68,12 @@ impl Workflow {
             }
             let tool = registry.require(&step.tool).map_err(|error| {
                 invalid(&self.name, &format!("step {} references {error}", step.id))
+            })?;
+            tool.profile(step.profile.as_deref()).map_err(|error| {
+                invalid(
+                    &self.name,
+                    &format!("step {} selects an invalid profile: {error}", step.id),
+                )
             })?;
             for need in &step.needs {
                 if need == &step.id {
@@ -218,12 +227,16 @@ mod tests {
 
     fn registry() -> ToolRegistry {
         let yaml = r#"
-id: nmap-top1000
+id: nmap
 binary: nmap
 category: network-discovery
 phase: 1
+name: { en: Nmap, pl: Nmap }
 description: { en: scan, pl: skan }
-args: ["-sT", "{target}", "-oX", "{output}"]
+profiles:
+  default:
+    description: { en: scan, pl: skan }
+    args: ["-sT", "{target}", "-oX", "{output}"]
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
@@ -250,10 +263,10 @@ steps:
     fn topological_order_respects_dependencies() {
         let flow = workflow(
             r#"  - id: enumerate
-    tool: nmap-top1000
+    tool: nmap
     needs: [resolve]
   - id: resolve
-    tool: nmap-top1000
+    tool: nmap
 "#,
         );
         let order = flow.execution_order().expect("order");
@@ -265,10 +278,10 @@ steps:
     fn cycles_are_rejected() {
         let flow = workflow(
             r#"  - id: a
-    tool: nmap-top1000
+    tool: nmap
     needs: [b]
   - id: b
-    tool: nmap-top1000
+    tool: nmap
     needs: [a]
 "#,
         );
@@ -287,7 +300,7 @@ steps:
         assert!(unknown_tool.validate(&registry).is_err());
         let unknown_step = workflow(
             r#"  - id: one
-    tool: nmap-top1000
+    tool: nmap
     needs: [ghost]
 "#,
         );
@@ -295,11 +308,23 @@ steps:
     }
 
     #[test]
+    fn unknown_profiles_are_validation_errors() {
+        let registry = registry();
+        let flow = workflow(
+            r#"  - id: one
+    tool: nmap
+    profile: udp
+"#,
+        );
+        assert!(flow.validate(&registry).is_err());
+    }
+
+    #[test]
     fn valid_workflow_passes_validation() {
         let registry = registry();
         let flow = workflow(
             r#"  - id: one
-    tool: nmap-top1000
+    tool: nmap
     inputs:
       target: "{target}"
       output: "{output}"

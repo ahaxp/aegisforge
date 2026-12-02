@@ -40,8 +40,8 @@ pub use model::{
     new_id, Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
 };
 pub use registry::{
-    LocalizedText, OutputFormat, OutputSpec, Placeholder, PlaceholderKind, ToolManifest,
-    ToolRegistry,
+    InstallHints, LocalizedText, OutputFormat, OutputSpec, Placeholder, PlaceholderKind, RiskLevel,
+    ToolManifest, ToolProfile, ToolRegistry,
 };
 pub use runner::{CommandPlan, RunOutcome};
 pub use scope::{DenialReason, ScopeDecision, ScopeGuard, TargetScope};

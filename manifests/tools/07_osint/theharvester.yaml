@@ -1,0 +1,27 @@
+id: theharvester
+binary: theHarvester
+category: osint
+phase: 1
+name:
+  en: "theHarvester — OSINT collection"
+  pl: "theHarvester — zbieranie OSINT"
+description:
+  en: "Collects subdomains and email addresses from public sources for one domain."
+  pl: "Zbiera subdomeny i adresy e-mail z publicznych źródeł dla jednej domeny."
+risk_level: low
+requires_scope: true
+default_profile: crtsh
+profiles:
+  crtsh:
+    description:
+      en: "Certificate-transparency source, limited to 100 results on stdout."
+      pl: "Źródło certificate transparency, limit 100 wyników na stdout."
+    args: ["-d", "{target}", "-b", "crtsh", "-l", "100"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output:
+  format: text
+timeout_secs: 900
+tags: [osint, subdomains, email, passive]
+references:
+  - https://github.com/laramies/theHarvester

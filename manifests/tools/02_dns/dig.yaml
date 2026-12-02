@@ -1,0 +1,33 @@
+id: dig
+binary: dig
+category: dns
+phase: 1
+name:
+  en: "dig — DNS query tool"
+  pl: "dig — narzędzie zapytań DNS"
+description:
+  en: "Asks for the ANY record set and keeps only the answer section on stdout."
+  pl: "Odpytuje zbiór rekordów ANY i zostawia na stdout tylko sekcję odpowiedzi."
+install: { apt: dnsutils, brew: bind }
+risk_level: low
+requires_scope: true
+default_profile: any
+profiles:
+  any:
+    description:
+      en: "ANY query with the answer section only."
+      pl: "Zapytanie ANY z samą sekcją odpowiedzi."
+    args: ["{target}", "ANY", "+noall", "+answer"]
+  txt:
+    description:
+      en: "TXT records, useful for SPF, DKIM and verification tokens."
+      pl: "Rekordy TXT, przydatne dla SPF, DKIM i tokenów weryfikacyjnych."
+    args: ["{target}", "TXT", "+noall", "+answer"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output:
+  format: text
+timeout_secs: 60
+tags: [dns, records]
+references:
+  - https://bind9.readthedocs.io/en/latest/manpages.html#dig

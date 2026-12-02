@@ -1,0 +1,30 @@
+id: amass
+binary: amass
+category: dns
+phase: 1
+name:
+  en: "Amass — attack-surface mapping"
+  pl: "Amass — mapowanie powierzchni ataku"
+description:
+  en: "Enumeration engine that correlates certificate, DNS and scraping sources."
+  pl: "Silnik enumeracji korelujący źródła certyfikatów, DNS i scrapingu."
+install: { apt: amass, brew: amass }
+risk_level: low
+requires_scope: true
+default_profile: enum
+profiles:
+  enum:
+    description:
+      en: "Passive enumeration of one domain into a text file."
+      pl: "Pasywna enumeracja jednej domeny do pliku tekstowego."
+    args: ["enum", "-d", "{target}", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output:
+  format: text
+timeout_secs: 1800
+version_arg: "-version"
+tags: [dns, subdomains, osint]
+references:
+  - https://github.com/owasp-amass/amass

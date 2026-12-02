@@ -1,0 +1,32 @@
+id: ffuf
+binary: ffuf
+category: content-discovery
+phase: 2
+name:
+  en: "ffuf — fast web fuzzer"
+  pl: "ffuf — szybki fuzzer WWW"
+description:
+  en: "Content discovery against {target}/FUZZ with a wordlist and JSON output."
+  pl: "Odkrywanie zasobów {target}/FUZZ z wordlistą i wynikiem JSON."
+install: { apt: ffuf, brew: ffuf }
+risk_level: medium
+requires_scope: true
+default_profile: content
+profiles:
+  content:
+    description:
+      en: "Wordlist fuzzing, matching the usual redirect and auth status codes."
+      pl: "Fuzzowanie wordlistą z typowymi kodami przekierowań i autoryzacji."
+    args:
+      ["-u", "{target}/FUZZ", "-w", "{wordlist}", "-of", "json", "-o", "{output}", "-mc", "200,204,301,302,307,401,403,405", "-s"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+  wordlist: { kind: wordlist, required: true }
+output:
+  format: ffuf-json
+timeout_secs: 1800
+version_arg: "-V"
+tags: [fuzz, content-discovery, wordlist]
+references:
+  - https://github.com/ffuf/ffuf

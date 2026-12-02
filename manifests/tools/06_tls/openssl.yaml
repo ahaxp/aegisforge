@@ -1,0 +1,29 @@
+id: openssl
+binary: openssl
+category: tls
+phase: 1
+name:
+  en: "OpenSSL — certificate chain dump"
+  pl: "OpenSSL — zrzut łańcucha certyfikatów"
+description:
+  en: "Dumps the certificate chain presented on port 443, including the SNI name."
+  pl: "Zrzuca łańcuch certyfikatów prezentowany na porcie 443, z nazwą SNI."
+install: { apt: openssl, brew: openssl, pacman: openssl }
+risk_level: low
+requires_scope: true
+default_profile: chain
+profiles:
+  chain:
+    description:
+      en: "s_client against port 443 with certificates shown."
+      pl: "s_client na port 443 z wyświetlonymi certyfikatami."
+    args: ["s_client", "-connect", "{target}:443", "-servername", "{target}", "-showcerts"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output:
+  format: text
+timeout_secs: 120
+version_arg: "version"
+tags: [tls, certificates]
+references:
+  - https://docs.openssl.org/master/man1/openssl-s_client/
