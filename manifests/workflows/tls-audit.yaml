@@ -1,0 +1,13 @@
+name: tls-audit
+description:
+  en: Certificate chain, cipher enumeration and a full TLS configuration audit of one host.
+  pl: Łańcuch certyfikatów, enumeracja szyfrów i pełny audyt konfiguracji TLS jednego hosta.
+steps:
+  - id: chain
+    tool: openssl
+  - id: ciphers
+    tool: sslscan
+    needs: [chain]
+  - id: audit
+    tool: testssl
+    needs: [ciphers]

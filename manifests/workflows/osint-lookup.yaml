@@ -1,0 +1,10 @@
+name: osint-lookup
+description:
+  en: Registration lookup followed by passive certificate-transparency collection for one domain.
+  pl: Odczyt rejestracji domeny, potem pasywne zbieranie danych z certificate transparency.
+steps:
+  - id: registration
+    tool: whois
+  - id: subdomains
+    tool: theharvester
+    needs: [registration]

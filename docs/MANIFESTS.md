@@ -169,6 +169,11 @@ steps:
 - A denial stops the workflow (`exit 3`). A failure stops the workflow unless
   `--keep-going` is passed (`exit 4`).
 
+The catalog ships five pipelines: `network-triage` (TCP/UDP inventory),
+`quick-web-check` (probe, server checks, CVE templates), `web-recon`
+(subdomains to content discovery), `tls-audit` (chain, ciphers, configuration)
+and `osint-lookup` (registration and certificate transparency).
+
 ## Scaling to 200–300 tools
 
 The point of this schema is that the 200th tool costs one YAML file and no
