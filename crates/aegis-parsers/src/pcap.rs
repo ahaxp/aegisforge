@@ -11,11 +11,12 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
+use serde::Serialize;
 
 use crate::ParseError;
 
 /// One host ranked by packet count.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Talker {
     pub host: String,
     pub packets: u64,
@@ -23,7 +24,7 @@ pub struct Talker {
 }
 
 /// Aggregate view of a capture file.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PcapSummary {
     /// `pcap` or `pcapng`.
     pub format: &'static str,

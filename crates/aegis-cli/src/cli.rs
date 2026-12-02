@@ -1,0 +1,179 @@
+//! Command line surface.
+
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand, ValueEnum};
+
+/// AegisForge — a scope-guarded security workbench.
+#[derive(Debug, Parser)]
+#[command(
+    name = "aegis",
+    version,
+    about = "AegisForge — scope-guarded security workbench",
+    long_about = "Run authorized reconnaissance and assessment tools from declarative YAML manifests. \
+                  Every target is checked against the engagement scope before a process is spawned.",
+    disable_help_subcommand = true
+)]
+pub struct Cli {
+    /// Path to aegis.toml.
+    #[arg(long, global = true, value_name = "PATH", default_value = "aegis.toml")]
+    pub config: PathBuf,
+    /// Interface language: pl or en (overrides aegis.toml).
+    #[arg(long, global = true, value_name = "LANG")]
+    pub lang: Option<String>,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// Top-level commands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Creates aegis.toml, an example scope file and the data directories.
+    Init(InitArgs),
+    /// Checks manifests, tools on PATH, the scope file and the store.
+    Doctor,
+    /// Inspects the engagement scope.
+    Scope {
+        #[command(subcommand)]
+        command: ScopeCommand,
+    },
+    /// Inspects and validates tool manifests.
+    Tools {
+        #[command(subcommand)]
+        command: ToolsCommand,
+    },
+    /// Runs one tool against one target.
+    Run(RunArgs),
+    /// Lists and runs multi-step workflows.
+    Workflow {
+        #[command(subcommand)]
+        command: WorkflowCommand,
+    },
+    /// Summarizes a PCAP or PCAPNG capture.
+    Pcap(PcapArgs),
+    /// Renders engagement evidence as Markdown or HTML.
+    Report(ReportArgs),
+    /// Prints engagement counters from the store.
+    Stats,
+    /// Opens the interactive terminal dashboard.
+    Tui,
+}
+
+/// Options for `aegis init`.
+#[derive(Debug, clap::Args)]
+pub struct InitArgs {
+    /// Overwrite an existing aegis.toml.
+    #[arg(long)]
+    pub force: bool,
+    /// Engagement name written into the example scope file.
+    #[arg(long, value_name = "NAME", default_value = "LAB-2026-001")]
+    pub engagement: String,
+}
+
+/// Subcommands of `aegis scope`.
+#[derive(Debug, Subcommand)]
+pub enum ScopeCommand {
+    /// Prints the engagement, its rules and its expiry.
+    Show,
+    /// Checks one target and exits 3 when it is out of scope.
+    Check {
+        /// Address, network, domain or URL to check.
+        target: String,
+    },
+}
+
+/// Subcommands of `aegis tools`.
+#[derive(Debug, Subcommand)]
+pub enum ToolsCommand {
+    /// Lists manifests ordered by phase.
+    List {
+        /// Only show tools in this engagement phase (1-5).
+        #[arg(long)]
+        phase: Option<u8>,
+        /// Only show tools in this category.
+        #[arg(long)]
+        category: Option<String>,
+        /// Print machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Prints one manifest as YAML.
+    Show {
+        /// Manifest id.
+        id: String,
+    },
+    /// Validates every manifest in the configured directory.
+    Validate,
+}
+
+/// Options for `aegis run`.
+#[derive(Debug, clap::Args)]
+pub struct RunArgs {
+    /// Manifest id to execute.
+    pub tool: String,
+    /// Authorized target (address, network, domain or URL).
+    #[arg(long)]
+    pub target: String,
+    /// Wordlist for tools that declare a {wordlist} placeholder.
+    #[arg(long)]
+    pub wordlist: Option<PathBuf>,
+    /// Render and record the plan without spawning the tool.
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+/// Subcommands of `aegis workflow`.
+#[derive(Debug, Subcommand)]
+pub enum WorkflowCommand {
+    /// Lists available workflows and their steps.
+    List,
+    /// Runs a workflow in dependency order.
+    Run {
+        /// Workflow name from manifests/workflows.
+        name: String,
+        /// Authorized target passed to every step.
+        #[arg(long)]
+        target: String,
+        /// Wordlist passed to steps that declare {wordlist}.
+        #[arg(long)]
+        wordlist: Option<PathBuf>,
+        /// Render every step without executing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Continue with independent steps after a failure.
+        #[arg(long)]
+        keep_going: bool,
+    },
+}
+
+/// Options for `aegis pcap`.
+#[derive(Debug, clap::Args)]
+pub struct PcapArgs {
+    /// Capture file to summarize.
+    pub file: PathBuf,
+    /// Print the summary as JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Available report renderers.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ReportFormat {
+    /// Markdown suited for a repository or wiki.
+    #[value(name = "markdown", alias = "md")]
+    Markdown,
+    /// Standalone HTML with inline styling.
+    #[value(name = "html", alias = "htm")]
+    Html,
+}
+
+/// Options for `aegis report`.
+#[derive(Debug, clap::Args)]
+pub struct ReportArgs {
+    /// Output format.
+    #[arg(long, value_enum, default_value_t = ReportFormat::Markdown)]
+    pub format: ReportFormat,
+    /// Output path; defaults to reports/engagement-<timestamp>.<ext>.
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+}

@@ -1,0 +1,831 @@
+//! Command implementations.
+//!
+//! Every path that spawns a process goes through [`Execution`], which enforces
+//! the scope guard first, records the plan, captures evidence and normalizes
+//! the output. Commands themselves stay small: load context, call the engine,
+//! print a summary and choose an exit code.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use aegis_core::audit::AuditLog;
+use aegis_core::model::{new_id, Artifact, RunStatus, Severity, ToolRun};
+use aegis_core::registry::{OutputFormat, ToolManifest};
+use aegis_core::runner;
+use aegis_core::scope::{DenialReason, ScopeDecision, ScopeGuard};
+use aegis_core::{TargetScope, Workflow};
+use aegis_db::Store;
+use aegis_parsers::{parse_output, ParseContext, ParseOutput};
+use chrono::Utc;
+
+use crate::app::App;
+use crate::cli::{
+    Cli, Command, InitArgs, PcapArgs, ReportArgs, ReportFormat, RunArgs, ScopeCommand,
+    ToolsCommand, WorkflowCommand,
+};
+use crate::error::CliError;
+use crate::report::{render_html, render_markdown, ReportData};
+use crate::style;
+use crate::tui;
+
+const EXIT_OK: u8 = 0;
+const EXIT_CONFIG: u8 = 2;
+const EXIT_SCOPE: u8 = 3;
+const EXIT_RUN: u8 = 4;
+
+/// A manifest shipped as a starting point by `aegis init`.
+const DEMO_MANIFEST: &str = include_str!("../../../manifests/tools/nmap-top1000.yaml");
+
+/// Routes a parsed command line to its implementation.
+pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
+    let app = App::load(cli.config, cli.lang)?;
+    let code = match cli.command {
+        Command::Init(args) => init(&app, args)?,
+        Command::Doctor => doctor(&app)?,
+        Command::Scope { command } => scope(&app, command)?,
+        Command::Tools { command } => tools(&app, command)?,
+        Command::Run(args) => run(&app, args)?,
+        Command::Workflow { command } => workflow(&app, command)?,
+        Command::Pcap(args) => pcap(args)?,
+        Command::Report(args) => report(&app, args)?,
+        Command::Stats => stats(&app)?,
+        Command::Tui => tui::run(&app)?,
+    };
+    Ok(ExitCode::from(code))
+}
+
+fn init(app: &App, args: InitArgs) -> Result<u8, CliError> {
+    let config = app.config.clone();
+    if app.config_path.is_file() && !args.force {
+        println!("{} {}", style::warn(), app.t("config.exists"));
+    } else {
+        config.save(&app.config_path)?;
+        println!(
+            "{} {} {}",
+            style::info(),
+            app.t("config.created"),
+            app.config_path.display()
+        );
+    }
+
+    let scope_path = app.resolve(&config.scope_path);
+    let mut scope = TargetScope::new(
+        args.engagement.clone(),
+        "replace with the person who signed the rules of engagement",
+    );
+    scope.allow_cidr("192.0.2.0/24")?;
+    scope.allow_domain("example.com")?;
+
+    for directory in [
+        config.data_dir.as_str(),
+        config.manifests_dir.as_str(),
+        config.workflows_dir.as_str(),
+        config.reports_dir.as_str(),
+    ] {
+        let path = app.resolve(directory);
+        create_dir(&path)?;
+    }
+    create_dir(&app.runs_dir())?;
+
+    if !scope_path.is_file() || args.force {
+        let json = serde_json::to_string_pretty(&scope)
+            .map_err(|error| CliError::Message(format!("cannot serialize scope: {error}")))?;
+        write_file(&scope_path, format!("{json}\n").as_bytes())?;
+        println!("{} {}", style::info(), scope_path.display());
+    }
+
+    let demo_tool = app.resolve(&config.manifests_dir).join("nmap-top1000.yaml");
+    if !demo_tool.is_file() {
+        write_file(&demo_tool, DEMO_MANIFEST.as_bytes())?;
+        println!("{} {}", style::info(), demo_tool.display());
+    }
+
+    println!();
+    println!("{}", style::heading("Next steps"));
+    println!(
+        "  1. Edit {} and list only authorized targets.",
+        scope_path.display()
+    );
+    println!("  2. Run `aegis doctor` to see which tools are installed.");
+    println!("  3. Try `aegis run nmap-top1000 --target 192.0.2.10 --dry-run`.");
+    Ok(EXIT_OK)
+}
+
+fn doctor(app: &App) -> Result<u8, CliError> {
+    println!("{}", style::heading("AegisForge doctor"));
+    println!(
+        "  config    {} ({})",
+        app.config_path.display(),
+        if app.config_path.is_file() {
+            "loaded"
+        } else {
+            "defaults"
+        }
+    );
+    let mut warnings = 0usize;
+
+    match app.registry() {
+        Ok(registry) => {
+            println!(
+                "  manifests {} tools in {}",
+                registry.len(),
+                app.resolve(&app.config.manifests_dir).display()
+            );
+            let mut binaries: BTreeMap<String, usize> = BTreeMap::new();
+            for tool in registry.iter() {
+                *binaries.entry(tool.binary.clone()).or_insert(0) += 1;
+            }
+            for (binary, count) in binaries {
+                match runner::find_in_path(&binary) {
+                    Some(path) => match runner::version_line(&runner::version_plan(&binary)) {
+                        Some(version) => println!(
+                            "  {} {binary} ({count} tools) {} — {version}",
+                            style::allow(),
+                            style::dim(&path.display().to_string())
+                        ),
+                        None => {
+                            warnings += 1;
+                            println!(
+                                "  {} {binary} ({count} tools) {} — --version failed; is this the right tool?",
+                                style::warn(),
+                                style::dim(&path.display().to_string())
+                            );
+                        }
+                    },
+                    None => {
+                        warnings += 1;
+                        println!(
+                            "  {} {binary} ({count} tools) — {}",
+                            style::warn(),
+                            app.t("doctor.missing")
+                        );
+                    }
+                }
+            }
+        }
+        Err(error) => {
+            warnings += 1;
+            println!("  {} manifests — {error}", style::deny());
+        }
+    }
+
+    match app.scope() {
+        Ok(guard) => println!(
+            "  scope     {} rules, engagement {}",
+            guard.rule_count(),
+            guard.scope().engagement
+        ),
+        Err(error) => {
+            warnings += 1;
+            println!("  {} scope — {error}", style::warn());
+        }
+    }
+
+    match app.store() {
+        Ok(store) => println!(
+            "  store     {} (schema v{})",
+            app.resolve(&app.config.db_path).display(),
+            store.schema_version()
+        ),
+        Err(error) => {
+            warnings += 1;
+            println!("  {} store — {error}", style::deny());
+        }
+    }
+
+    match app.workflows() {
+        Ok(workflows) => println!("  workflows {} available", workflows.len()),
+        Err(error) => {
+            warnings += 1;
+            println!("  {} workflows — {error}", style::warn());
+        }
+    }
+
+    if warnings == 0 {
+        println!("{} everything looks ready.", style::allow());
+    } else {
+        println!(
+            "{} {warnings} item(s) need attention (missing tools are not fatal).",
+            style::warn()
+        );
+    }
+    Ok(EXIT_OK)
+}
+
+fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
+    let guard = app.scope()?;
+    match command {
+        ScopeCommand::Show => {
+            let scope = guard.scope();
+            println!("{}", style::heading(app.t("scope.header")));
+            println!("  engagement  {}", scope.engagement);
+            println!("  authorized  {}", scope.authorized_by);
+            match scope.expires_at {
+                Some(expires) => println!("  expires     {}", expires.to_rfc3339()),
+                None => println!("  expires     no expiry recorded"),
+            }
+            println!("  rules       {}", guard.rule_count());
+            for cidr in &scope.cidrs {
+                println!("    cidr    {cidr}");
+            }
+            for ip in &scope.ips {
+                println!("    ip      {ip}");
+            }
+            for domain in &scope.domains {
+                println!("    domain  {domain}");
+            }
+            if guard.rule_count() == 0 {
+                println!("  {}", app.t("scope.no_rules"));
+            }
+            Ok(EXIT_OK)
+        }
+        ScopeCommand::Check { target } => {
+            let decision = guard.check(&target);
+            let outcome = match decision.reason() {
+                Some(reason) => reason.as_str(),
+                None => "allowed",
+            };
+            app.audit().record("scope.check", &target, outcome)?;
+            match decision {
+                ScopeDecision::Allowed { rule, target } => {
+                    println!(
+                        "{} {target} — {} ({rule})",
+                        style::allow(),
+                        app.t("scope.allowed")
+                    );
+                    Ok(EXIT_OK)
+                }
+                ScopeDecision::Denied { reason, target } => {
+                    let key = match reason {
+                        DenialReason::Empty => "scope.denied.empty",
+                        DenialReason::Expired => "scope.denied.expired",
+                        DenialReason::Invalid => "scope.denied.invalid",
+                        DenialReason::NotListed => "scope.denied.not_listed",
+                    };
+                    println!("{} {target} — {}", style::deny(), app.t(key));
+                    Ok(EXIT_SCOPE)
+                }
+            }
+        }
+    }
+}
+
+fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
+    match command {
+        ToolsCommand::Validate => match app.registry() {
+            Ok(registry) => {
+                println!("{} {} manifests valid", style::allow(), registry.len());
+                for (category, count) in registry.categories() {
+                    println!("  {category:<24} {count}");
+                }
+                Ok(EXIT_OK)
+            }
+            Err(error) => {
+                println!("{} {error}", style::deny());
+                Ok(EXIT_CONFIG)
+            }
+        },
+        ToolsCommand::List {
+            phase,
+            category,
+            json,
+        } => {
+            let registry = app.registry()?;
+            let selected: Vec<&ToolManifest> = registry
+                .iter()
+                .filter(|tool| phase.map(|phase| tool.phase == phase).unwrap_or(true))
+                .filter(|tool| {
+                    category
+                        .as_ref()
+                        .map(|category| tool.category.eq_ignore_ascii_case(category))
+                        .unwrap_or(true)
+                })
+                .collect();
+            if json {
+                let encoded = serde_json::to_string_pretty(&selected)
+                    .map_err(|error| CliError::Message(format!("cannot encode tools: {error}")))?;
+                println!("{encoded}");
+                return Ok(EXIT_OK);
+            }
+            if selected.is_empty() {
+                println!("{}", app.t("tools.none"));
+                return Ok(EXIT_OK);
+            }
+            println!(
+                "{:<5} {:<22} {:<20} {:<16} {}",
+                style::heading("PHASE"),
+                style::heading("ID"),
+                style::heading("CATEGORY"),
+                style::heading("BINARY"),
+                style::heading("OUTPUT")
+            );
+            for tool in selected {
+                let output = tool
+                    .output
+                    .as_ref()
+                    .map(|spec| spec.format.as_str())
+                    .unwrap_or("stdout");
+                println!(
+                    "{:<5} {:<22} {:<20} {:<16} {}",
+                    tool.phase, tool.id, tool.category, tool.binary, output
+                );
+            }
+            Ok(EXIT_OK)
+        }
+        ToolsCommand::Show { id } => {
+            let registry = app.registry()?;
+            let tool = registry.require(&id)?;
+            let yaml = serde_yaml::to_string(tool)?;
+            println!("{yaml}");
+            Ok(EXIT_OK)
+        }
+    }
+}
+
+struct Execution<'a> {
+    scope: &'a ScopeGuard,
+    store: &'a Store,
+    audit: &'a AuditLog,
+    wordlist: Option<PathBuf>,
+    dry_run: bool,
+}
+
+struct Executed {
+    run: ToolRun,
+    parsed: ParseOutput,
+    output_path: Option<PathBuf>,
+}
+
+impl Execution<'_> {
+    fn execute(
+        &self,
+        manifest: &ToolManifest,
+        target: &str,
+        base_dir: &Path,
+        overrides: &BTreeMap<String, String>,
+    ) -> Result<Executed, CliError> {
+        let decision = self.scope.check(target);
+        let mut run = ToolRun::planned(manifest.id.clone(), target);
+        let detail = format!("{} -> {}", manifest.id, target);
+
+        if !decision.is_allowed() {
+            let reason = decision
+                .reason()
+                .map(|reason| reason.as_str())
+                .unwrap_or("denied");
+            run.finish(RunStatus::Blocked, None, Some(reason.to_string()));
+            self.store.save_run(&run)?;
+            self.audit.record("run.blocked", &detail, reason)?;
+            return Ok(Executed {
+                run,
+                parsed: ParseOutput::default(),
+                output_path: None,
+            });
+        }
+
+        let normalized = decision.target().to_string();
+        run.target = normalized.clone();
+        let run_dir = base_dir.join(&run.id);
+        create_dir(&run_dir)?;
+
+        let mut values: BTreeMap<String, String> = BTreeMap::new();
+        values.insert("target".to_string(), normalized.clone());
+        let output_path = manifest
+            .placeholders
+            .contains_key("output")
+            .then(|| run_dir.join(output_filename(manifest)));
+        if let Some(path) = &output_path {
+            values.insert("output".to_string(), path.to_string_lossy().into_owned());
+        }
+        if let Some(wordlist) = &self.wordlist {
+            let absolute = std::path::absolute(wordlist).unwrap_or_else(|_| wordlist.clone());
+            values.insert(
+                "wordlist".to_string(),
+                absolute.to_string_lossy().into_owned(),
+            );
+        }
+        for (key, value) in overrides {
+            if key != "target" && key != "output" {
+                values.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+
+        let plan = manifest.render(&values)?;
+        run.command = plan.display();
+        write_file(
+            &run_dir.join("command.txt"),
+            format!("{}\n", run.command).as_bytes(),
+        )?;
+
+        if self.dry_run {
+            self.store.save_run(&run)?;
+            self.audit.record("run.plan", &detail, "planned")?;
+            return Ok(Executed {
+                run,
+                parsed: ParseOutput::default(),
+                output_path,
+            });
+        }
+
+        run.mark_running();
+        self.store.save_run(&run)?;
+        self.audit.record("run.start", &detail, "running")?;
+
+        let timeout = Duration::from_secs(manifest.timeout_secs);
+        let outcome = match runner::run(&plan, timeout) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                run.finish(RunStatus::Failed, None, Some(error.to_string()));
+                self.store.save_run(&run)?;
+                self.audit.record("run.finish", &detail, "spawn_error")?;
+                return Ok(Executed {
+                    run,
+                    parsed: ParseOutput::default(),
+                    output_path,
+                });
+            }
+        };
+
+        write_file(&run_dir.join("stdout.txt"), &outcome.stdout)?;
+        write_file(&run_dir.join("stderr.txt"), &outcome.stderr)?;
+        let mut error = None;
+        if outcome.timed_out {
+            error = Some("timeout exceeded".to_string());
+        } else if !outcome.succeeded() {
+            error = Some(format!(
+                "exit code {}",
+                outcome
+                    .exit_code
+                    .map(|code| code.to_string())
+                    .unwrap_or_else(|| "unknown".to_string())
+            ));
+        }
+        run.finish(outcome.status, outcome.exit_code, error);
+
+        let mut parsed = ParseOutput::default();
+        let source = output_path
+            .as_ref()
+            .filter(|path| path.is_file())
+            .cloned()
+            .unwrap_or_else(|| run_dir.join("stdout.txt"));
+        let bytes = std::fs::read(&source).map_err(|source_error| CliError::Io {
+            path: source.clone(),
+            source: source_error,
+        })?;
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        if let Some(spec) = manifest.output.as_ref() {
+            if !text.trim().is_empty() {
+                match parse_output(
+                    spec.format,
+                    &text,
+                    &ParseContext::new(manifest.id.clone(), normalized.clone()),
+                ) {
+                    Ok(result) => parsed = result,
+                    Err(parse_error) => {
+                        run.error = Some(format!("parse failed: {parse_error}"));
+                    }
+                }
+            }
+            if let Ok((digest, size)) = aegis_core::sha256_file(&source) {
+                let artifact = Artifact::new(
+                    spec.format.as_str(),
+                    source.display().to_string(),
+                    size,
+                    digest,
+                    manifest.id.clone(),
+                );
+                self.store.save_artifact(&artifact)?;
+            }
+        }
+
+        for asset in &parsed.assets {
+            self.store.upsert_asset(asset)?;
+        }
+        for service in &parsed.services {
+            self.store.save_service(service)?;
+        }
+        for finding in &parsed.findings {
+            self.store.save_finding(finding)?;
+        }
+
+        run.output_path = output_path.as_ref().map(|path| path.display().to_string());
+        self.store.save_run(&run)?;
+        self.audit
+            .record("run.finish", &detail, run.status.as_str())?;
+        if !parsed.is_empty() {
+            let (assets, services, findings) = parsed.counts();
+            self.audit.record(
+                "parse",
+                &detail,
+                &format!("{assets} assets, {services} services, {findings} findings"),
+            )?;
+        }
+
+        Ok(Executed {
+            run,
+            parsed,
+            output_path,
+        })
+    }
+}
+
+fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
+    let registry = app.registry()?;
+    let manifest = registry.require(&args.tool)?;
+    let scope = app.scope()?;
+    let store = app.store()?;
+    let audit = app.audit();
+    let execution = Execution {
+        scope: &scope,
+        store: &store,
+        audit: &audit,
+        wordlist: args.wordlist,
+        dry_run: args.dry_run,
+    };
+    let executed = execution.execute(manifest, &args.target, &app.runs_dir(), &BTreeMap::new())?;
+    print_execution(app, &executed);
+    Ok(exit_for(executed.run.status))
+}
+
+fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
+    match command {
+        WorkflowCommand::List => {
+            let workflows = app.workflows()?;
+            if workflows.is_empty() {
+                println!("{}", app.t("tools.none"));
+                return Ok(EXIT_OK);
+            }
+            for (name, flow) in workflows {
+                let order = flow.execution_order()?;
+                println!(
+                    "{} {}",
+                    style::heading(&name),
+                    style::dim(&flow.description.get(app.lang).to_string())
+                );
+                let steps: Vec<String> = order
+                    .iter()
+                    .map(|index| flow.steps[*index].id.clone())
+                    .collect();
+                println!("  steps: {}", steps.join(" -> "));
+            }
+            Ok(EXIT_OK)
+        }
+        WorkflowCommand::Run {
+            name,
+            target,
+            wordlist,
+            dry_run,
+            keep_going,
+        } => run_workflow(app, &name, &target, wordlist, dry_run, keep_going),
+    }
+}
+
+fn run_workflow(
+    app: &App,
+    name: &str,
+    target: &str,
+    wordlist: Option<PathBuf>,
+    dry_run: bool,
+    keep_going: bool,
+) -> Result<u8, CliError> {
+    let registry = app.registry()?;
+    let workflows = app.workflows()?;
+    let flow: &Workflow = workflows
+        .get(name)
+        .ok_or_else(|| CliError::Message(format!("unknown workflow {name:?}")))?;
+    flow.validate(&registry)?;
+    let order = flow.execution_order()?;
+    let scope = app.scope()?;
+    let store = app.store()?;
+    let audit = app.audit();
+    let base = app.runs_dir().join(new_id("workflow"));
+    let execution = Execution {
+        scope: &scope,
+        store: &store,
+        audit: &audit,
+        wordlist,
+        dry_run,
+    };
+
+    let mut failed = 0usize;
+    for index in order {
+        let step = &flow.steps[index];
+        let manifest = registry.require(&step.tool)?;
+        println!(
+            "{} {} ({})",
+            style::info(),
+            style::heading(&step.id),
+            manifest.id
+        );
+        let executed = execution.execute(manifest, target, &base.join(&step.id), &step.inputs)?;
+        print_execution(app, &executed);
+        match executed.run.status {
+            RunStatus::Blocked => return Ok(EXIT_SCOPE),
+            RunStatus::Failed | RunStatus::TimedOut => {
+                failed += 1;
+                if !keep_going {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(if failed == 0 { EXIT_OK } else { EXIT_RUN })
+}
+
+fn pcap(args: PcapArgs) -> Result<u8, CliError> {
+    let summary = aegis_parsers::summarize_pcap_file(&args.file)?;
+    if args.json {
+        let encoded = serde_json::to_string_pretty(&summary)
+            .map_err(|error| CliError::Message(format!("cannot encode summary: {error}")))?;
+        println!("{encoded}");
+        return Ok(EXIT_OK);
+    }
+    println!("{} {}", style::heading("capture"), args.file.display());
+    println!(
+        "format {} · link type {} · packets {} · bytes {}",
+        summary.format, summary.link_type, summary.packets, summary.bytes
+    );
+    if let (Some(first), Some(last)) = (summary.first_timestamp, summary.last_timestamp) {
+        println!(
+            "window {} -> {} ({}s)",
+            first.to_rfc3339(),
+            last.to_rfc3339(),
+            (last - first).num_seconds()
+        );
+    }
+    let protocols = summary
+        .protocols
+        .iter()
+        .map(|(name, count)| format!("{name} {count}"))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if !protocols.is_empty() {
+        println!("protocols {protocols}");
+    }
+    if !summary.top_talkers.is_empty() {
+        println!("top talkers");
+        for talker in &summary.top_talkers {
+            println!(
+                "  {:<40} {:>6} packets {:>10} bytes",
+                talker.host, talker.packets, talker.bytes
+            );
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+fn report(app: &App, args: ReportArgs) -> Result<u8, CliError> {
+    let store = app.store()?;
+    let engagement = app.scope().ok().map(|guard| guard.scope().clone());
+    let data = ReportData {
+        generated_at: Utc::now(),
+        engagement,
+        stats: store.stats()?,
+        findings: store.list_findings()?,
+        assets: store.list_assets()?,
+        services: store.list_services()?,
+        runs: store.list_runs()?,
+        artifacts: store.list_artifacts()?,
+    };
+    let (body, extension) = match args.format {
+        ReportFormat::Markdown => (render_markdown(&data), "md"),
+        ReportFormat::Html => (render_html(&data), "html"),
+    };
+    let out = match args.out {
+        // Operator-supplied paths are relative to the invocation directory.
+        Some(path) => path,
+        None => app.reports_dir().join(format!(
+            "engagement-{}.{extension}",
+            Utc::now().format("%Y%m%d-%H%M%S")
+        )),
+    };
+    if let Some(parent) = out.parent() {
+        create_dir(parent)?;
+    }
+    write_file(&out, body.as_bytes())?;
+    println!(
+        "{} {} ({} bytes)",
+        style::allow(),
+        out.display(),
+        body.len()
+    );
+    Ok(EXIT_OK)
+}
+
+fn stats(app: &App) -> Result<u8, CliError> {
+    let store = app.store()?;
+    let stats = store.stats()?;
+    println!("{}", style::heading("Engagement counters"));
+    println!(
+        "  runs {} · assets {} · services {} · findings {} · artifacts {}",
+        stats.runs, stats.assets, stats.services, stats.findings, stats.artifacts
+    );
+    println!("  high + critical {}", stats.high_or_critical());
+    for severity in Severity::ALL.iter().rev() {
+        println!(
+            "    {:<10} {}",
+            severity.as_str(),
+            stats
+                .by_severity
+                .get(severity.as_str())
+                .copied()
+                .unwrap_or(0)
+        );
+    }
+    Ok(EXIT_OK)
+}
+
+fn print_execution(app: &App, executed: &Executed) {
+    match executed.run.status {
+        RunStatus::Blocked => println!(
+            "  {} {} — {}",
+            style::deny(),
+            executed.run.tool_id,
+            app.t("run.blocked")
+        ),
+        RunStatus::Planned => {
+            println!("  {} {}", style::info(), app.t("run.planned"));
+            println!("  {}", executed.run.command);
+        }
+        status => {
+            println!(
+                "  {} {}",
+                style::status(status),
+                style::dim(&executed.run.tool_id)
+            );
+            if let Some(error) = &executed.run.error {
+                println!("  {} {error}", style::warn());
+            }
+            let (assets, services, findings) = executed.parsed.counts();
+            println!("  assets {assets} · services {services} · findings {findings}");
+        }
+    }
+    if let Some(path) = &executed.output_path {
+        println!("  output {}", path.display());
+    }
+}
+
+fn exit_for(status: RunStatus) -> u8 {
+    match status {
+        RunStatus::Blocked => EXIT_SCOPE,
+        RunStatus::Failed | RunStatus::TimedOut => EXIT_RUN,
+        _ => EXIT_OK,
+    }
+}
+
+fn output_filename(manifest: &ToolManifest) -> String {
+    match manifest.output.as_ref().map(|spec| spec.format) {
+        Some(OutputFormat::NmapXml) => "scan.xml".to_string(),
+        Some(OutputFormat::HttpxJsonl) => "httpx.jsonl".to_string(),
+        Some(OutputFormat::NucleiJsonl) => "nuclei.jsonl".to_string(),
+        Some(OutputFormat::FfufJson) => "ffuf.json".to_string(),
+        _ => "output.txt".to_string(),
+    }
+}
+
+fn create_dir(path: &Path) -> Result<(), CliError> {
+    std::fs::create_dir_all(path).map_err(|source| CliError::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+    std::fs::write(path, bytes).map_err(|source| CliError::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use aegis_core::model::Severity;
+
+    use super::*;
+
+    #[test]
+    fn exit_codes_follow_the_documented_contract() {
+        assert_eq!(exit_for(RunStatus::Succeeded), 0);
+        assert_eq!(exit_for(RunStatus::Planned), 0);
+        assert_eq!(exit_for(RunStatus::Blocked), 3);
+        assert_eq!(exit_for(RunStatus::Failed), 4);
+        assert_eq!(exit_for(RunStatus::TimedOut), 4);
+    }
+
+    #[test]
+    fn output_file_names_follow_the_parser_dialect() {
+        let yaml = DEMO_MANIFEST;
+        let manifest: ToolManifest = serde_yaml::from_str(yaml).expect("manifest");
+        assert_eq!(output_filename(&manifest), "scan.xml");
+    }
+
+    #[test]
+    fn severities_are_ordered_for_reporting() {
+        let mut severities = Severity::ALL.to_vec();
+        severities.reverse();
+        assert_eq!(severities[0], Severity::Critical);
+    }
+}

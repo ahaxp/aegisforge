@@ -83,6 +83,19 @@ pub enum OutputFormat {
     Text,
 }
 
+impl OutputFormat {
+    /// Stable name used in manifests, logs and reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutputFormat::NmapXml => "nmap-xml",
+            OutputFormat::HttpxJsonl => "httpx-jsonl",
+            OutputFormat::NucleiJsonl => "nuclei-jsonl",
+            OutputFormat::FfufJson => "ffuf-json",
+            OutputFormat::Text => "text",
+        }
+    }
+}
+
 /// How the tool output should be captured and parsed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

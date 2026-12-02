@@ -195,8 +195,14 @@ fn drain(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Renders only the first line of `--version` output for the doctor report.
+///
+/// Returns `None` when the probe fails, which is how `doctor` spots binaries
+/// that share a name with a catalog tool but are something else entirely.
 pub fn version_line(plan: &CommandPlan) -> Option<String> {
     let outcome = run(plan, PROBE_TIMEOUT).ok()?;
+    if !outcome.succeeded() {
+        return None;
+    }
     let text = if outcome.stdout_text().trim().is_empty() {
         outcome.stderr_text()
     } else {
