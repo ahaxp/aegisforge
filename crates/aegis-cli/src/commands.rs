@@ -389,10 +389,11 @@ fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
 
 struct Execution<'a> {
     config: &'a Config,
-    scope: &'a ScopeGuard,
+    scope: Option<&'a ScopeGuard>,
     store: &'a Store,
     audit: &'a AuditLog,
     wordlist: Option<PathBuf>,
+    pcap: Option<PathBuf>,
     dry_run: bool,
 }
 
@@ -412,7 +413,6 @@ impl Execution<'_> {
         overrides: &BTreeMap<String, String>,
     ) -> Result<Executed, CliError> {
         let (_, profile) = manifest.profile(Some(profile_name))?;
-        let decision = self.scope.check(target);
         let mut run = ToolRun::planned(manifest.id.clone(), target);
         let detail = format!("{}:{} -> {}", manifest.id, profile_name, target);
 
@@ -435,22 +435,34 @@ impl Execution<'_> {
             });
         }
 
-        if !decision.is_allowed() {
-            let reason = decision
-                .reason()
-                .map(|reason| reason.as_str())
-                .unwrap_or("denied");
-            run.finish(RunStatus::Blocked, None, Some(reason.to_string()));
-            self.store.save_run(&run)?;
-            self.audit.record("run.blocked", &detail, reason)?;
-            return Ok(Executed {
-                run,
-                parsed: ParseOutput::default(),
-                output_path: None,
-            });
-        }
-
-        let normalized = decision.target().to_string();
+        let normalized = if manifest.requires_scope {
+            let guard = self.scope.ok_or_else(|| {
+                CliError::Message(format!(
+                    "{} needs an engagement scope; run `aegis init` first",
+                    manifest.id
+                ))
+            })?;
+            let decision = guard.check(target);
+            if !decision.is_allowed() {
+                let reason = decision
+                    .reason()
+                    .map(|reason| reason.as_str())
+                    .unwrap_or("denied");
+                run.finish(RunStatus::Blocked, None, Some(reason.to_string()));
+                self.store.save_run(&run)?;
+                self.audit.record("run.blocked", &detail, reason)?;
+                return Ok(Executed {
+                    run,
+                    parsed: ParseOutput::default(),
+                    output_path: None,
+                });
+            }
+            decision.target().to_string()
+        } else {
+            // Local evidence analysis: nothing leaves the machine, so there is
+            // no network target for the scope guard to authorize.
+            target.to_string()
+        };
         run.target = normalized.clone();
         let run_dir = base_dir.join(&run.id);
         create_dir(&run_dir)?;
@@ -475,6 +487,25 @@ impl Execution<'_> {
             if key != "target" && key != "output" {
                 values.entry(key.clone()).or_insert_with(|| value.clone());
             }
+        }
+        if manifest.placeholders.contains_key("input_pcap") {
+            let capture = self.pcap.as_ref().ok_or_else(|| {
+                CliError::Message(format!(
+                    "{} reads a capture file; pass --pcap <PATH>",
+                    manifest.id
+                ))
+            })?;
+            let absolute = std::path::absolute(capture).unwrap_or_else(|_| capture.clone());
+            if !absolute.is_file() {
+                return Err(CliError::Message(format!(
+                    "capture file {} does not exist",
+                    absolute.display()
+                )));
+            }
+            values.insert(
+                "input_pcap".to_string(),
+                absolute.to_string_lossy().into_owned(),
+            );
         }
 
         let plan = manifest.render(Some(profile_name), &values)?;
@@ -601,21 +632,41 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
     let manifest = registry.require(&args.tool)?;
     let (profile_name, _) = manifest.profile(args.profile.as_deref())?;
     let profile_name = profile_name.to_string();
-    let scope = app.scope()?;
+    let target = match (&args.target, manifest.requires_scope) {
+        (Some(target), _) => target.clone(),
+        (None, false) => args
+            .pcap
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .ok_or_else(|| {
+                CliError::Message(format!(
+                    "{} reads a capture file; pass --pcap <PATH>",
+                    manifest.id
+                ))
+            })?,
+        (None, true) => {
+            return Err(CliError::Message(format!(
+                "{} needs --target (address, network, domain or URL)",
+                manifest.id
+            )))
+        }
+    };
+    let scope = manifest.requires_scope.then(|| app.scope()).transpose()?;
     let store = app.store()?;
     let audit = app.audit();
     let execution = Execution {
         config: &app.config,
-        scope: &scope,
+        scope: scope.as_ref(),
         store: &store,
         audit: &audit,
         wordlist: args.wordlist,
+        pcap: args.pcap,
         dry_run: args.dry_run,
     };
     let executed = execution.execute(
         manifest,
         &profile_name,
-        &args.target,
+        &target,
         &app.runs_dir(),
         &BTreeMap::new(),
     )?;
@@ -677,10 +728,11 @@ fn run_workflow(
     let base = app.runs_dir().join(new_id("workflow"));
     let execution = Execution {
         config: &app.config,
-        scope: &scope,
+        scope: Some(&scope),
         store: &store,
         audit: &audit,
         wordlist,
+        pcap: None,
         dry_run,
     };
 
@@ -748,6 +800,31 @@ fn pcap(args: PcapArgs) -> Result<u8, CliError> {
         .join(" · ");
     if !protocols.is_empty() {
         println!("protocols {protocols}");
+    }
+    if !summary.dns_queries.is_empty() {
+        println!("dns queries");
+        for query in summary.dns_queries.iter().take(20) {
+            println!(
+                "  {:<44} {:<6} x{}",
+                query.name, query.record_type, query.count
+            );
+        }
+    }
+    if !summary.http_requests.is_empty() {
+        println!("http requests");
+        for request in summary.http_requests.iter().take(20) {
+            println!(
+                "  {:<7} {:<28} {}{}",
+                request.method,
+                request.host.as_deref().unwrap_or("-"),
+                request.uri,
+                request
+                    .user_agent
+                    .as_deref()
+                    .map(|agent| format!("  [{agent}]"))
+                    .unwrap_or_default()
+            );
+        }
     }
     if !summary.top_talkers.is_empty() {
         println!("top talkers");
@@ -885,6 +962,7 @@ fn output_filename(manifest: &ToolManifest) -> String {
         Some(OutputFormat::HttpxJsonl) => "httpx.jsonl".to_string(),
         Some(OutputFormat::NucleiJsonl) => "nuclei.jsonl".to_string(),
         Some(OutputFormat::FfufJson) => "ffuf.json".to_string(),
+        Some(OutputFormat::TsharkJson) => "tshark.jsonl".to_string(),
         _ => "output.txt".to_string(),
     }
 }
@@ -923,6 +1001,18 @@ mod tests {
         let yaml = DEMO_MANIFEST;
         let manifest: ToolManifest = serde_yaml::from_str(yaml).expect("manifest");
         assert_eq!(output_filename(&manifest), "scan.xml");
+    }
+
+    #[test]
+    fn capture_manifests_read_a_file_instead_of_a_network_target() {
+        let manifest: ToolManifest = serde_yaml::from_str(include_str!(
+            "../../../manifests/tools/08_traffic/tshark.yaml"
+        ))
+        .expect("manifest");
+        manifest.validate().expect("valid");
+        assert!(!manifest.requires_scope);
+        assert!(manifest.placeholders.contains_key("input_pcap"));
+        assert_eq!(output_filename(&manifest), "tshark.jsonl");
     }
 
     #[test]

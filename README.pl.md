@@ -43,7 +43,7 @@ aegisforge/
 │   ├── aegis-cli/              # CLI (clap) + dashboard TUI (ratatui)
 │   ├── aegis-core/             # scope guard, runner, rejestr, workflow, i18n
 │   ├── aegis-db/               # wbudowany magazyn: schemat, repozytoria, statystyki
-│   └── aegis-parsers/          # Nmap XML, JSON-lines, podsumowania PCAP
+│   └── aegis-parsers/          # Nmap XML, JSON-lines, PCAP + tshark
 ├── manifests/                  # deklaratywne definicje narzędzi (YAML)
 │   ├── tools/                  # jedno narzędzie = jeden plik, foldery kategorii
 │   └── workflows/              # wieloetapowe pipeline'y
@@ -62,6 +62,8 @@ cargo build --release
 ./target/release/aegis doctor               # które narzędzia są zainstalowane?
 ./target/release/aegis tools list --installed
 ./target/release/aegis run nmap --profile top1000 --target 192.0.2.10
+./target/release/aegis pcap capture.pcap        # ruch, DNS i HTTP bez Wiresharka
+./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis tui
 ```
@@ -87,6 +89,22 @@ PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
    `data/runs/<run-id>/`.
 5. Parser normalizuje wynik; hosty, usługi, findings i artefakty lądują
    we wbudowanej bazie, a log audytowy dostaje wpis.
+
+## Analiza pakietów
+
+Dwie warstwy, wybierane zależnie od pytania:
+
+- **Natywna (`aegis pcap`).** Pliki `.pcap` i `.pcapng` są czytane bezpośrednio:
+  liczba pakietów i bajtów, struktura protokołów, top talkers (najaktywniejsze
+  źródła), zapytania DNS i jawne nagłówki żądań HTTP. Bez libpcap, bez
+  kompilatora C i bez procesu dekodera; limit 512 MiB i ograniczenia pól
+  chronią pamięć przed wrogim przechwyceniem.
+- **Głęboka dekodacja (`tshark`).** Dołączony manifest uruchamia
+  `tshark -r <plik> -T ek` z filtrem wyświetlania i normalizuje JSON: nazwy DNS
+  trafiają jako domeny, żądania HTTP jako URL-e, a zaobserwowane adresy i porty
+  jako usługi. Jak każde narzędzie działa bez powłoki i z limitem czasu, ale ma
+  `requires_scope: false` i przyjmuje `--pcap`, bo czyta lokalny plik, a nie cel
+  sieciowy.
 
 ## Dodawanie narzędzia
 

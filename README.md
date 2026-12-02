@@ -44,7 +44,7 @@ aegisforge/
 │   ├── aegis-cli/              # clap CLI + ratatui dashboard
 │   ├── aegis-core/             # scope guard, runner, registry, workflows, i18n
 │   ├── aegis-db/               # embedded store: schema, repositories, stats
-│   └── aegis-parsers/          # Nmap XML, JSON-lines scanners, PCAP summaries
+│   └── aegis-parsers/          # Nmap XML, JSON-lines, PCAP + tshark parsers
 ├── manifests/                  # declarative tool definitions (YAML)
 │   ├── tools/                  # one file per tool, grouped by category
 │   └── workflows/              # multi-step pipelines
@@ -63,6 +63,8 @@ cargo build --release
 ./target/release/aegis doctor               # which tools are installed?
 ./target/release/aegis tools list --installed
 ./target/release/aegis run nmap --profile top1000 --target 192.0.2.10
+./target/release/aegis pcap capture.pcap        # traffic, DNS and HTTP without Wireshark
+./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis tui
 ```
@@ -88,6 +90,22 @@ PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
    `data/runs/<run-id>/`.
 5. The configured parser normalizes the output; assets, services, findings and
    artifacts are stored in the embedded database and the audit log gets a line.
+
+## Packet analysis
+
+Two layers, picked by what the question needs:
+
+- **Native (`aegis pcap`).** `.pcap` and `.pcapng` are parsed directly: packet
+  and byte counts, the transport mix, top talkers (busiest sources), DNS
+  questions and cleartext HTTP request headers. No libpcap, no C toolchain and
+  no dissector process; a 512 MiB size cap and per-field bounds keep hostile
+  captures from exhausting memory.
+- **Deep dissection (`tshark`).** The shipped manifest runs
+  `tshark -r <capture> -T ek` with a display filter and normalizes the JSON:
+  DNS names become domain assets, HTTP requests become URL assets, and observed
+  addresses and ports become services. Like every other tool it runs shell-free
+  with the manifest timeout, but it is marked `requires_scope: false` and takes
+  `--pcap`, because the input is a local file rather than a network target.
 
 ## Adding a tool
 

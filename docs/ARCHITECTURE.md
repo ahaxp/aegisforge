@@ -28,7 +28,7 @@ from the original v1.0 design notes.
 | --- | --- |
 | `aegis-core` | Scope guard, shell-free runner, manifest schema/registry, workflow DAG, PL/EN catalog, audit log, configuration, domain model, SHA-256 helpers |
 | `aegis-db` | Embedded transactional store: schema version, repository API, deduplication, engagement statistics |
-| `aegis-parsers` | Normalizers for Nmap XML, httpx/nuclei/ffuf JSON, and PCAP/PCAPNG summaries |
+| `aegis-parsers` | Normalizers for Nmap XML, httpx/nuclei/ffuf JSON, native PCAP/PCAPNG analysis (DNS, cleartext HTTP) and tshark `-T ek` output |
 | `aegis-cli` | `aegis` binary: clap command surface, command implementations, Markdown/HTML reports, ratatui dashboard |
 
 Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
@@ -75,7 +75,8 @@ the workspace depends on the CLI.
    any command is built.
 4. `Execution::execute` checks the target, refuses denials (the run is stored
    with status `blocked`), renders the argv template, and writes
-   `command.txt`.
+   `command.txt`. Manifests marked `requires_scope: false` read a local file
+   (`--pcap`) instead, so no target is checked.
 5. With `--dry-run` the run is stored as `planned` and nothing is spawned.
 6. Otherwise the process runs with its manifest timeout. Output is captured,
    hashed and recorded.
@@ -99,6 +100,30 @@ pure-Rust engine instead so `cargo test` stays hermetic on machines without a C
 toolchain: the bundled SQLite build needs a working C compiler, and linking
 `rusqlite` also implies native build scripts. The repository API is small
 enough that swapping the backend later only touches `aegis-db`.
+
+## Packet analysis
+
+Packet captures are handled in two layers:
+
+1. **Native engine (`aegis-parsers::pcap`).** Classic PCAP (both byte orders,
+   micro- and nanosecond magics) and PCAPNG blocks are parsed in memory. The
+   summary counts packets and bytes, classifies IPv4/IPv6 transport, ranks the
+   five busiest sources, and extracts DNS questions plus cleartext HTTP request
+   lines and headers. No libpcap, no C toolchain, no child process. Because the
+   input is untrusted, the reader loads at most 512 MiB, inspects at most 8 KiB
+   of a TCP payload, keeps at most 512 DNS names and 256 distinct HTTP requests,
+   and sanitizes every string before it reaches a report.
+2. **TShark orchestration (`tshark` manifest).** When a full protocol tree is
+   needed, `tshark -r <capture> -T ek` runs through the same shell-free runner,
+   with a manifest timeout and captured stdout. `aegis-parsers::tshark`
+   normalizes the Elasticsearch JSON into domain assets and services, so capture
+   evidence lands in the store next to Nmap and httpx results.
+
+The manifest is `requires_scope: false`: it reads a local capture, so there is
+no network target for the guard to authorize, and `aegis run tshark --pcap
+capture.pcap` does not need a scope file. A Zeek manifest is deliberately not
+shipped yet: Zeek writes a log directory rather than one file, which needs an
+output-directory placeholder the engine does not have.
 
 ## Invariants
 

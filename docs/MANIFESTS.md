@@ -16,7 +16,8 @@ manifests/tools/
 ├── 04_content_discovery/ffuf.yaml
 ├── 05_vulnerability/nuclei.yaml
 ├── 06_tls/testssl.yaml
-└── 07_osint/whois.yaml
+├── 07_osint/whois.yaml
+└── 08_traffic/tshark.yaml
 ```
 
 The loader walks the tree recursively (up to four levels), so the directory
@@ -91,6 +92,7 @@ how one binary covers several techniques without duplicating the tool entry:
 ```bash
 aegis run nmap --profile safe_discovery --target 192.0.2.10 --dry-run
 aegis run nuclei --profile cves --target https://lab.example --dry-run
+aegis run tshark --pcap data/captures/engagement.pcap --dry-run
 aegis tools show nmap        # every profile, rendered as YAML
 ```
 
@@ -110,6 +112,7 @@ aegis tools show nmap        # every profile, rendered as YAML
 | `scope_target` | a checked target | cannot start with `-`; no whitespace |
 | `output_path` | file inside `data/runs/<run>/` | engine-owned; created before the run |
 | `wordlist` | path to a wordlist | resolved to an absolute native path |
+| `input_pcap` | local `.pcap`/`.pcapng` file | must exist; resolved absolute; cannot start with `-` |
 | `value` | any operator literal | no control characters; ≤ 4096 bytes |
 
 Rendering rules:
@@ -131,6 +134,7 @@ Rendering rules:
 | `httpx-jsonl` | `httpx -json` | URL/domain assets, info findings per endpoint |
 | `nuclei-jsonl` | `nuclei -jsonl` | findings with severity, references, evidence |
 | `ffuf-json` | `ffuf -of json` | URL assets, info findings per hit |
+| `tshark-json` | `tshark -T ek` | IP/domain/URL assets, TCP/UDP services |
 | `text` | anything | artifact only; no findings |
 
 ## Workflow manifest
@@ -165,7 +169,8 @@ steps:
 - Cycles are rejected by validation, not discovered at run time.
 - Execution order is a stable topological sort; ties keep declaration order.
 - The engine supplies `target` and `output` for every step. `--wordlist`
-  supplies `{wordlist}`; step `inputs` can supply additional literals.
+  supplies `{wordlist}`, `aegis run --pcap` supplies `{input_pcap}`; step
+  `inputs` can supply additional literals.
 - A denial stops the workflow (`exit 3`). A failure stops the workflow unless
   `--keep-going` is passed (`exit 4`).
 
@@ -197,7 +202,7 @@ Rust code. There is no `run_nmap()`, `run_ffuf()` or match arm per tool:
 6. **One review gate for every entry.** `aegis tools validate` plus a dry run
    is the same gate for tool one and tool three hundred.
 
-The repository ships a reviewed starter catalog (25 tools, 30+ profiles)
+The repository ships a reviewed starter catalog (26 tools, 30+ profiles)
 rather than hundreds of untested entries: a manifest with the wrong flag
 produces broken evidence, which is worse than a missing manifest. The loader
 is exercised against a generated 300-manifest tree in

@@ -50,6 +50,10 @@ fn every_profile_renders_a_complete_command() {
         "wordlist".to_string(),
         "/usr/share/wordlists/common.txt".to_string(),
     );
+    values.insert(
+        "input_pcap".to_string(),
+        "/evidence/engagement.pcapng".to_string(),
+    );
 
     let mut rendered = 0;
     for tool in registry.iter() {

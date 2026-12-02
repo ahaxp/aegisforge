@@ -1,0 +1,33 @@
+id: tshark
+binary: tshark
+category: traffic
+phase: 3
+name:
+  en: "TShark (Wireshark CLI) — deep packet inspection"
+  pl: "TShark (Wireshark CLI) — głęboka inspekcja pakietów"
+description:
+  en: "Dissects a capture file with Wireshark's 3,000+ protocol engine and emits Elasticsearch JSON."
+  pl: "Dekoduje plik przechwytywania silnikiem ponad 3000 protokołów Wiresharka i zapisuje JSON Elasticsearch."
+install: { apt: tshark, brew: wireshark, pacman: wireshark-cli }
+risk_level: low
+requires_scope: false
+default_profile: dns_summary
+profiles:
+  dns_summary:
+    description:
+      en: "Every DNS query and response in the capture."
+      pl: "Wszystkie zapytania i odpowiedzi DNS w przechwyceniu."
+    args: ["-r", "{input_pcap}", "-Y", "dns", "-T", "ek"]
+  http_requests:
+    description:
+      en: "Cleartext HTTP requests with method, host, URI and user agent."
+      pl: "Jawne żądania HTTP z metodą, hostem, URI i user agentem."
+    args: ["-r", "{input_pcap}", "-Y", "http.request", "-T", "ek"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output:
+  format: tshark-json
+timeout_secs: 300
+tags: [pcap, wireshark, packets, dns, http]
+references:
+  - https://www.wireshark.org/docs/man-pages/tshark.html

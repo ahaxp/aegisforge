@@ -49,7 +49,7 @@ pub enum Command {
         #[command(subcommand)]
         command: WorkflowCommand,
     },
-    /// Summarizes a PCAP or PCAPNG capture.
+    /// Summarizes a capture: traffic, DNS questions and cleartext HTTP.
     Pcap(PcapArgs),
     /// Renders engagement evidence as Markdown or HTML.
     Report(ReportArgs),
@@ -118,11 +118,14 @@ pub struct RunArgs {
     #[arg(long)]
     pub profile: Option<String>,
     /// Authorized target (address, network, domain or URL).
-    #[arg(long)]
-    pub target: String,
+    #[arg(long, required_unless_present = "pcap")]
+    pub target: Option<String>,
     /// Wordlist for tools that declare a {wordlist} placeholder.
     #[arg(long)]
     pub wordlist: Option<PathBuf>,
+    /// Capture file for tools that declare an {input_pcap} placeholder.
+    #[arg(long, value_name = "PATH")]
+    pub pcap: Option<PathBuf>,
     /// Render and record the plan without spawning the tool.
     #[arg(long)]
     pub dry_run: bool,
@@ -155,7 +158,7 @@ pub enum WorkflowCommand {
 /// Options for `aegis pcap`.
 #[derive(Debug, clap::Args)]
 pub struct PcapArgs {
-    /// Capture file to summarize.
+    /// Capture file to summarize (traffic, DNS and cleartext HTTP).
     pub file: PathBuf,
     /// Print the summary as JSON.
     #[arg(long)]

@@ -74,6 +74,8 @@ pub enum PlaceholderKind {
     OutputPath,
     /// A path to a wordlist or other input file.
     Wordlist,
+    /// A local capture file read by an analysis tool (no network target).
+    InputPcap,
     /// Any other literal value supplied by the operator.
     Value,
 }
@@ -101,6 +103,8 @@ pub enum OutputFormat {
     NucleiJsonl,
     /// `ffuf -of json` results file.
     FfufJson,
+    /// One JSON object per packet from `tshark -T ek`.
+    TsharkJson,
     /// Unstructured text; stored as an artifact only.
     Text,
 }
@@ -113,6 +117,7 @@ impl OutputFormat {
             OutputFormat::HttpxJsonl => "httpx-jsonl",
             OutputFormat::NucleiJsonl => "nuclei-jsonl",
             OutputFormat::FfufJson => "ffuf-json",
+            OutputFormat::TsharkJson => "tshark-json",
             OutputFormat::Text => "text",
         }
     }
@@ -738,6 +743,11 @@ fn validate_value(name: &str, kind: PlaceholderKind, value: &str) -> Result<(), 
                 return reject("a target cannot contain whitespace");
             }
         }
+        PlaceholderKind::InputPcap => {
+            if value.starts_with('-') {
+                return reject("a capture path cannot start with '-' (argument injection)");
+            }
+        }
         PlaceholderKind::OutputPath | PlaceholderKind::Wordlist | PlaceholderKind::Value => {}
     }
     Ok(())
@@ -970,5 +980,22 @@ timeout_secs: 600
             elapsed < std::time::Duration::from_secs(5),
             "loading 300 manifests took {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn capture_paths_cannot_look_like_flags() {
+        let error = validate_value(
+            "input_pcap",
+            PlaceholderKind::InputPcap,
+            "--read-filter=dns",
+        )
+        .expect_err("must fail");
+        assert!(matches!(error, ManifestError::UnsafeValue { .. }));
+        validate_value(
+            "input_pcap",
+            PlaceholderKind::InputPcap,
+            "C:/evidence/lab.pcap",
+        )
+        .expect("absolute capture paths are fine");
     }
 }

@@ -21,6 +21,7 @@ pub mod error;
 pub mod jsonl;
 pub mod nmap;
 pub mod pcap;
+pub mod tshark;
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -31,7 +32,11 @@ use aegis_core::registry::OutputFormat;
 pub use error::ParseError;
 pub use jsonl::{parse_ffuf_json, parse_httpx_jsonl, parse_nuclei_jsonl};
 pub use nmap::parse_nmap_xml;
-pub use pcap::{summarize_pcap, summarize_pcap_file, PcapSummary, Talker};
+pub use pcap::{
+    summarize_pcap, summarize_pcap_file, DnsQuery, HttpRequest, PcapSummary, Talker,
+    MAX_CAPTURE_BYTES,
+};
+pub use tshark::parse_tshark_json;
 
 /// Attribution for everything produced by one parser invocation.
 #[derive(Debug, Clone)]
@@ -130,6 +135,7 @@ pub fn parse_output(
         OutputFormat::HttpxJsonl => parse_httpx_jsonl(text, context),
         OutputFormat::NucleiJsonl => parse_nuclei_jsonl(text, context),
         OutputFormat::FfufJson => parse_ffuf_json(text, context),
+        OutputFormat::TsharkJson => parse_tshark_json(text, context),
         OutputFormat::Text => Ok(ParseOutput::default()),
     }
 }
