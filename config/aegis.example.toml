@@ -9,4 +9,4 @@ scope_path = "scope.json"             # written authorization for the engagement
 data_dir = "data"                     # run evidence and audit log
 reports_dir = "reports"
 default_timeout_secs = 600
-allow_binaries = []                   # empty = trust the manifests' binaries
+allow_binaries = []                   # empty = trust the manifests; otherwise only these binaries may run

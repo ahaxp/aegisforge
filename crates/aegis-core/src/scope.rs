@@ -356,6 +356,15 @@ pub fn normalize_domain(raw: &str) -> Result<String, ScopeError> {
             reason: "empty domain".to_string(),
         });
     }
+    // IP-shaped names would be accepted as `a.b.c.d` labels and then never
+    // match, because addresses are checked before domains. Rejecting them
+    // turns a silently useless rule into a load-time error.
+    if bare.parse::<IpAddr>().is_ok() {
+        return Err(ScopeError::InvalidDomain {
+            value: raw.to_string(),
+            reason: "addresses belong in `ips` or `cidrs`".to_string(),
+        });
+    }
     let lowered = bare.to_ascii_lowercase();
     if lowered.len() > 253 {
         return Err(ScopeError::InvalidDomain {
@@ -521,6 +530,20 @@ mod tests {
                 .target(),
             "example.com"
         );
+    }
+
+    #[test]
+    fn addresses_belong_in_ips_not_domains() {
+        let mut scope = TargetScope::new("ENG-2026-016", "client");
+        let error = scope.allow_domain("192.0.2.10").expect_err("must fail");
+        assert!(matches!(error, ScopeError::InvalidDomain { .. }));
+        let error = scope.allow_domain("2001:db8::5").expect_err("must fail");
+        assert!(matches!(error, ScopeError::InvalidDomain { .. }));
+
+        // A hand-edited scope file is validated on load, not ignored.
+        let mut scope = TargetScope::new("ENG-2026-016", "client");
+        scope.domains.push("10.20.0.1".to_string());
+        assert!(ScopeGuard::new(scope).is_err());
     }
 
     #[test]

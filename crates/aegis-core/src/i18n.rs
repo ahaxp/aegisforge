@@ -104,6 +104,11 @@ const CATALOG: &[Entry] = &[
         "The tool exited with an error.",
     ),
     (
+        "run.not_allowed",
+        "Program spoza listy allow_binaries — proces nie został uruchomiony.",
+        "Binary not in allow_binaries — no process was started.",
+    ),
+    (
         "run.planned",
         "Plan gotowy (dry run), nic nie uruchomiono.",
         "Plan rendered (dry run); nothing was executed.",

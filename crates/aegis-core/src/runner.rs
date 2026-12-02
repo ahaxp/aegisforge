@@ -5,7 +5,8 @@
 //! is an owned `Vec<String>` rendered from a manifest. Arguments are
 //! validated for NUL bytes and total length before spawning, stdout and
 //! stderr are drained on dedicated threads (so a chatty tool cannot deadlock
-//! the parent), and a timeout kills the child instead of hanging the UI.
+//! the parent), each stream is capped so a runaway tool cannot exhaust memory,
+//! and a timeout kills the child instead of hanging the UI.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,9 @@ use crate::model::RunStatus;
 
 /// Hard limit for the rendered argument vector (Windows caps at 32767).
 const MAX_ARGS_BYTES: usize = 30_000;
+/// Bytes kept from stdout and stderr; the rest is read and discarded so the
+/// child never blocks on a full pipe.
+const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
 
 /// A fully rendered command, ready for validation and execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,12 +187,26 @@ pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerEr
     })
 }
 
-fn drain(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut buffer = Vec::new();
-        let _ = stream.read_to_end(&mut buffer);
-        buffer
-    })
+fn drain(stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || drain_limited(stream, MAX_CAPTURE_BYTES))
+}
+
+fn drain_limited(mut stream: impl Read, limit: usize) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut buffer = [0u8; 8 * 1024];
+    loop {
+        let read = match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        let room = limit.saturating_sub(kept.len());
+        if room > 0 {
+            kept.extend_from_slice(&buffer[..read.min(room)]);
+        }
+    }
+    kept
 }
 
 /// Short timeout used when probing a tool's version for `aegis doctor`.
@@ -332,6 +350,14 @@ mod tests {
         let outcome = run(&plan, Duration::from_millis(250)).expect("run");
         assert_eq!(outcome.status, RunStatus::TimedOut);
         assert!(outcome.timed_out);
+    }
+
+    #[test]
+    fn capture_is_capped_without_blocking_the_reader() {
+        let input = vec![b'a'; 5_000];
+        let kept = drain_limited(std::io::Cursor::new(input), 1_024);
+        assert_eq!(kept.len(), 1_024);
+        assert!(kept.iter().all(|byte| *byte == b'a'));
     }
 
     #[test]

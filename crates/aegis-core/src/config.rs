@@ -33,6 +33,9 @@ pub struct Config {
     /// Default timeout for tools that do not set one.
     pub default_timeout_secs: u64,
     /// Optional allow-list of binaries; empty means "whatever manifests say".
+    ///
+    /// Enforced before a manifest is rendered, so a reviewed catalog cannot
+    /// gain a binary through an unreviewed manifest edit.
     pub allow_binaries: Vec<String>,
 }
 
@@ -96,6 +99,18 @@ impl Config {
                 "default_timeout_secs must be between 1 and 86400".to_string(),
             ));
         }
+        for binary in &self.allow_binaries {
+            let bare = !binary.is_empty()
+                && binary.trim() == binary
+                && binary
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+'));
+            if !bare {
+                return Err(ConfigError::Invalid(format!(
+                    "allow_binaries entry {binary:?} must be a bare binary name (no paths, no separators)"
+                )));
+            }
+        }
         for (name, value) in [
             ("db_path", &self.db_path),
             ("manifests_dir", &self.manifests_dir),
@@ -108,6 +123,18 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// Whether a manifest binary may run under this configuration.
+    ///
+    /// An empty allow-list trusts the manifests; otherwise only listed
+    /// binaries run and every other manifest is refused.
+    pub fn binary_allowed(&self, binary: &str) -> bool {
+        self.allow_binaries.is_empty()
+            || self
+                .allow_binaries
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(binary))
     }
 
     /// Default tool timeout.
@@ -167,6 +194,31 @@ mod tests {
         let loaded = Config::load(&path).expect("load");
         assert_eq!(loaded.scope_path, "scope.json");
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn an_empty_allow_list_trusts_the_manifests() {
+        let mut config = Config::default();
+        assert!(config.binary_allowed("nmap"));
+
+        config.allow_binaries = vec!["nmap".to_string()];
+        assert!(config.binary_allowed("nmap"));
+        assert!(config.binary_allowed("NMAP"));
+        assert!(!config.binary_allowed("whois"));
+    }
+
+    #[test]
+    fn allow_list_rejects_paths_and_separators() {
+        let mut config = Config::default();
+        for entry in ["/usr/bin/nmap", "..\\nmap", "nmap ", ""] {
+            config.allow_binaries = vec![entry.to_string()];
+            assert!(
+                config.validate().is_err(),
+                "entry {entry:?} should be rejected"
+            );
+        }
+        config.allow_binaries = vec!["nmap".to_string(), "nuclei".to_string()];
+        config.validate().expect("valid allow-list");
     }
 
     #[test]

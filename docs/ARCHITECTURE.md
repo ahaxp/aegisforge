@@ -41,6 +41,8 @@ the workspace depends on the CLI.
    IP match, an address inside an authorized CIDR, a fully contained network,
    an exact domain, or a subdomain of a `*.` wildcard rule. An expired
    engagement denies everything. Malformed input is denied, never guessed.
+   Domain rules are compiled at load time, so an IP-shaped entry is an error
+   instead of a rule that could never match.
 2. **No shell.** `runner::run` calls `Command::new(program).args(&args)` with an
    owned `Vec<String>`. There is no `sh -c`, no string concatenation and no
    redirection. Manifest arguments containing `$`, backticks, `|`, `&`, `;`,
@@ -51,11 +53,17 @@ the workspace depends on the CLI.
    characters.
 4. **Bounded execution.** Every manifest declares a timeout (1 second to 24
    hours). Timed-out children are killed and reaped; stdout/stderr are drained
-   on separate threads so a chatty tool cannot deadlock the parent.
-5. **Evidence, not vibes.** stdout, stderr and the rendered command are written
-   to `data/runs/<run id>/`; parsed artifacts get a SHA-256. The audit log is
-   append-only JSON-lines.
-6. **Authorized use.** The scope guard is a rail, not a license. Rules of
+   on separate threads so a chatty tool cannot deadlock the parent, and each
+   stream is capped at 64 MiB so a runaway tool cannot exhaust memory.
+5. **Explicit binary allow-list.** `allow_binaries` in `aegis.toml` is enforced
+   before rendering: when the list is non-empty, a manifest whose binary is not
+   listed is refused and recorded as blocked. Entries must be bare names, so a
+   path cannot sneak in.
+6. **Evidence, not vibes.** stdout, stderr and the rendered command are written
+   to `data/runs/<run id>/`; parsed artifacts are hashed with streamed SHA-256,
+   so a multi-gigabyte capture is fingerprinted without being loaded into
+   memory. The audit log is append-only JSON-lines.
+7. **Authorized use.** The scope guard is a rail, not a license. Rules of
    engagement and the law still apply; see `SECURITY.md`.
 
 ## Run lifecycle

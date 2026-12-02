@@ -15,7 +15,7 @@ use aegis_core::model::{new_id, Artifact, RunStatus, Severity, ToolRun};
 use aegis_core::registry::{OutputFormat, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{DenialReason, ScopeDecision, ScopeGuard};
-use aegis_core::{TargetScope, Workflow};
+use aegis_core::{Config, TargetScope, Workflow};
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
 use chrono::Utc;
@@ -29,6 +29,9 @@ use crate::error::CliError;
 use crate::report::{render_html, render_markdown, ReportData};
 use crate::style;
 use crate::tui;
+
+/// Prefix stored in `ToolRun::error` when `allow_binaries` refuses a tool.
+const ALLOW_LIST_REFUSAL: &str = "allow_binaries:";
 
 const EXIT_OK: u8 = 0;
 const EXIT_CONFIG: u8 = 2;
@@ -177,6 +180,13 @@ fn doctor(app: &App) -> Result<u8, CliError> {
             warnings += 1;
             println!("  {} manifests — {error}", style::deny());
         }
+    }
+
+    if !app.config.allow_binaries.is_empty() {
+        println!(
+            "  allow     {} binaries allow-listed; every other manifest is refused",
+            app.config.allow_binaries.len()
+        );
     }
 
     match app.scope() {
@@ -378,6 +388,7 @@ fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
 }
 
 struct Execution<'a> {
+    config: &'a Config,
     scope: &'a ScopeGuard,
     store: &'a Store,
     audit: &'a AuditLog,
@@ -404,6 +415,25 @@ impl Execution<'_> {
         let decision = self.scope.check(target);
         let mut run = ToolRun::planned(manifest.id.clone(), target);
         let detail = format!("{}:{} -> {}", manifest.id, profile_name, target);
+
+        if !self.config.binary_allowed(&manifest.binary) {
+            run.finish(
+                RunStatus::Blocked,
+                None,
+                Some(format!(
+                    "{ALLOW_LIST_REFUSAL} binary {} is not listed in allow_binaries",
+                    manifest.binary
+                )),
+            );
+            self.store.save_run(&run)?;
+            self.audit
+                .record("run.blocked", &detail, "binary not allowed")?;
+            return Ok(Executed {
+                run,
+                parsed: ParseOutput::default(),
+                output_path: None,
+            });
+        }
 
         if !decision.is_allowed() {
             let reason = decision
@@ -575,6 +605,7 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
     let store = app.store()?;
     let audit = app.audit();
     let execution = Execution {
+        config: &app.config,
         scope: &scope,
         store: &store,
         audit: &audit,
@@ -645,6 +676,7 @@ fn run_workflow(
     let audit = app.audit();
     let base = app.runs_dir().join(new_id("workflow"));
     let execution = Execution {
+        config: &app.config,
         scope: &scope,
         store: &store,
         audit: &audit,
@@ -792,12 +824,18 @@ fn stats(app: &App) -> Result<u8, CliError> {
 
 fn print_execution(app: &App, executed: &Executed) {
     match executed.run.status {
-        RunStatus::Blocked => println!(
-            "  {} {} — {}",
-            style::deny(),
-            executed.run.tool_id,
-            app.t("run.blocked")
-        ),
+        RunStatus::Blocked => {
+            let key = match executed.run.error.as_deref() {
+                Some(error) if error.starts_with(ALLOW_LIST_REFUSAL) => "run.not_allowed",
+                _ => "run.blocked",
+            };
+            println!(
+                "  {} {} — {}",
+                style::deny(),
+                executed.run.tool_id,
+                app.t(key)
+            );
+        }
         RunStatus::Planned => {
             println!("  {} {}", style::info(), app.t("run.planned"));
             println!("  {}", executed.run.command);
