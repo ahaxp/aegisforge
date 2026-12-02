@@ -1,0 +1,48 @@
+//! AegisForge core engine.
+//!
+//! Everything in this crate is deliberately boring and owned: no borrowed
+//! lifetimes in public types, no shell execution and no network access.
+//!
+//! * [`scope`] — deny-by-default target scope guard
+//! * [`runner`] — shell-free process execution with timeouts
+//! * [`registry`] — declarative YAML tool manifests and safe argv rendering
+//! * [`workflow`] — DAG pipelines with deterministic ordering
+//! * [`i18n`] — Polish/English message catalog
+//! * [`model`] — shared domain types
+//! * [`audit`] — append-only JSONL audit trail
+//! * [`config`] — `aegis.toml`
+//! * [`hash`] — SHA-256 fingerprints for evidence
+//!
+//! See `docs/ARCHITECTURE.md` for the design rationale.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+pub mod audit;
+pub mod config;
+pub mod error;
+pub mod hash;
+pub mod i18n;
+pub mod model;
+pub mod registry;
+pub mod runner;
+pub mod scope;
+pub mod workflow;
+
+/// Platform version, taken from the workspace manifest.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub use audit::AuditLog;
+pub use config::Config;
+pub use error::{ConfigError, CoreError, ManifestError, RunnerError, ScopeError, WorkflowError};
+pub use hash::{sha256_file, sha256_hex};
+pub use i18n::{translate, Lang};
+pub use model::{
+    new_id, Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
+};
+pub use registry::{
+    LocalizedText, OutputFormat, OutputSpec, Placeholder, PlaceholderKind, ToolManifest,
+    ToolRegistry,
+};
+pub use runner::{CommandPlan, RunOutcome};
+pub use scope::{DenialReason, ScopeDecision, ScopeGuard, TargetScope};
+pub use workflow::{Workflow, WorkflowStep};

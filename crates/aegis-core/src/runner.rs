@@ -1,0 +1,343 @@
+//! Shell-free process execution.
+//!
+//! The runner never builds a command string and never invokes a shell: a
+//! binary is started with `Command::new(program).args(&args)`, where `args`
+//! is an owned `Vec<String>` rendered from a manifest. Arguments are
+//! validated for NUL bytes and total length before spawning, stdout and
+//! stderr are drained on dedicated threads (so a chatty tool cannot deadlock
+//! the parent), and a timeout kills the child instead of hanging the UI.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::error::RunnerError;
+use crate::model::RunStatus;
+
+/// Hard limit for the rendered argument vector (Windows caps at 32767).
+const MAX_ARGS_BYTES: usize = 30_000;
+
+/// A fully rendered command, ready for validation and execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandPlan {
+    /// Program or binary name, for example `nmap`.
+    pub program: String,
+    /// Argument vector, for example `["-sT", "-oX", "out.xml", "10.0.0.5"]`.
+    pub args: Vec<String>,
+}
+
+impl CommandPlan {
+    /// Creates a plan.
+    pub fn new(program: impl Into<String>, args: Vec<String>) -> Self {
+        CommandPlan {
+            program: program.into(),
+            args,
+        }
+    }
+
+    /// Validates the program and every argument before anything is spawned.
+    pub fn validate(&self) -> Result<(), RunnerError> {
+        if self.program.trim().is_empty() {
+            return Err(RunnerError::EmptyProgram);
+        }
+        if self.program.contains('\0') {
+            return Err(RunnerError::NulInProgram);
+        }
+        let mut total = self.program.len();
+        for (index, arg) in self.args.iter().enumerate() {
+            if arg.contains('\0') {
+                return Err(RunnerError::NulInArgument { index });
+            }
+            total += arg.len() + 1;
+        }
+        if total > MAX_ARGS_BYTES {
+            return Err(RunnerError::ArgsTooLong {
+                bytes: total,
+                limit: MAX_ARGS_BYTES,
+            });
+        }
+        Ok(())
+    }
+
+    /// Renders a copy-paste friendly command line for logs and dry runs.
+    ///
+    /// This string is for humans only; it is never passed to a shell.
+    pub fn display(&self) -> String {
+        let mut rendered = quote(&self.program);
+        for arg in &self.args {
+            rendered.push(' ');
+            rendered.push_str(&quote(arg));
+        }
+        rendered
+    }
+}
+
+fn quote(value: &str) -> String {
+    let needs_quotes = value.is_empty()
+        || value
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | '$' | '`'));
+    if !needs_quotes {
+        return value.to_string();
+    }
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+/// Everything captured from one completed (or killed) execution.
+#[derive(Debug, Clone)]
+pub struct RunOutcome {
+    pub status: RunStatus,
+    pub exit_code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub duration: Duration,
+    pub timed_out: bool,
+}
+
+impl RunOutcome {
+    /// stdout decoded lossily; scanner output is not always valid UTF-8.
+    pub fn stdout_text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+
+    /// stderr decoded lossily.
+    pub fn stderr_text(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
+
+    /// Whether the tool exited cleanly.
+    pub fn succeeded(&self) -> bool {
+        self.status == RunStatus::Succeeded
+    }
+}
+
+/// Executes a plan with a hard timeout.
+///
+/// A non-zero exit code is not an error: it is reported through
+/// [`RunOutcome::status`] so the caller can keep the captured output.
+pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerError> {
+    plan.validate()?;
+    let started = Instant::now();
+    let mut child = Command::new(&plan.program)
+        .args(&plan.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|source| RunnerError::Spawn {
+            program: plan.program.clone(),
+            source,
+        })?;
+
+    let stdout_reader = child.stdout.take().map(|stream| drain(stream));
+    let stderr_reader = child.stderr.take().map(|stream| drain(stream));
+
+    let mut timed_out = false;
+    let exit_status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(source) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(RunnerError::Wait {
+                    program: plan.program.clone(),
+                    source,
+                });
+            }
+        }
+        if !timeout.is_zero() && started.elapsed() >= timeout {
+            timed_out = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+
+    let stdout = stdout_reader
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_reader
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    let exit_code = exit_status.and_then(|status| status.code());
+    let status = if timed_out {
+        RunStatus::TimedOut
+    } else if exit_code == Some(0) {
+        RunStatus::Succeeded
+    } else {
+        RunStatus::Failed
+    };
+
+    Ok(RunOutcome {
+        status,
+        exit_code,
+        stdout,
+        stderr,
+        duration: started.elapsed(),
+        timed_out,
+    })
+}
+
+fn drain(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut buffer = Vec::new();
+        let _ = stream.read_to_end(&mut buffer);
+        buffer
+    })
+}
+
+/// Short timeout used when probing a tool's version for `aegis doctor`.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Renders only the first line of `--version` output for the doctor report.
+pub fn version_line(plan: &CommandPlan) -> Option<String> {
+    let outcome = run(plan, PROBE_TIMEOUT).ok()?;
+    let text = if outcome.stdout_text().trim().is_empty() {
+        outcome.stderr_text()
+    } else {
+        outcome.stdout_text()
+    };
+    let line = text.lines().find(|line| !line.trim().is_empty())?;
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(120).collect())
+}
+
+/// Searches `PATH` for a binary, honouring `PATHEXT` on Windows.
+pub fn find_in_path(program: &str) -> Option<PathBuf> {
+    if program.trim().is_empty() {
+        return None;
+    }
+    let candidate = Path::new(program);
+    if candidate.components().count() > 1 {
+        return candidate.is_file().then(|| candidate.to_path_buf());
+    }
+    let path = std::env::var_os("PATH")?;
+    let extensions = executable_extensions();
+    for directory in std::env::split_paths(&path) {
+        let direct = directory.join(program);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        for extension in &extensions {
+            let with_extension = directory.join(format!("{program}{extension}"));
+            if with_extension.is_file() {
+                return Some(with_extension);
+            }
+        }
+    }
+    None
+}
+
+fn executable_extensions() -> Vec<String> {
+    if cfg!(windows) {
+        let raw = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+        let mut values: Vec<String> = raw
+            .split(';')
+            .filter(|item| !item.trim().is_empty())
+            .map(|item| item.trim().to_ascii_uppercase())
+            .collect();
+        values.push(String::new());
+        values
+    } else {
+        vec![String::new()]
+    }
+}
+
+/// Builds the `--version` plan for the doctor command.
+pub fn version_plan(program: &str) -> CommandPlan {
+    CommandPlan::new(program.to_string(), vec!["--version".to_string()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shell(script: &str) -> CommandPlan {
+        if cfg!(windows) {
+            CommandPlan::new("cmd", vec!["/C".to_string(), script.to_string()])
+        } else {
+            CommandPlan::new("/bin/sh", vec!["-c".to_string(), script.to_string()])
+        }
+    }
+
+    #[test]
+    fn rejects_nul_bytes_in_arguments() {
+        let plan = CommandPlan::new("nmap", vec!["-sT\0".to_string()]);
+        assert!(matches!(
+            plan.validate(),
+            Err(RunnerError::NulInArgument { index: 0 })
+        ));
+    }
+
+    #[test]
+    fn rejects_empty_program() {
+        assert!(matches!(
+            CommandPlan::new("  ", vec![]).validate(),
+            Err(RunnerError::EmptyProgram)
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_argument_vectors() {
+        let plan = CommandPlan::new("tool", vec!["x".repeat(40_000)]);
+        assert!(matches!(
+            plan.validate(),
+            Err(RunnerError::ArgsTooLong { .. })
+        ));
+    }
+
+    #[test]
+    fn captures_stdout_and_exit_code() {
+        let outcome = run(&shell("echo aegis"), Duration::from_secs(30)).expect("run");
+        assert!(outcome.succeeded(), "exit: {:?}", outcome.exit_code);
+        assert!(outcome.stdout_text().contains("aegis"));
+    }
+
+    #[test]
+    fn non_zero_exit_is_reported_not_raised() {
+        let outcome = run(&shell("exit 7"), Duration::from_secs(30)).expect("run");
+        assert_eq!(outcome.status, RunStatus::Failed);
+        assert_eq!(outcome.exit_code, Some(7));
+    }
+
+    #[test]
+    fn timeout_kills_the_child() {
+        let plan = if cfg!(windows) {
+            CommandPlan::new(
+                "cmd",
+                vec!["/C".to_string(), "ping -n 6 127.0.0.1 > NUL".to_string()],
+            )
+        } else {
+            CommandPlan::new("/bin/sh", vec!["-c".to_string(), "sleep 5".to_string()])
+        };
+        let outcome = run(&plan, Duration::from_millis(250)).expect("run");
+        assert_eq!(outcome.status, RunStatus::TimedOut);
+        assert!(outcome.timed_out);
+    }
+
+    #[test]
+    fn display_quotes_arguments_with_spaces() {
+        let plan = CommandPlan::new(
+            "tool",
+            vec![
+                "--target".to_string(),
+                "2001:db8::5".to_string(),
+                "two words".to_string(),
+            ],
+        );
+        assert_eq!(plan.display(), "tool --target 2001:db8::5 \"two words\"");
+    }
+
+    #[test]
+    fn missing_binary_is_a_path_scan_miss() {
+        assert!(find_in_path("aegis-binary-that-does-not-exist-9f3c").is_none());
+    }
+}

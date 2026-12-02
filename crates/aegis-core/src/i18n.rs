@@ -1,0 +1,206 @@
+//! Bilingual message catalog (Polish and English).
+//!
+//! Keys are stable snake_case strings. An unknown key returns the key itself
+//! instead of panicking, so a missing translation degrades the UI instead of
+//! killing a scan. Tests enforce that both languages are always present and
+//! that keys stay unique.
+
+use serde::{Deserialize, Serialize};
+
+/// User interface language.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    /// Polish.
+    #[default]
+    Pl,
+    /// English.
+    En,
+}
+
+impl Lang {
+    /// Parses `pl`, `polski`, `en` or `english` (case insensitive).
+    pub fn parse(raw: &str) -> Option<Lang> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "pl" | "polski" | "polish" => Some(Lang::Pl),
+            "en" | "angielski" | "english" => Some(Lang::En),
+            _ => None,
+        }
+    }
+
+    /// Two-letter code used in configuration and file names.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::Pl => "pl",
+            Lang::En => "en",
+        }
+    }
+
+    /// The other language, for a UI toggle.
+    pub fn toggled(self) -> Lang {
+        match self {
+            Lang::Pl => Lang::En,
+            Lang::En => Lang::Pl,
+        }
+    }
+}
+
+impl std::fmt::Display for Lang {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.code())
+    }
+}
+
+type Entry = (&'static str, &'static str, &'static str);
+
+/// `(key, Polish, English)` entries. Keep this list alphabetically sorted.
+const CATALOG: &[Entry] = &[
+    (
+        "app.tagline",
+        "Warsztat bezpieczeństwa z pilnowaniem zakresu.",
+        "A scope-guarded security workbench.",
+    ),
+    (
+        "config.created",
+        "Utworzono konfigurację.",
+        "Configuration created.",
+    ),
+    (
+        "config.exists",
+        "Konfiguracja już istnieje — nie nadpisuję.",
+        "Configuration already exists — not overwriting.",
+    ),
+    ("doctor.db", "Baza wyników", "Findings store"),
+    (
+        "doctor.missing",
+        "Nie znaleziono w PATH.",
+        "Not found in PATH.",
+    ),
+    ("doctor.ready", "Narzędzie gotowe.", "Tool is ready."),
+    ("error.generic", "Wystąpił błąd.", "Something went wrong."),
+    (
+        "parse.failed",
+        "Nie udało się sparsować wyniku narzędzia.",
+        "Could not parse the tool output.",
+    ),
+    (
+        "report.empty",
+        "Brak wyników do raportu.",
+        "Nothing to report yet.",
+    ),
+    (
+        "report.title",
+        "Raport z zaangażowania",
+        "Engagement report",
+    ),
+    (
+        "run.blocked",
+        "Zablokowane przez scope guard — proces nie został uruchomiony.",
+        "Blocked by the scope guard — no process was started.",
+    ),
+    (
+        "run.failed",
+        "Narzędzie zakończyło się błędem.",
+        "The tool exited with an error.",
+    ),
+    (
+        "run.planned",
+        "Plan gotowy (dry run), nic nie uruchomiono.",
+        "Plan rendered (dry run); nothing was executed.",
+    ),
+    (
+        "run.succeeded",
+        "Narzędzie zakończyło się poprawnie.",
+        "The tool finished successfully.",
+    ),
+    (
+        "run.timed_out",
+        "Przekroczono limit czasu — proces został zatrzymany.",
+        "The timeout was exceeded — the process was killed.",
+    ),
+    (
+        "scope.allowed",
+        "Cel jest w zakresie zaangażowania.",
+        "Target is inside the engagement scope.",
+    ),
+    ("scope.denied.empty", "Cel jest pusty.", "Target is empty."),
+    (
+        "scope.denied.expired",
+        "Zaangażowanie wygasło — wszystkie cele są zablokowane.",
+        "The engagement expired — every target is blocked.",
+    ),
+    (
+        "scope.denied.invalid",
+        "To nie jest poprawny adres, sieć ani domena.",
+        "That is not a valid address, network or domain.",
+    ),
+    (
+        "scope.denied.not_listed",
+        "Poza zakresem zaangażowania (brak pasującego CIDR lub domeny).",
+        "Outside of the engagement scope (no matching CIDR or domain).",
+    ),
+    ("scope.header", "Zakres zaangażowania", "Engagement scope"),
+    (
+        "scope.no_rules",
+        "Brak reguł — wszystko jest zablokowane.",
+        "No rules yet — everything is blocked.",
+    ),
+    (
+        "tools.none",
+        "Brak manifestów w katalogu.",
+        "No manifests found in the directory.",
+    ),
+    (
+        "tui.help",
+        "q: wyjście, ←/→: zakładki, l: język",
+        "q: quit, ←/→: tabs, l: language",
+    ),
+    ("tui.title", "AegisForge — pulpit", "AegisForge — dashboard"),
+];
+
+/// Translates a catalog key; unknown keys are returned unchanged.
+pub fn translate(lang: Lang, key: &'static str) -> &'static str {
+    let polish = lang == Lang::Pl;
+    CATALOG
+        .iter()
+        .find(|entry| entry.0 == key)
+        .map(|entry| if polish { entry.1 } else { entry.2 })
+        .unwrap_or(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_language_codes() {
+        assert_eq!(Lang::parse("PL"), Some(Lang::Pl));
+        assert_eq!(Lang::parse("english"), Some(Lang::En));
+        assert_eq!(Lang::parse("de"), None);
+    }
+
+    #[test]
+    fn every_entry_has_both_languages() {
+        for (key, pl, en) in CATALOG {
+            assert!(!key.is_empty());
+            assert!(!pl.trim().is_empty(), "missing Polish for {key}");
+            assert!(!en.trim().is_empty(), "missing English for {key}");
+        }
+    }
+
+    #[test]
+    fn keys_are_unique_and_sorted() {
+        let mut previous = "";
+        for (key, _, _) in CATALOG {
+            assert!(previous < *key, "{key} is duplicated or out of order");
+            previous = key;
+        }
+    }
+
+    #[test]
+    fn translates_and_falls_back_to_the_key() {
+        assert!(translate(Lang::Pl, "scope.allowed").contains("zakresie"));
+        assert!(translate(Lang::En, "scope.allowed").contains("scope"));
+        assert_eq!(translate(Lang::En, "missing.key"), "missing.key");
+    }
+}

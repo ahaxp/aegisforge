@@ -1,0 +1,177 @@
+//! `aegis.toml` — local configuration for one workspace.
+//!
+//! Paths are relative to the directory the command runs in. The file is
+//! intentionally boring: language, storage location, where manifests live,
+//! and the default timeout. Per-tool timeouts stay in the manifests.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::ConfigError;
+use crate::i18n::Lang;
+
+/// Workspace configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Interface language.
+    pub language: Lang,
+    /// Embedded findings store file.
+    pub db_path: String,
+    /// Directory with tool manifests.
+    pub manifests_dir: String,
+    /// Directory with workflow manifests.
+    pub workflows_dir: String,
+    /// Engagement scope file (JSON).
+    pub scope_path: String,
+    /// Directory for run output and logs.
+    pub data_dir: String,
+    /// Directory for generated reports.
+    pub reports_dir: String,
+    /// Default timeout for tools that do not set one.
+    pub default_timeout_secs: u64,
+    /// Optional allow-list of binaries; empty means "whatever manifests say".
+    pub allow_binaries: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            language: Lang::Pl,
+            db_path: "data/aegis.redb".to_string(),
+            manifests_dir: "manifests/tools".to_string(),
+            workflows_dir: "manifests/workflows".to_string(),
+            scope_path: "scope.json".to_string(),
+            data_dir: "data".to_string(),
+            reports_dir: "reports".to_string(),
+            default_timeout_secs: 600,
+            allow_binaries: Vec::new(),
+        }
+    }
+}
+
+impl Config {
+    /// Loads and validates a configuration file.
+    pub fn load(path: &Path) -> Result<Config, ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let config: Config = toml::from_str(&text).map_err(|source| ConfigError::Parse {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Serializes the configuration as TOML.
+    pub fn to_toml(&self) -> Result<String, ConfigError> {
+        toml::to_string_pretty(self).map_err(|source| ConfigError::Serialize { source })
+    }
+
+    /// Writes the configuration, creating parent directories.
+    pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|source| ConfigError::Write {
+                    path: parent.to_path_buf(),
+                    source,
+                })?;
+            }
+        }
+        let text = self.to_toml()?;
+        std::fs::write(path, text).map_err(|source| ConfigError::Write {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+
+    /// Validates values that serde cannot express.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.default_timeout_secs == 0 || self.default_timeout_secs > 86_400 {
+            return Err(ConfigError::Invalid(
+                "default_timeout_secs must be between 1 and 86400".to_string(),
+            ));
+        }
+        for (name, value) in [
+            ("db_path", &self.db_path),
+            ("manifests_dir", &self.manifests_dir),
+            ("scope_path", &self.scope_path),
+            ("data_dir", &self.data_dir),
+            ("reports_dir", &self.reports_dir),
+        ] {
+            if value.trim().is_empty() {
+                return Err(ConfigError::Invalid(format!("{name} must not be empty")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Default tool timeout.
+    pub fn timeout(&self) -> Duration {
+        Duration::from_secs(self.default_timeout_secs)
+    }
+
+    /// Path to the scope file.
+    pub fn scope_file(&self) -> PathBuf {
+        PathBuf::from(&self.scope_path)
+    }
+
+    /// Path to the findings store.
+    pub fn database(&self) -> PathBuf {
+        PathBuf::from(&self.db_path)
+    }
+
+    /// Path to the run directory.
+    pub fn runs_dir(&self) -> PathBuf {
+        PathBuf::from(&self.data_dir).join("runs")
+    }
+
+    /// Path to the audit log.
+    pub fn audit_file(&self) -> PathBuf {
+        PathBuf::from(&self.data_dir).join("audit.jsonl")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid_and_round_trip_through_toml() {
+        let config = Config::default();
+        config.validate().expect("defaults are valid");
+        let text = config.to_toml().expect("serialize");
+        assert!(text.contains("language = \"pl\""));
+        let parsed: Config = toml::from_str(&text).expect("parse");
+        assert_eq!(parsed.db_path, config.db_path);
+        assert_eq!(parsed.language, Lang::Pl);
+    }
+
+    #[test]
+    fn rejects_zero_timeout() {
+        let mut config = Config::default();
+        config.default_timeout_secs = 0;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn save_creates_parent_directories() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-config-test"));
+        let path = dir.join("nested").join("aegis.toml");
+        let config = Config::default();
+        config.save(&path).expect("save");
+        let loaded = Config::load(&path).expect("load");
+        assert_eq!(loaded.scope_path, "scope.json");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        let error = toml::from_str::<Config>("nonsense = true").expect_err("must fail");
+        assert!(error.to_string().contains("nonsense"));
+    }
+}
