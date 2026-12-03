@@ -1,0 +1,25 @@
+id: objdump
+binary: objdump
+category: binary
+phase: 4
+name:
+  en: "objdump — disassemble sections"
+  pl: "objdump — dezasemblacja sekcji"
+description:
+  en: "Disassembles the executable sections of an ELF, PE or Mach-O file."
+  pl: "Dezasembluje sekcje wykonywalne pliku ELF, PE lub Mach-O."
+install: { apt: binutils, brew: binutils, pacman: binutils }
+risk_level: low
+requires_scope: false
+default_profile: disassemble
+profiles:
+  disassemble:
+    description: { en: "Disassembly of executable sections.", pl: "Dezasemblacja sekcji wykonywalnych." }
+    args: ["-d", "{target}"]
+  sections:
+    description: { en: "Section headers only.", pl: "Tylko nagłówki sekcji." }
+    args: ["-h", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

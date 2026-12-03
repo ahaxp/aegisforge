@@ -1,0 +1,20 @@
+id: ropgadget
+binary: ROPgadget
+category: binary
+phase: 4
+name:
+  en: "ROPgadget — find return-oriented gadgets"
+  pl: "ROPgadget — wyszukiwanie gadżetów ROP"
+description:
+  en: "Lists executable gadgets and their addresses for exploit research."
+  pl: "Listuje gadżety wykonywalne i ich adresy do badań nad exploitami."
+risk_level: low
+requires_scope: false
+profiles:
+  gadgets:
+    description: { en: "Gadgets with addresses, no filtering.", pl: "Gadżety z adresami, bez filtrowania." }
+    args: ["--binary", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

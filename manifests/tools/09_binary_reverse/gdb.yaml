@@ -1,0 +1,25 @@
+id: gdb
+binary: gdb
+category: binary
+phase: 4
+name:
+  en: "gdb — batch symbol inspection"
+  pl: "gdb — wsadowa inspekcja symboli"
+description:
+  en: "Loads a binary in batch mode and prints every function symbol known to it."
+  pl: "Wczytuje plik w trybie wsadowym i wypisuje wszystkie znane mu funkcje."
+install: { apt: gdb, brew: gdb, pacman: gdb }
+risk_level: low
+requires_scope: false
+default_profile: functions
+profiles:
+  functions:
+    description: { en: "Function symbols from debug information.", pl: "Symbole funkcji z informacji debug." }
+    args: ["-batch", "-ex", "info functions", "{target}"]
+  shared_libraries:
+    description: { en: "Shared libraries the binary loads.", pl: "Biblioteki współdzielone ładowane przez plik." }
+    args: ["-batch", "-ex", "info sharedlibrary", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

@@ -1,0 +1,20 @@
+id: diec
+binary: diec
+category: binary
+phase: 4
+name:
+  en: "diec — Detect It Easy packer and compiler"
+  pl: "diec — Detect It Easy, packer i kompilator"
+description:
+  en: "Names the compiler, packer, protector and linker used to build a file."
+  pl: "Nazywa kompilator, packer, protector i linker użyte do zbudowania pliku."
+risk_level: low
+requires_scope: false
+profiles:
+  identify:
+    description: { en: "Detection result for one file.", pl: "Wynik detekcji jednego pliku." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

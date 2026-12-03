@@ -1,0 +1,25 @@
+id: radare2
+binary: r2
+category: binary
+phase: 4
+name:
+  en: "radare2 — reverse engineering framework"
+  pl: "radare2 — framework inżynierii odwrotnej"
+description:
+  en: "Analyses a binary and lists the functions it finds, without a GUI."
+  pl: "Analizuje plik binarny i listuje znalezione funkcje, bez interfejsu graficznego."
+install: { apt: radare2, brew: radare2, pacman: radare2 }
+risk_level: low
+requires_scope: false
+default_profile: functions
+profiles:
+  functions:
+    description: { en: "Automatic analysis, function list.", pl: "Automatyczna analiza, lista funkcji." }
+    args: ["-A", "-q", "-c", "afl", "{target}"]
+  imports:
+    description: { en: "Imported symbols only.", pl: "Tylko importowane symbole." }
+    args: ["-q", "-c", "ii", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

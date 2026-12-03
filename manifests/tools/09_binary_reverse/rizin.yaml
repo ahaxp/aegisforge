@@ -1,0 +1,21 @@
+id: rizin
+binary: rizin
+category: binary
+phase: 4
+name:
+  en: "Rizin — radare2 fork with a cleaner core"
+  pl: "Rizin — fork radare2 z czystszym rdzeniem"
+description:
+  en: "Analyses a binary and lists functions with the Rizin command set."
+  pl: "Analizuje plik binarny i listuje funkcje zestawem poleceń Rizina."
+install: { apt: rizin, brew: rizin, pacman: rizin }
+risk_level: low
+requires_scope: false
+profiles:
+  functions:
+    description: { en: "Automatic analysis, function list.", pl: "Automatyczna analiza, lista funkcji." }
+    args: ["-A", "-q", "-c", "afl", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

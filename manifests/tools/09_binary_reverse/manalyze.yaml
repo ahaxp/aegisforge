@@ -1,0 +1,20 @@
+id: manalyze
+binary: manalyze
+category: binary
+phase: 4
+name:
+  en: "manalyze — PE static analysis"
+  pl: "manalyze — statyczna analiza PE"
+description:
+  en: "Inspects PE headers, imports, resources and suspicious indicators."
+  pl: "Sprawdza nagłówki PE, importy, zasoby i podejrzane wskaźniki."
+risk_level: low
+requires_scope: false
+profiles:
+  report:
+    description: { en: "Full report for one executable.", pl: "Pełny raport jednego pliku." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

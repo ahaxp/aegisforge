@@ -1,0 +1,20 @@
+id: ropper
+binary: ropper
+category: binary
+phase: 4
+name:
+  en: "ropper — gadget search with filters"
+  pl: "ropper — wyszukiwanie gadżetów z filtrami"
+description:
+  en: "Searches gadgets by instruction class and lists their addresses."
+  pl: "Szuka gadżetów według klasy instrukcji i listuje ich adresy."
+risk_level: low
+requires_scope: false
+profiles:
+  list:
+    description: { en: "Every gadget in the file.", pl: "Wszystkie gadżety w pliku." }
+    args: ["--file", "{target}", "--nocolor"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

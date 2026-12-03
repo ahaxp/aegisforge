@@ -1,0 +1,21 @@
+id: size
+binary: size
+category: binary
+phase: 4
+name:
+  en: "size — section sizes of a binary"
+  pl: "size — rozmiary sekcji pliku binarnego"
+description:
+  en: "Prints code, data and bss sizes, which hints at the binary's shape."
+  pl: "Wypisuje rozmiary kodu, danych i bss, co podpowiada kształt pliku."
+install: { apt: binutils, brew: binutils, pacman: binutils }
+risk_level: low
+requires_scope: false
+profiles:
+  sections:
+    description: { en: "Per-section sizes in decimal.", pl: "Rozmiary sekcji w systemie dziesiętnym." }
+    args: ["-A", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 120

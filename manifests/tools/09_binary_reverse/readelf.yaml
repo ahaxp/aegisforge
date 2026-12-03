@@ -1,0 +1,25 @@
+id: readelf
+binary: readelf
+category: binary
+phase: 4
+name:
+  en: "readelf — ELF header and segment view"
+  pl: "readelf — widok nagłówka i segmentów ELF"
+description:
+  en: "Prints headers, segments, sections and symbols of an ELF file."
+  pl: "Wypisuje nagłówki, segmenty, sekcje i symbole pliku ELF."
+install: { apt: binutils, brew: binutils, pacman: binutils }
+risk_level: low
+requires_scope: false
+default_profile: all
+profiles:
+  all:
+    description: { en: "Every header readelf understands.", pl: "Wszystkie nagłówki, które zna readelf." }
+    args: ["-a", "-W", "{target}"]
+  dynamic:
+    description: { en: "Dynamic section and needed libraries.", pl: "Sekcja dynamiczna i wymagane biblioteki." }
+    args: ["-d", "-W", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

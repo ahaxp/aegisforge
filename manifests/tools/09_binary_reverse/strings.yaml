@@ -1,0 +1,21 @@
+id: strings
+binary: strings
+category: binary
+phase: 4
+name:
+  en: "strings — printable text in a binary"
+  pl: "strings — tekst drukowalny w pliku binarnym"
+description:
+  en: "Prints printable runs of at least six characters from any file."
+  pl: "Wypisuje drukowalne ciągi o długości co najmniej sześciu znaków z dowolnego pliku."
+install: { apt: binutils, brew: binutils, pacman: binutils }
+risk_level: low
+requires_scope: false
+profiles:
+  min_six:
+    description: { en: "Runs of six characters or more.", pl: "Ciągi sześciu znaków lub dłuższe." }
+    args: ["-n", "6", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

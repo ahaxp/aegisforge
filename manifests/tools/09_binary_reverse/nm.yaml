@@ -1,0 +1,25 @@
+id: nm
+binary: nm
+category: binary
+phase: 4
+name:
+  en: "nm — symbol table listing"
+  pl: "nm — lista tablicy symboli"
+description:
+  en: "Lists symbols and their types, including dynamic symbols of a library."
+  pl: "Listuje symbole i ich typy, w tym symbole dynamiczne biblioteki."
+install: { apt: binutils, brew: binutils, pacman: binutils }
+risk_level: low
+requires_scope: false
+default_profile: dynamic
+profiles:
+  dynamic:
+    description: { en: "Dynamic symbols only.", pl: "Tylko symbole dynamiczne." }
+    args: ["-D", "{target}"]
+  all:
+    description: { en: "Every symbol, unsorted.", pl: "Wszystkie symbole, bez sortowania." }
+    args: ["-a", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

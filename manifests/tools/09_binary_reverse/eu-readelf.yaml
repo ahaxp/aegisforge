@@ -1,0 +1,21 @@
+id: eu-readelf
+binary: eu-readelf
+category: binary
+phase: 4
+name:
+  en: "eu-readelf — elfutils header reader"
+  pl: "eu-readelf — czytnik nagłówków elfutils"
+description:
+  en: "Reads ELF headers with a stricter parser than binutils readelf."
+  pl: "Czyta nagłówki ELF surowszym parserem niż readelf z binutils."
+install: { apt: elfutils, brew: elfutils, pacman: elfutils }
+risk_level: low
+requires_scope: false
+profiles:
+  all:
+    description: { en: "Every header elfutils prints.", pl: "Wszystkie nagłówki, które wypisuje elfutils." }
+    args: ["-a", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

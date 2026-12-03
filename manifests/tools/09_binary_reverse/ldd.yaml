@@ -1,0 +1,21 @@
+id: ldd
+binary: ldd
+category: binary
+phase: 4
+name:
+  en: "ldd — shared library resolution"
+  pl: "ldd — rozwiązywanie bibliotek współdzielonych"
+description:
+  en: "Prints which libraries the dynamic loader would map for a binary."
+  pl: "Wypisuje, które biblioteki załadowałby dynamiczny loader dla pliku."
+install: { apt: libc-bin, brew: glibc, pacman: glibc }
+risk_level: medium
+requires_scope: false
+profiles:
+  resolve:
+    description: { en: "Loader decision for the binary.", pl: "Decyzja loadera dla pliku." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 60

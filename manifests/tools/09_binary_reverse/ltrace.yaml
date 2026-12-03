@@ -1,0 +1,22 @@
+id: ltrace
+binary: ltrace
+category: binary
+phase: 4
+name:
+  en: "ltrace — trace library calls"
+  pl: "ltrace — śledzenie wywołań bibliotecznych"
+description:
+  en: "Runs a binary and records the library calls it makes."
+  pl: "Uruchamia plik binarny i rejestruje wywołania biblioteczne."
+install: { apt: ltrace, brew: ltrace }
+risk_level: medium
+requires_scope: false
+profiles:
+  calls:
+    description: { en: "Follow forks, write a trace file.", pl: "Śledź procesy potomne, zapisz plik śladu." }
+    args: ["-f", "-o", "{output}", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 300

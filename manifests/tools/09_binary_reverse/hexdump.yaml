@@ -1,0 +1,21 @@
+id: hexdump
+binary: hexdump
+category: binary
+phase: 4
+name:
+  en: "hexdump — canonical hex and ASCII dump"
+  pl: "hexdump — kanoniczny zrzut hex i ASCII"
+description:
+  en: "Prints the first bytes of a file as hex with an ASCII column."
+  pl: "Wypisuje pierwsze bajty pliku jako hex z kolumną ASCII."
+install: { apt: bsdextrautils, brew: util-linux, pacman: util-linux }
+risk_level: low
+requires_scope: false
+profiles:
+  header:
+    description: { en: "First 256 bytes, offsets in hex.", pl: "Pierwsze 256 bajtów, przesunięcia w hex." }
+    args: ["-C", "-n", "256", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 60

@@ -1,0 +1,25 @@
+id: patchelf
+binary: patchelf
+category: binary
+phase: 4
+name:
+  en: "patchelf — inspect ELF linkage"
+  pl: "patchelf — inspekcja konsolidacji ELF"
+description:
+  en: "Prints the interpreter and the libraries an ELF binary needs at load time."
+  pl: "Wypisuje interpreter i biblioteki wymagane przez plik ELF przy ładowaniu."
+install: { apt: patchelf, brew: patchelf, pacman: patchelf }
+risk_level: low
+requires_scope: false
+default_profile: needed
+profiles:
+  needed:
+    description: { en: "Needed libraries.", pl: "Wymagane biblioteki." }
+    args: ["--print-needed", "{target}"]
+  interpreter:
+    description: { en: "Program interpreter of the binary.", pl: "Interpreter programu." }
+    args: ["--print-interpreter", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 60

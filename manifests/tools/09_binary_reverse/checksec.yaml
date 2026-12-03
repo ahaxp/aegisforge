@@ -1,0 +1,21 @@
+id: checksec
+binary: checksec
+category: binary
+phase: 4
+name:
+  en: "checksec — hardening flags of a binary"
+  pl: "checksec — flagi utwardzenia pliku binarnego"
+description:
+  en: "Reports NX, PIE, RELRO, canary and Fortify state of an executable."
+  pl: "Raportuje stan NX, PIE, RELRO, canary i Fortify pliku wykonywalnego."
+install: { apt: checksec }
+risk_level: low
+requires_scope: false
+profiles:
+  file:
+    description: { en: "Check one binary on disk.", pl: "Sprawdź jeden plik na dysku." }
+    args: ["--file={target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 120

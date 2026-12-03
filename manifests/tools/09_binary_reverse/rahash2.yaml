@@ -1,0 +1,21 @@
+id: rahash2
+binary: rahash2
+category: binary
+phase: 4
+name:
+  en: "rahash2 — hashes for an artifact"
+  pl: "rahash2 — sumy kontrolne artefaktu"
+description:
+  en: "Computes a SHA-256 over a file or a byte range of it."
+  pl: "Liczy SHA-256 z pliku lub jego zakresu bajtów."
+install: { apt: radare2, brew: radare2 }
+risk_level: low
+requires_scope: false
+profiles:
+  sha256:
+    description: { en: "SHA-256 of the whole file.", pl: "SHA-256 całego pliku." }
+    args: ["-a", "sha256", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

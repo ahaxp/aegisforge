@@ -1,0 +1,20 @@
+id: floss
+binary: floss
+category: binary
+phase: 4
+name:
+  en: "FLOSS — obfuscated strings from malware"
+  pl: "FLOSS — zaciemnione ciągi z malware"
+description:
+  en: "Extracts static and decoded strings, including stack-built ones."
+  pl: "Wydobywa ciągi statyczne i zdekodowane, także budowane na stosie."
+risk_level: low
+requires_scope: false
+profiles:
+  strings:
+    description: { en: "Every string set for one file.", pl: "Wszystkie zestawy ciągów jednego pliku." }
+    args: ["--no-color", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

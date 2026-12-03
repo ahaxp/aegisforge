@@ -1,0 +1,22 @@
+id: strace
+binary: strace
+category: binary
+phase: 4
+name:
+  en: "strace — trace system calls"
+  pl: "strace — śledzenie wywołań systemowych"
+description:
+  en: "Runs a binary under ptrace and records the system calls it makes."
+  pl: "Uruchamia plik binarny pod ptrace i rejestruje wywołania systemowe."
+install: { apt: strace, brew: strace, pacman: strace }
+risk_level: medium
+requires_scope: false
+profiles:
+  syscalls:
+    description: { en: "Follow forks, write a trace file.", pl: "Śledź procesy potomne, zapisz plik śladu." }
+    args: ["-f", "-o", "{output}", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 300

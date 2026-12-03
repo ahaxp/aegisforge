@@ -1,0 +1,20 @@
+id: capa
+binary: capa
+category: binary
+phase: 4
+name:
+  en: "capa — capability detection in executables"
+  pl: "capa — wykrywanie możliwości w plikach wykonywalnych"
+description:
+  en: "Maps a binary onto MITRE ATT#CK techniques and names the matched rules."
+  pl: "Mapuje plik na techniki MITRE ATT&CK i nazywa dopasowane reguły."
+risk_level: low
+requires_scope: false
+profiles:
+  identify:
+    description: { en: "Matched capabilities for one file.", pl: "Dopasowane możliwości jednego pliku." }
+    args: ["--quiet", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

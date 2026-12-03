@@ -1,0 +1,25 @@
+id: rabin2
+binary: rabin2
+category: binary
+phase: 4
+name:
+  en: "rabin2 — binary information"
+  pl: "rabin2 — informacje o pliku binarnym"
+description:
+  en: "Prints format, architecture, protections, imports and sections."
+  pl: "Wypisuje format, architekturę, zabezpieczenia, importy i sekcje."
+install: { apt: radare2, brew: radare2 }
+risk_level: low
+requires_scope: false
+default_profile: info
+profiles:
+  info:
+    description: { en: "Header and file information.", pl: "Informacje o nagłówku i pliku." }
+    args: ["-I", "{target}"]
+  imports:
+    description: { en: "Imported symbols.", pl: "Importowane symbole." }
+    args: ["-i", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300
