@@ -88,12 +88,35 @@ the workspace depends on the CLI.
 
 ## Storage
 
-The store is an embedded, transactional key/value database (`redb`) with six
-tables: `meta`, `runs`, `assets`, `services`, `findings`, `artifacts` (see
+The store is an embedded, transactional key/value database (`redb`) with the
+tables of the relational model from the handbook (see
 `crates/aegis-db/src/schema.rs`). Values are JSON documents from the shared
-domain model, keyed by stable identifiers, so evidence can be inspected without
-the tool. The schema version lives in `meta`; a store written by a newer build
-is refused instead of being silently downgraded.
+domain model, keyed by stable identifiers, so evidence can be inspected
+without the tool. The schema version lives in `meta`; a store written by a
+newer build is refused instead of being silently downgraded.
+
+| Table | Key columns | Role |
+|---|---|---|
+| `engagements` | `id`, `name`, `platform`, `created_at`, `lang` | isolates projects and labs from each other |
+| `scope_rules` | `id`, `engagement_id`, `rule_type`, `target`, `expires_at` | approved targets; every runner checks them, deny beats allow |
+| `hosts` | `id`, `engagement_id`, `ip_address`, `hostname`, `os_family`, `status` | normalised register of discovered hosts |
+| `services` | `id`, `asset`, `port`, `proto`, `name`, `product`, `version` | network services; the input of later steps |
+| `findings` | `id`, `asset`, `tool`, `severity`, `title`, `evidence` | observations, misconfigurations and vulnerabilities |
+| `packet_flows` | `id`, `engagement_id`, `pcap_file`, `src_ip`, `dst_ip`, `dst_port`, `proto`, `bytes` | streams extracted from a capture |
+| `execution_runs` | `id`, `tool_id`, `command_argv`, `exit_code`, `duration_ms`, `raw_output_path` | audit of every command that ran |
+
+Where the model names `execution_runs`, the redb store keeps the `runs`
+table written by earlier releases; the fields map one-to-one (argv, exit
+status, duration and the path to the raw output). The `assets` and
+`artifacts` tables sit next to the model, since findings reference an asset
+rather than a host.
+
+The scope file stays the source of truth the guard reads. `aegis run` mirrors
+it into `engagements` and `scope_rules` before the first check, and
+`aegis pcap --save` records `packet_flows` plus `hosts`. That is what makes
+`aegis targets` and `aegis run --from-store` possible: the next step queries
+the store for in-scope HTTP endpoints instead of the operator copying ports
+from one tool's output into the next command.
 
 **Why not SQLite?** The v1.0 notes named SQLite (`sqlx`). This build uses a
 pure-Rust engine instead so `cargo test` stays hermetic on machines without a C

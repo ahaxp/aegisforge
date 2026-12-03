@@ -63,6 +63,9 @@ cargo build --release
 ./target/release/aegis tools list --installed
 ./target/release/aegis run nmap --profile top1000 --target 192.0.2.10
 ./target/release/aegis pcap capture.pcap        # ruch, DNS i HTTP bez Wiresharka
+./target/release/aegis pcap capture.pcap --save # zapisuje przepływy i hosty do bazy
+./target/release/aegis targets                 # endpointy HTTP w zakresie, odkryte dotąd
+./target/release/aegis run httpx --from-store   # jedno uruchomienie na endpoint
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis tui
@@ -105,6 +108,11 @@ Dwie warstwy, wybierane zależnie od pytania:
   jako usługi. Jak każde narzędzie działa bez powłoki i z limitem czasu, ale ma
   `requires_scope: false` i przyjmuje `--pcap`, bo czyta lokalny plik, a nie cel
   sieciowy.
+
+`aegis pcap --save` zapisuje przepływy przechwycenia do `packet_flows`, a top
+talkers do `hosts`; dzięki temu `aegis targets` wypisuje endpointy HTTP
+w zakresie, a `aegis run <narzędzie> --from-store` uruchamia profil raz na
+każdy z nich.
 
 ## Dodawanie narzędzia
 

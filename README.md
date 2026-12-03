@@ -65,6 +65,9 @@ cargo build --release
 ./target/release/aegis tools list --installed
 ./target/release/aegis run nmap --profile top1000 --target 192.0.2.10
 ./target/release/aegis pcap capture.pcap        # traffic, DNS and HTTP without Wireshark
+./target/release/aegis pcap capture.pcap --save # store the flows and hosts
+./target/release/aegis targets                 # in-scope HTTP endpoints found so far
+./target/release/aegis run httpx --from-store   # one run per endpoint, no copy-pasting
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis tui
@@ -107,6 +110,10 @@ Two layers, picked by what the question needs:
   addresses and ports become services. Like every other tool it runs shell-free
   with the manifest timeout, but it is marked `requires_scope: false` and takes
   `--pcap`, because the input is a local file rather than a network target.
+
+`aegis pcap --save` writes the capture's flows into `packet_flows` and its
+talkers into `hosts`, so `aegis targets` can list the in-scope HTTP endpoints
+and `aegis run <tool> --from-store` can run one profile for each of them.
 
 ## Adding a tool
 
