@@ -179,6 +179,10 @@ Workspace zabrania `unsafe` i ostrzega przed `unwrap`, `expect`, `dbg!`
 i `todo!` w kodzie bibliotek, bo skaner, który panikuje na uszkodzonym pliku
 wyników, to skaner, który traci dowody.
 
+Testy automatyczne nie potrzebują sieci: obejmują scope guard, walidację
+manifestów i zapisane zrzuty skanów. Lokalny poligon Docker i checklista
+THM/HTB są w [`labs/README.md`](labs/README.md).
+
 ## Dokumentacja
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — projekt, craty i invarianty

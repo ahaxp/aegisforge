@@ -1,0 +1,11 @@
+# Configuration for the local lab only. Every path is relative to this file.
+# Scope is in scope.json and authorizes 127.0.0.1/32 — nothing else.
+language = "pl-en"
+db_path = "data/aegis.redb"
+manifests_dir = "../manifests/tools"
+workflows_dir = "../manifests/workflows"
+scope_path = "scope.json"
+data_dir = "data"
+reports_dir = "reports"
+platform = "local"
+allow_binaries = []

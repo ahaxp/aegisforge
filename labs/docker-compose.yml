@@ -1,0 +1,23 @@
+# Tier 2 lab: deliberately vulnerable applications for offline practice.
+#
+# Every published port is bound to 127.0.0.1 on purpose. Never change a mapping
+# to `"3000:3000"` or `0.0.0.0:...`: these images are vulnerable by design
+# and must never be reachable from the LAN or the internet.
+#
+#   docker compose -f labs/docker-compose.yml up -d
+#   docker compose -f labs/docker-compose.yml down
+
+name: aegisforge-labs
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:latest
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: "no"
+
+  dvwa:
+    image: vulnerables/web-dvwa:latest
+    ports:
+      - "127.0.0.1:8080:80"
+    restart: "no"

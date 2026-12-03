@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///usr/share/nmap/nmap.xsl" type="text/xsl"?>
+<!-- Offline fixture: a small lab scan of 192.0.2.0/24, no live host required. -->
+<nmaprun scanner="nmap" args="nmap -sT -sV -Pn -oX nmap_scan.xml 192.0.2.10 192.0.2.11" start="1700000000" version="7.95" xmloutputversion="1.05">
+<scaninfo type="connect" protocol="tcp" numservices="1000" services="1-1000"/>
+<verbose level="0"/>
+<debugging level="0"/>
+<host starttime="1700000001" endtime="1700000011">
+<status state="up" reason="user-set"/>
+<address addr="192.0.2.10" addrtype="ipv4"/>
+<hostnames>
+<hostname name="shop.lab.example" type="PTR"/>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="22">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="ssh" product="OpenSSH" version="9.6p1" extrainfo="Ubuntu Linux" ostype="Linux" method="probed" conf="10">
+<cpe>cpe:/a:openbsd:openssh:9.6p1</cpe>
+</service>
+</port>
+<port protocol="tcp" portid="80">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="http" product="nginx" version="1.24.0" method="probed" conf="10">
+<cpe>cpe:/a:igor_sysoev:nginx:1.24.0</cpe>
+</service>
+<script id="http-title" output="Shop Lab">
+<elem key="title">Shop Lab</elem>
+</script>
+</port>
+<port protocol="tcp" portid="443">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="https" product="nginx" version="1.24.0" tunnel="ssl" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="8080">
+<state state="closed" reason="reset" reason_ttl="64"/>
+<service name="http-proxy" method="table" conf="3"/>
+</port>
+<port protocol="tcp" portid="3306">
+<state state="filtered" reason="no-response" reason_ttl="0"/>
+<service name="mysql" method="table" conf="3"/>
+</port>
+</ports>
+<times srtt="1200" rttvar="700" to="5000000"/>
+</host>
+<host starttime="1700000012" endtime="1700000020">
+<status state="up" reason="user-set"/>
+<address addr="192.0.2.11" addrtype="ipv4"/>
+<hostnames>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="microsoft-ds" product="Microsoft Windows SMB" ostype="Windows" method="probed" conf="10"/>
+</port>
+<port protocol="udp" portid="161">
+<state state="open" reason="udp-response" reason_ttl="64"/>
+<service name="snmp" product="net-snmp" version="5.9" method="probed" conf="10"/>
+</port>
+</ports>
+<times srtt="1500" rttvar="900" to="5000000"/>
+</host>
+<runstats>
+<finished time="1700000021" timestr="Tue Nov 14 22:40:21 2023" summary="Nmap done" elapsed="21.42" exit="success"/>
+<hosts up="2" down="0" total="2"/>
+</runstats>
+</nmaprun>

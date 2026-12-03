@@ -183,6 +183,10 @@ The engine forbids `unsafe` at the workspace level and lints against `unwrap`,
 `expect`, `dbg!` and `todo!` in library code, because a scanner that panics on
 a malformed scan file is a scanner that loses evidence.
 
+Automated tests need no network: they cover the scope guard, manifest
+validation and committed scan fixtures. The local Docker lab and the THM/HTB
+checklist live in [`labs/README.md`](labs/README.md).
+
 ## Documentation
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — design, crates and invariants

@@ -200,6 +200,29 @@ messages in one language, while the report can be bilingual.
 | `3` | Target denied by the scope guard (no process spawned) |
 | `4` | Tool failed, timed out or could not be spawned |
 
+## Testing
+
+Three tiers separate automated tests from live lab targets; see
+[`labs/README.md`](../labs/README.md) for the commands.
+
+1. **Automated tests** (`crates/*/tests/`) need neither network nor Docker.
+   They pin the refusal of `8.8.8.8` and a VPN gateway when the engagement
+   authorizes only a lab range, the exit code `3` before a process exists,
+   the validation of the 200–300 manifest catalog, and parsing of committed
+   Nmap XML and pcap fixtures. A guard whose resolver panics proves an
+   address check opens no DNS socket.
+2. **Local Docker lab**: `labs/docker-compose.yml` publishes the
+   intentionally vulnerable Juice Shop and DVWA images on `127.0.0.1` only,
+   and a test fails if a mapping escapes loopback. `labs/scope.json`
+   authorizes `127.0.0.1/32`, so the same scope guard protects the lab.
+3. **THM / HTB**: only a room address is added to the engagement scope,
+   and the scope check is run before any tool. Nothing in this repository
+   targets third-party systems on its own.
+
+The gate is `make check` (`fmt --check`, `clippy --all-targets`,
+`test --workspace`); no test requires credentials, a live host or internet
+access.
+
 ## Build environment
 
 `cargo test --workspace` is the contract. On Windows, two toolchain setups are

@@ -5,6 +5,8 @@
 # Local runtime state (findings DB, raw tool output, generated reports)
 /data
 /reports
+/labs/data
+/labs/reports
 *.db
 *.db-journal
 *.db-wal

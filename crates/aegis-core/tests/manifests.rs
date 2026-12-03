@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use aegis_core::{ToolRegistry, Workflow};
+use aegis_core::{OutputFormat, ToolRegistry, Workflow};
 
 fn manifests_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -78,6 +78,58 @@ fn every_profile_renders_a_complete_command() {
     assert!(
         rendered >= 30,
         "expected every reviewed profile to be exercised, found {rendered}"
+    );
+}
+
+/// The handbook asks for 200–300 reviewed manifests covering the ten
+/// engagement domains; a shrinking or runaway catalog is a review failure.
+#[test]
+fn the_catalog_covers_the_ten_domains() {
+    let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
+        .expect("tool manifests should load");
+    assert!(
+        (200..=300).contains(&registry.len()),
+        "catalog size {} is outside 200–300",
+        registry.len()
+    );
+    let categories = registry.categories();
+    assert_eq!(
+        categories.values().sum::<usize>(),
+        registry.len(),
+        "category counts must add up to the catalog"
+    );
+    assert_eq!(categories.len(), 10, "expected ten domains: {categories:?}");
+}
+
+/// Every declared output dialect must name a parser the parser crate knows.
+/// The exhaustive match below is the review gate: adding a dialect without
+/// giving it a stable name does not compile.
+#[test]
+fn every_declared_output_dialect_is_stable() {
+    let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
+        .expect("tool manifests should load");
+    let mut declared = 0usize;
+    for tool in registry.iter() {
+        let Some(spec) = tool.output.as_ref() else {
+            continue;
+        };
+        declared += 1;
+        let name = match spec.format {
+            OutputFormat::NmapXml => "nmap-xml",
+            OutputFormat::HttpxJsonl => "httpx-jsonl",
+            OutputFormat::NucleiJsonl => "nuclei-jsonl",
+            OutputFormat::FfufJson => "ffuf-json",
+            OutputFormat::TsharkJson => "tshark-json",
+            OutputFormat::Text => "text",
+        };
+        assert_eq!(name, spec.format.as_str(), "{}", tool.id);
+        let json = serde_json::to_string(&spec.format).expect("serialize dialect");
+        let parsed: OutputFormat = serde_json::from_str(&json).expect("deserialize dialect");
+        assert_eq!(parsed, spec.format, "{}: {json}", tool.id);
+    }
+    assert!(
+        declared >= 150,
+        "expected most tools to declare an output dialect, found {declared}"
     );
 }
 
