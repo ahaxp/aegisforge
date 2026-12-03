@@ -1,6 +1,6 @@
 id: wpscan
 binary: wpscan
-category: cms
+category: web
 phase: 2
 name:
   en: "WPScan — WordPress enumeration"

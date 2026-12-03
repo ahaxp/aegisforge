@@ -1,6 +1,6 @@
 id: gau
 binary: gau
-category: content-discovery
+category: recon-osint
 phase: 1
 name:
   en: "gau — URLs from public archives"

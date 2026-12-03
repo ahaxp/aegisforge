@@ -1,6 +1,6 @@
 id: theharvester
 binary: theHarvester
-category: osint
+category: recon-osint
 phase: 1
 name:
   en: "theHarvester — OSINT collection"

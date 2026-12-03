@@ -1,6 +1,6 @@
 id: dalfox
 binary: dalfox
-category: vulnerability
+category: web
 phase: 3
 name:
   en: "Dalfox — XSS scanner"

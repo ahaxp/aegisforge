@@ -1,6 +1,6 @@
 id: amass
 binary: amass
-category: dns
+category: recon-osint
 phase: 1
 name:
   en: "Amass — attack-surface mapping"

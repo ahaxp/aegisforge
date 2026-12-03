@@ -1,6 +1,6 @@
 id: feroxbuster
 binary: feroxbuster
-category: content-discovery
+category: web
 phase: 2
 name:
   en: "feroxbuster — recursive content discovery"

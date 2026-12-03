@@ -1,6 +1,6 @@
 id: ffuf
 binary: ffuf
-category: content-discovery
+category: web
 phase: 2
 name:
   en: "ffuf — fast web fuzzer"

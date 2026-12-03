@@ -1,6 +1,6 @@
 id: nuclei
 binary: nuclei
-category: vulnerability
+category: web
 phase: 3
 name:
   en: "Nuclei — template-driven vulnerability scanner"

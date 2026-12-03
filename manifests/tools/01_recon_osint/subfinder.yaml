@@ -1,6 +1,6 @@
 id: subfinder
 binary: subfinder
-category: dns
+category: recon-osint
 phase: 1
 name:
   en: "Subfinder — passive subdomain enumeration"

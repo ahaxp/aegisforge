@@ -39,7 +39,7 @@ const EXIT_SCOPE: u8 = 3;
 const EXIT_RUN: u8 = 4;
 
 /// A manifest shipped as a starting point by `aegis init`.
-const DEMO_MANIFEST: &str = include_str!("../../../manifests/tools/01_network_discovery/nmap.yaml");
+const DEMO_MANIFEST: &str = include_str!("../../../manifests/tools/02_network_discovery/nmap.yaml");
 
 /// Routes a parsed command line to its implementation.
 pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
@@ -1006,7 +1006,7 @@ mod tests {
     #[test]
     fn capture_manifests_read_a_file_instead_of_a_network_target() {
         let manifest: ToolManifest = serde_yaml::from_str(include_str!(
-            "../../../manifests/tools/08_traffic/tshark.yaml"
+            "../../../manifests/tools/04_traffic_wireshark/tshark.yaml"
         ))
         .expect("manifest");
         manifest.validate().expect("valid");

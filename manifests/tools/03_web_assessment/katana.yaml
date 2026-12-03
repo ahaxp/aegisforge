@@ -1,6 +1,6 @@
 id: katana
 binary: katana
-category: content-discovery
+category: web
 phase: 2
 name:
   en: "Katana — web crawler"

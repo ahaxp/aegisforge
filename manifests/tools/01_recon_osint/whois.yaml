@@ -1,6 +1,6 @@
 id: whois
 binary: whois
-category: osint
+category: recon-osint
 phase: 1
 name:
   en: "whois — registration lookup"

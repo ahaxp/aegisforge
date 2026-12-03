@@ -10,8 +10,8 @@
 //! hundreds of tools navigable without touching Rust:
 //!
 //! ```text
-//! manifests/tools/01_network_discovery/nmap.yaml
-//! manifests/tools/04_content_discovery/ffuf.yaml
+//! manifests/tools/02_network_discovery/nmap.yaml
+//! manifests/tools/03_web_assessment/ffuf.yaml
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};

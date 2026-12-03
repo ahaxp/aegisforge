@@ -1,6 +1,6 @@
 id: gobuster
 binary: gobuster
-category: content-discovery
+category: web
 phase: 2
 name:
   en: "Gobuster — directory brute-forcing"

@@ -1,6 +1,6 @@
 id: dnsx
 binary: dnsx
-category: dns
+category: recon-osint
 phase: 1
 name:
   en: "dnsx — bulk DNS resolver"

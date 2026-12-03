@@ -1,6 +1,6 @@
 id: sqlmap
 binary: sqlmap
-category: vulnerability
+category: web
 phase: 3
 name:
   en: "sqlmap — SQL injection testing"
