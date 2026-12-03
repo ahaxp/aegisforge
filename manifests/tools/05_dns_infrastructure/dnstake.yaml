@@ -1,0 +1,19 @@
+id: dnstake
+binary: dnstake
+category: dns
+phase: 2
+name:
+  en: "dnstake — dangling DNS record detection"
+  pl: "dnstake — wykrywanie wiszących rekordów DNS"
+description:
+  en: "Looks for dangling CNAME and NS records that point at unclaimed services."
+  pl: "Szuka wiszących rekordów CNAME i NS wskazujących na nieprzejęte usługi."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Check the domain and its subdomains.", pl: "Sprawdź domenę i jej subdomeny." }
+    args: ["-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

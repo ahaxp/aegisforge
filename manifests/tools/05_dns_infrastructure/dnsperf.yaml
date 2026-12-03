@@ -1,0 +1,20 @@
+id: dnsperf
+binary: dnsperf
+category: dns
+phase: 3
+name:
+  en: "dnsperf — resolver load and latency test"
+  pl: "dnsperf — test obciążenia i opóźnień resolvera"
+description:
+  en: "Replays a query file against an authorized resolver and reports latency."
+  pl: "Odtwarza plik zapytań na autoryzowanym resolverze i raportuje opóźnienia."
+risk_level: medium
+requires_scope: true
+profiles:
+  benchmark:
+    description: { en: "Queries from a file against the resolver.", pl: "Zapytania z pliku na resolver." }
+    args: ["-s", "{target}", "-d", "{wordlist}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 900

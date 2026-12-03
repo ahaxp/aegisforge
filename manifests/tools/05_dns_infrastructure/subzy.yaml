@@ -1,0 +1,19 @@
+id: subzy
+binary: subzy
+category: dns
+phase: 2
+name:
+  en: "subzy — subdomain takeover checks"
+  pl: "subzy — kontrola przejęć subdomen"
+description:
+  en: "Resolves subdomains and compares their CNAMEs against takeover fingerprints."
+  pl: "Rozwiązuje subdomeny i porównuje ich CNAME z odciskami przejęć."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Check every known subdomain of the domain.", pl: "Sprawdź wszystkie znane subdomeny domeny." }
+    args: ["run", "--targets", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

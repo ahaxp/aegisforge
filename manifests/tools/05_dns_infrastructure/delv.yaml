@@ -1,0 +1,20 @@
+id: delv
+binary: delv
+category: dns
+phase: 1
+name:
+  en: "delv — validating DNS lookup"
+  pl: "delv — odczyt DNS z walidacją"
+description:
+  en: "Resolves a name and validates the DNSSEC chain of trust on the way."
+  pl: "Rozwiązuje nazwę i waliduje łańcuch zaufania DNSSEC po drodze."
+install: { apt: bind9-dnsutils, brew: bind }
+risk_level: low
+requires_scope: true
+profiles:
+  name:
+    description: { en: "Validate the answer for one name.", pl: "Zwaliduj odpowiedź dla jednej nazwy." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 60

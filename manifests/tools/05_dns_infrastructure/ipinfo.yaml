@@ -1,0 +1,19 @@
+id: ipinfo
+binary: ipinfo
+category: dns
+phase: 1
+name:
+  en: "ipinfo — address ownership and ASN lookup"
+  pl: "ipinfo — właściciel adresu i odczyt ASN"
+description:
+  en: "Prints the network, ASN, country and organisation that own an address."
+  pl: "Wypisuje sieć, ASN, kraj i organizację właściciela adresu."
+risk_level: low
+requires_scope: true
+profiles:
+  address:
+    description: { en: "Ownership data for one address.", pl: "Dane właściciela jednego adresu." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 60

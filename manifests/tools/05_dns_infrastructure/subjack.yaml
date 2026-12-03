@@ -1,0 +1,20 @@
+id: subjack
+binary: subjack
+category: dns
+phase: 2
+name:
+  en: "subjack — subdomain takeover detection"
+  pl: "subjack — wykrywanie przejęć subdomen"
+description:
+  en: "Checks candidate subdomains for fingerprints of dangling third-party services."
+  pl: "Sprawdza kandydatów na subdomeny pod kątem odcisków porzuconych usług zewnętrznych."
+risk_level: low
+requires_scope: true
+profiles:
+  wordlist:
+    description: { en: "Check every candidate from a wordlist.", pl: "Sprawdź każdego kandydata z listy słów." }
+    args: ["-w", "{wordlist}", "-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 1800

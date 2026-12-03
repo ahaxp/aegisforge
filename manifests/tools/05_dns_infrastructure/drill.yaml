@@ -1,0 +1,23 @@
+id: drill
+binary: drill
+category: dns
+phase: 1
+name:
+  en: "drill — LDNS query tool"
+  pl: "drill — narzędzie zapytań LDNS"
+description:
+  en: "Asks for every record type of a name and traces DNSSEC records."
+  pl: "Odpytuje o wszystkie typy rekordów nazwy i śledzi rekordy DNSSEC."
+risk_level: low
+requires_scope: true
+default_profile: any
+profiles:
+  any:
+    description: { en: "ANY record type.", pl: "Typ rekordu ANY." }
+    args: ["{target}", "ANY"]
+  dnssec:
+    description: { en: "DNSSEC records with chain tracing.", pl: "Rekordy DNSSEC ze śledzeniem łańcucha." }
+    args: ["-T", "{target}", "DNSKEY"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

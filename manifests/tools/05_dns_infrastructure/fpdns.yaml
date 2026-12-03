@@ -1,0 +1,19 @@
+id: fpdns
+binary: fpdns
+category: dns
+phase: 2
+name:
+  en: "fpdns — name server version fingerprint"
+  pl: "fpdns — odcisk wersji serwera nazw"
+description:
+  en: "Identifies the DNS server software and version by its answer quirks."
+  pl: "Rozpoznaje oprogramowanie i wersję serwera DNS po osobliwościach odpowiedzi."
+risk_level: low
+requires_scope: true
+profiles:
+  fingerprint:
+    description: { en: "Fingerprint the server behind the name.", pl: "Odcisk serwera obsługującego nazwę." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

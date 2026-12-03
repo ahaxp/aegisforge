@@ -1,0 +1,19 @@
+id: dnswalk
+binary: dnswalk
+category: dns
+phase: 2
+name:
+  en: "dnswalk — zone transfer consistency check"
+  pl: "dnswalk — kontrola spójności transferu strefy"
+description:
+  en: "Performs a zone transfer and reports stale, missing and inconsistent records."
+  pl: "Wykonuje transfer strefy i raportuje nieaktualne, brakujące i niespójne rekordy."
+risk_level: low
+requires_scope: true
+profiles:
+  zone:
+    description: { en: "Walk the zone of the target (trailing dot added).", pl: "Przejdź strefę celu (dodana kropka końcowa)." }
+    args: ["{target}."]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

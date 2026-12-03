@@ -1,0 +1,19 @@
+id: ldns-walk
+binary: ldns-walk
+category: dns
+phase: 2
+name:
+  en: "ldns-walk — walk a DNSSEC-signed zone"
+  pl: "ldns-walk — przejście strefy podpisanej DNSSEC"
+description:
+  en: "Walks an NSEC/NSEC3-signed zone and prints every name it can prove exists."
+  pl: "Przechodzi strefę podpisaną NSEC/NSEC3 i wypisuje każdą nazwę, której istnienie da się dowieść."
+risk_level: low
+requires_scope: true
+profiles:
+  zone:
+    description: { en: "Walk the target zone.", pl: "Przejdź strefę celu." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

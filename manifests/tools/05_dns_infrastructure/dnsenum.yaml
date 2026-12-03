@@ -1,0 +1,19 @@
+id: dnsenum
+binary: dnsenum
+category: dns
+phase: 1
+name:
+  en: "dnsenum — records, transfer and brute force"
+  pl: "dnsenum — rekordy, transfer i brute force"
+description:
+  en: "Collects DNS records, tries a zone transfer and brute-forces subdomains."
+  pl: "Zbiera rekordy DNS, próbuje transferu strefy i brute-forcuje subdomeny."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Default enumeration of one domain.", pl: "Domyślna enumeracja jednej domeny." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

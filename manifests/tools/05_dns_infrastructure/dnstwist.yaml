@@ -1,0 +1,19 @@
+id: dnstwist
+binary: dnstwist
+category: dns
+phase: 1
+name:
+  en: "dnstwist — lookalike and typosquat domains"
+  pl: "dnstwist — domeny podobne i typosquatting"
+description:
+  en: "Generates lookalike domains and checks which of them already resolve."
+  pl: "Generuje podobne domeny i sprawdza, które z nich już się rozwiązują."
+risk_level: low
+requires_scope: true
+profiles:
+  registered:
+    description: { en: "Lookalikes that currently resolve.", pl: "Podobne domeny, które się rozwiązują." }
+    args: ["{target}", "--registered"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

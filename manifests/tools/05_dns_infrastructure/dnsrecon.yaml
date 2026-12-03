@@ -1,0 +1,23 @@
+id: dnsrecon
+binary: dnsrecon
+category: dns
+phase: 1
+name:
+  en: "dnsrecon — DNS records, transfers and brute force"
+  pl: "dnsrecon — rekordy DNS, transfery i brute force"
+description:
+  en: "Enumerates standard records, tries a zone transfer and brute-forces names."
+  pl: "Enumeruje standardowe rekordy, próbuje transferu strefy i brute-forcuje nazwy."
+risk_level: low
+requires_scope: true
+default_profile: standard
+profiles:
+  standard:
+    description: { en: "Standard record enumeration only.", pl: "Tylko enumeracja standardowych rekordów." }
+    args: ["-d", "{target}", "-t", "std"]
+  zone_transfer:
+    description: { en: "Ask every name server for a zone transfer.", pl: "Poproś każdy serwer nazw o transfer strefy." }
+    args: ["-d", "{target}", "-t", "axfr"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

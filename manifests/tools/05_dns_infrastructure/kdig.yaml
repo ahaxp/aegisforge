@@ -1,0 +1,24 @@
+id: kdig
+binary: kdig
+category: dns
+phase: 1
+name:
+  en: "kdig — Knot DNS query tool"
+  pl: "kdig — narzędzie zapytań Knot DNS"
+description:
+  en: "Queries any record type with DNS over TLS and TCP support."
+  pl: "Odpytuje o dowolny typ rekordu, z obsługą DNS over TLS i TCP."
+install: { apt: knot-dnsutils, brew: knot }
+risk_level: low
+requires_scope: true
+default_profile: any
+profiles:
+  any:
+    description: { en: "ANY record type over UDP.", pl: "Typ rekordu ANY przez UDP." }
+    args: ["{target}", "ANY"]
+  dot:
+    description: { en: "The same query over DNS over TLS.", pl: "To samo zapytanie przez DNS over TLS." }
+    args: ["+tls", "{target}", "ANY"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

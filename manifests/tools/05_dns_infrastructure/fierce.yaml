@@ -1,0 +1,19 @@
+id: fierce
+binary: fierce
+category: dns
+phase: 1
+name:
+  en: "fierce — DNS reconnaissance"
+  pl: "fierce — rekonesans DNS"
+description:
+  en: "Finds non-contiguous IP space and hostnames for a domain via DNS."
+  pl: "Znajduje nieciągłe przestrzenie adresowe i nazwy hostów domeny przez DNS."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Default record and name discovery.", pl: "Domyślne odkrywanie rekordów i nazw." }
+    args: ["--domain", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

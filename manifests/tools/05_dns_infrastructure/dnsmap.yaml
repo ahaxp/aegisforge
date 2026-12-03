@@ -1,0 +1,20 @@
+id: dnsmap
+binary: dnsmap
+category: dns
+phase: 1
+name:
+  en: "dnsmap — subdomain brute force with its own wordlist"
+  pl: "dnsmap — brute force subdomen z własną listą słów"
+description:
+  en: "Brute-forces subdomains and reports the addresses that answer."
+  pl: "Brute-forcuje subdomeny i raportuje adresy, które odpowiadają."
+install: { apt: dnsmap }
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Default wordlist against one domain.", pl: "Domyślna lista słów na jedną domenę." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

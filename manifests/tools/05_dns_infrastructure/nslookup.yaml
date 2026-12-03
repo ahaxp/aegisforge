@@ -1,0 +1,24 @@
+id: nslookup
+binary: nslookup
+category: dns
+phase: 1
+name:
+  en: "nslookup — record lookup with the system resolver"
+  pl: "nslookup — odczyt rekordów systemowym resolverem"
+description:
+  en: "Asks the system resolver for every record type of one name."
+  pl: "Odpytuje systemowy resolver o wszystkie typy rekordów jednej nazwy."
+install: { apt: dnsutils, brew: bind }
+risk_level: low
+requires_scope: true
+default_profile: any
+profiles:
+  any:
+    description: { en: "ANY record type.", pl: "Typ rekordu ANY." }
+    args: ["-type=any", "{target}"]
+  mx:
+    description: { en: "Mail exchangers only.", pl: "Tylko serwery poczty." }
+    args: ["-type=mx", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 60

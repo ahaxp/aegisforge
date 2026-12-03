@@ -1,0 +1,19 @@
+id: dnstracer
+binary: dnstracer
+category: dns
+phase: 1
+name:
+  en: "dnstracer — follow the delegation chain"
+  pl: "dnstracer — śledzenie łańcucha delegacji"
+description:
+  en: "Walks the DNS delegation from the root to the authoritative server."
+  pl: "Przechodzi delegację DNS od korzenia do serwera autorytatywnego."
+risk_level: low
+requires_scope: true
+profiles:
+  quiet:
+    description: { en: "Quiet trace of one name.", pl: "Cichy ślad jednej nazwy." }
+    args: ["-q", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300
