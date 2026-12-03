@@ -17,10 +17,6 @@ pub enum ParseError {
         #[source]
         source: serde_json::Error,
     },
-    #[error("not a PCAP or PCAPNG capture")]
-    NotPcap,
-    #[error("capture is {bytes} bytes; the in-memory reader is capped at {limit} bytes")]
-    CaptureTooLarge { bytes: u64, limit: u64 },
-    #[error("truncated capture at byte {0}")]
-    Truncated(usize),
+    #[error(transparent)]
+    Pcap(#[from] aegis_pcap::PcapError),
 }

@@ -2,8 +2,8 @@
 //!
 //! TShark's Elasticsearch ("EK") output is one JSON object per dissected
 //! packet, with every field under `index._source.layers`. The native engine in
-//! [`crate::pcap`] answers "what is in this capture?" without spawning a
-//! process; this module is the second layer, used when a manifest asks for a
+//! the `aegis-pcap` crate answers "what is in this capture?" without spawning
+//! a process; this module is the second layer, used when a manifest asks for a
 //! deep protocol tree.
 //!
 //! Only fields that map onto the domain model are read — addresses, DNS

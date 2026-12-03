@@ -28,12 +28,14 @@ from the original v1.0 design notes.
 | --- | --- |
 | `aegis-core` | Scope guard, shell-free runner, manifest schema/registry, workflow DAG, PL/EN catalog, audit log, configuration, domain model, SHA-256 helpers |
 | `aegis-db` | Embedded transactional store: schema version, repository API, deduplication, engagement statistics |
-| `aegis-parsers` | Normalizers for Nmap XML, httpx/nuclei/ffuf JSON, native PCAP/PCAPNG analysis (DNS, cleartext HTTP) and tshark `-T ek` output |
+| `aegis-pcap` | Native PCAP/PCAPNG reader: packet and byte counts, transport mix, top talkers, DNS questions and cleartext HTTP requests |
+| `aegis-parsers` | Normalizers for Nmap XML, httpx/nuclei/ffuf JSON and tshark `-T ek` output |
 | `aegis-cli` | `aegis` binary: clap command surface, command implementations, Markdown/HTML reports, ratatui dashboard |
 
 Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
-`aegis-parsers`) and (`aegis-db`, `aegis-parsers`) → `aegis-core`. No crate in
-the workspace depends on the CLI.
+`aegis-parsers`, `aegis-pcap`), `aegis-parsers` → (`aegis-core`,
+`aegis-pcap`) and `aegis-db` → `aegis-core`. No crate in the workspace
+depends on the CLI.
 
 ## Safety model
 
@@ -138,7 +140,7 @@ enough that swapping the backend later only touches `aegis-db`.
 
 Packet captures are handled in two layers:
 
-1. **Native engine (`aegis-parsers::pcap`).** Classic PCAP (both byte orders,
+1. **Native engine (`aegis-pcap`).** Classic PCAP (both byte orders,
    micro- and nanosecond magics) and PCAPNG blocks are parsed in memory. The
    summary counts packets and bytes, classifies IPv4/IPv6 transport, ranks the
    five busiest sources, and extracts DNS questions plus cleartext HTTP request

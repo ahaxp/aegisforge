@@ -20,7 +20,6 @@
 pub mod error;
 pub mod jsonl;
 pub mod nmap;
-pub mod pcap;
 pub mod tshark;
 
 use std::collections::BTreeSet;
@@ -32,11 +31,19 @@ use aegis_core::registry::OutputFormat;
 pub use error::ParseError;
 pub use jsonl::{parse_ffuf_json, parse_httpx_jsonl, parse_nuclei_jsonl};
 pub use nmap::parse_nmap_xml;
-pub use pcap::{
-    summarize_pcap, summarize_pcap_file, DnsQuery, HttpRequest, PcapSummary, Talker,
-    MAX_CAPTURE_BYTES,
-};
 pub use tshark::parse_tshark_json;
+
+pub use aegis_pcap::{DnsQuery, HttpRequest, PcapSummary, Talker, MAX_CAPTURE_BYTES};
+
+/// Summarizes a capture already loaded in memory.
+pub fn summarize_pcap(bytes: &[u8]) -> Result<PcapSummary, ParseError> {
+    aegis_pcap::summarize_pcap(bytes).map_err(ParseError::from)
+}
+
+/// Reads a capture file and summarizes its traffic, DNS and cleartext HTTP.
+pub fn summarize_pcap_file(path: impl AsRef<std::path::Path>) -> Result<PcapSummary, ParseError> {
+    aegis_pcap::summarize_pcap_file(path).map_err(ParseError::from)
+}
 
 /// Attribution for everything produced by one parser invocation.
 #[derive(Debug, Clone)]

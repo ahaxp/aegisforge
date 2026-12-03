@@ -44,7 +44,8 @@ aegisforge/
 │   ├── aegis-cli/              # CLI (clap) + dashboard TUI (ratatui)
 │   ├── aegis-core/             # scope guard, runner, rejestr, workflow, i18n
 │   ├── aegis-db/               # wbudowany magazyn: schemat, repozytoria, statystyki
-│   └── aegis-parsers/          # Nmap XML, JSON-lines, PCAP + tshark
+│   ├── aegis-pcap/             # natywny czytnik PCAP/PCAPNG
+│   └── aegis-parsers/          # Nmap XML, JSON-lines + tshark
 ├── manifests/                  # deklaratywne definicje narzędzi (YAML)
 │   ├── tools/                  # jedno narzędzie = jeden plik, foldery kategorii
 │   └── workflows/              # wieloetapowe pipeline'y

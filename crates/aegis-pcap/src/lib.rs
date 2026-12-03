@@ -7,14 +7,16 @@
 //! pulls out DNS questions and cleartext HTTP request headers.
 //!
 //! It deliberately does not reassemble streams or decode payloads: when a
-//! capture needs a full protocol tree, the `tshark` manifest pipes `-T ek`
-//! output through [`crate::tshark`] instead.
+//! capture needs a full protocol tree, the `tshark` manifest in
+//! `aegis-parsers` pipes `-T ek` output through its own normalizer instead.
 //!
 //! Everything read here is attacker-controlled input, so the extraction is
 //! bounded: at most [`MAX_CAPTURE_BYTES`] are loaded, only
 //! [`MAX_HTTP_HEADER_BYTES`] of a TCP payload are inspected, and the summary
 //! keeps at most [`MAX_DNS_NAMES`] distinct questions and
 //! [`MAX_HTTP_REQUESTS`] distinct requests.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -24,7 +26,9 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use crate::ParseError;
+mod error;
+
+pub use error::PcapError;
 
 /// Largest capture loaded into memory in one pass (512 MiB).
 pub const MAX_CAPTURE_BYTES: u64 = 512 * 1024 * 1024;
@@ -129,7 +133,7 @@ impl PcapSummary {
 ///
 /// The size is checked from the file metadata before anything is read, so an
 /// accidentally selected disk image cannot exhaust memory.
-pub fn summarize_pcap_file(path: impl AsRef<Path>) -> Result<PcapSummary, ParseError> {
+pub fn summarize_pcap_file(path: impl AsRef<Path>) -> Result<PcapSummary, PcapError> {
     let path = path.as_ref();
     let size = std::fs::metadata(path)?.len();
     check_capture_size(size)?;
@@ -137,9 +141,9 @@ pub fn summarize_pcap_file(path: impl AsRef<Path>) -> Result<PcapSummary, ParseE
     summarize_pcap(&bytes)
 }
 
-fn check_capture_size(size: u64) -> Result<(), ParseError> {
+fn check_capture_size(size: u64) -> Result<(), PcapError> {
     if size > MAX_CAPTURE_BYTES {
-        return Err(ParseError::CaptureTooLarge {
+        return Err(PcapError::CaptureTooLarge {
             bytes: size,
             limit: MAX_CAPTURE_BYTES,
         });
@@ -148,16 +152,16 @@ fn check_capture_size(size: u64) -> Result<(), ParseError> {
 }
 
 /// Summarizes an in-memory capture.
-pub fn summarize_pcap(bytes: &[u8]) -> Result<PcapSummary, ParseError> {
+pub fn summarize_pcap(bytes: &[u8]) -> Result<PcapSummary, PcapError> {
     if bytes.len() < 4 {
-        return Err(ParseError::NotPcap);
+        return Err(PcapError::NotPcap);
     }
     if bytes[..4] == [0x0a, 0x0d, 0x0d, 0x0a] {
         summarize_pcapng(bytes)
     } else if let Some(endian) = classic_endianness(bytes) {
         summarize_classic(bytes, endian)
     } else {
-        Err(ParseError::NotPcap)
+        Err(PcapError::NotPcap)
     }
 }
 
@@ -221,9 +225,9 @@ fn empty_summary(format: &'static str) -> PcapSummary {
     }
 }
 
-fn summarize_classic(bytes: &[u8], endian: Endian) -> Result<PcapSummary, ParseError> {
+fn summarize_classic(bytes: &[u8], endian: Endian) -> Result<PcapSummary, PcapError> {
     if bytes.len() < 24 {
-        return Err(ParseError::Truncated(bytes.len()));
+        return Err(PcapError::Truncated(bytes.len()));
     }
     let nanos = matches!(
         &bytes[..4],
@@ -259,16 +263,16 @@ fn summarize_classic(bytes: &[u8], endian: Endian) -> Result<PcapSummary, ParseE
     Ok(summary)
 }
 
-fn summarize_pcapng(bytes: &[u8]) -> Result<PcapSummary, ParseError> {
+fn summarize_pcapng(bytes: &[u8]) -> Result<PcapSummary, PcapError> {
     if bytes.len() < 12 {
-        return Err(ParseError::Truncated(bytes.len()));
+        return Err(PcapError::Truncated(bytes.len()));
     }
     // Section Header Block: type, length, byte-order magic.
     let magic = &bytes[8..12];
     let endian = match magic {
         [0x1a, 0x2b, 0x3c, 0x4d] => Endian::Big,
         [0x4d, 0x3c, 0x2b, 0x1a] => Endian::Little,
-        _ => return Err(ParseError::NotPcap),
+        _ => return Err(PcapError::NotPcap),
     };
     let mut summary = empty_summary("pcapng");
     let mut details = Details::default();
@@ -861,7 +865,7 @@ mod tests {
     #[test]
     fn rejects_files_that_are_not_captures() {
         let error = summarize_pcap(b"definitely not a pcap file").expect_err("must fail");
-        assert!(matches!(error, ParseError::NotPcap));
+        assert!(matches!(error, PcapError::NotPcap));
     }
 
     #[test]
@@ -938,7 +942,7 @@ mod tests {
     #[test]
     fn oversized_captures_are_refused_before_reading() {
         let error = check_capture_size(MAX_CAPTURE_BYTES + 1).expect_err("must fail");
-        assert!(matches!(error, ParseError::CaptureTooLarge { .. }));
+        assert!(matches!(error, PcapError::CaptureTooLarge { .. }));
         assert!(check_capture_size(MAX_CAPTURE_BYTES).is_ok());
     }
 }

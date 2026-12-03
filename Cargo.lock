@@ -51,10 +51,20 @@ name = "aegis-parsers"
 version = "1.0.0"
 dependencies = [
  "aegis-core",
+ "aegis-pcap",
  "chrono",
  "quick-xml",
  "serde",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "aegis-pcap"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "serde",
  "thiserror",
 ]
 
