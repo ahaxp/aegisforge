@@ -40,30 +40,40 @@ the workspace depends on the CLI.
 1. **Deny by default.** `ScopeGuard::check` returns `Allowed` only for an exact
    IP match, an address inside an authorized CIDR, a fully contained network,
    an exact domain, or a subdomain of a `*.` wildcard rule. An expired
-   engagement denies everything. Malformed input is denied, never guessed.
-   Domain rules are compiled at load time, so an IP-shaped entry is an error
-   instead of a rule that could never match.
-2. **No shell.** `runner::run` calls `Command::new(program).args(&args)` with an
+   engagement denies everything, and so does an empty or unmatched file (exit
+   code 3 before any child process is spawned). Malformed input is denied,
+   never guessed. Domain rules are compiled at load time, so an IP-shaped
+   entry is an error instead of a rule that could never match.
+2. **Deny beats allow.** `deny_cidrs`, `deny_ips` and `deny_domains` are
+   checked first, both for the target and for every address an allowed name
+   resolves to, so a wide allow cannot re-open the VPN gateway inside it.
+3. **DNS is part of the check.** An allowed domain is resolved through the
+   system resolver (`verify_dns`, on by default). Every A/AAAA answer must be
+   inside an authorized CIDR/IP and outside every deny rule; an answer outside
+   the networks is denied as `resolved_outside_scope`, an unresolvable name as
+   `unresolved`. Set `verify_dns: false` only for an offline lab with no
+   resolver.
+4. **No shell.** `runner::run` calls `Command::new(program).args(&args)` with an
    owned `Vec<String>`. There is no `sh -c`, no string concatenation and no
    redirection. Manifest arguments containing `$`, backticks, `|`, `&`, `;`,
    `>` or `<` are rejected at load time.
-3. **Typed placeholders.** Values are validated per kind before rendering.
+5. **Typed placeholders.** Values are validated per kind before rendering.
    A `scope_target` cannot start with `-` (argument injection) or contain
    whitespace; every value is capped at 4096 bytes and checked for control
    characters.
-4. **Bounded execution.** Every manifest declares a timeout (1 second to 24
+6. **Bounded execution.** Every manifest declares a timeout (1 second to 24
    hours). Timed-out children are killed and reaped; stdout/stderr are drained
    on separate threads so a chatty tool cannot deadlock the parent, and each
    stream is capped at 64 MiB so a runaway tool cannot exhaust memory.
-5. **Explicit binary allow-list.** `allow_binaries` in `aegis.toml` is enforced
+7. **Explicit binary allow-list.** `allow_binaries` in `aegis.toml` is enforced
    before rendering: when the list is non-empty, a manifest whose binary is not
    listed is refused and recorded as blocked. Entries must be bare names, so a
    path cannot sneak in.
-6. **Evidence, not vibes.** stdout, stderr and the rendered command are written
+8. **Evidence, not vibes.** stdout, stderr and the rendered command are written
    to `data/runs/<run id>/`; parsed artifacts are hashed with streamed SHA-256,
    so a multi-gigabyte capture is fingerprinted without being loaded into
    memory. The audit log is append-only JSON-lines.
-7. **Authorized use.** The scope guard is a rail, not a license. Rules of
+9. **Authorized use.** The scope guard is a rail, not a license. Rules of
    engagement and the law still apply; see `SECURITY.md`.
 
 ## Run lifecycle

@@ -4,8 +4,12 @@
 //! Targets are addresses, networks, domain names or URLs; anything that
 //! cannot be normalized is denied rather than guessed. An expired engagement
 //! denies *everything*, because an expired authorization is no authorization.
+//! An allowed domain is resolved before it is accepted: every answer must stay
+//! inside the allowed networks and outside the deny rules, so a typo or a
+//! hijacked DNS answer cannot point a scan at a VPN gateway.
 
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use ipnet::IpNet;
@@ -42,6 +46,14 @@ pub struct TargetScope {
     /// Domain names refused even when an allow rule matches.
     #[serde(default)]
     pub deny_domains: Vec<String>,
+    /// Resolve allowed domains and require an answer inside the allowed
+    /// networks. Disable it only for an offline lab with no DNS.
+    #[serde(default = "verify_dns_by_default")]
+    pub verify_dns: bool,
+}
+
+fn verify_dns_by_default() -> bool {
+    true
 }
 
 impl TargetScope {
@@ -57,6 +69,7 @@ impl TargetScope {
             deny_cidrs: Vec::new(),
             deny_ips: Vec::new(),
             deny_domains: Vec::new(),
+            verify_dns: true,
         }
     }
 
@@ -109,6 +122,10 @@ pub enum DenialReason {
     NotListed,
     /// An explicit deny rule matched; a deny always beats an allow.
     DeniedByRule,
+    /// The allowed domain did not resolve, so no address was confirmed.
+    Unresolved,
+    /// The domain resolves, but no answer is inside the allowed networks.
+    ResolvedOutsideScope,
 }
 
 impl DenialReason {
@@ -120,6 +137,8 @@ impl DenialReason {
             DenialReason::Invalid => "invalid",
             DenialReason::NotListed => "not_listed",
             DenialReason::DeniedByRule => "denied_by_rule",
+            DenialReason::Unresolved => "unresolved",
+            DenialReason::ResolvedOutsideScope => "resolved_outside_scope",
         }
     }
 }
@@ -176,23 +195,56 @@ struct CompiledDomain {
     label: String,
 }
 
+type ResolveFn = Arc<dyn Fn(&str) -> Option<Vec<IpAddr>> + Send + Sync>;
+
 /// Compiled, validated scope guard.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ScopeGuard {
     scope: TargetScope,
     domains: Vec<CompiledDomain>,
     denied_domains: Vec<CompiledDomain>,
+    /// `None` when DNS verification is disabled for an offline lab.
+    resolver: Option<ResolveFn>,
+}
+
+impl std::fmt::Debug for ScopeGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScopeGuard")
+            .field("scope", &self.scope)
+            .field("domains", &self.domains)
+            .field("denied_domains", &self.denied_domains)
+            .field("resolver", &self.resolver.is_some())
+            .finish()
+    }
 }
 
 impl ScopeGuard {
     /// Compiles an engagement file, validating every domain entry.
     pub fn new(scope: TargetScope) -> Result<Self, ScopeError> {
+        let resolver: Option<ResolveFn> = if scope.verify_dns {
+            Some(Arc::new(system_resolver))
+        } else {
+            None
+        };
+        Self::with_scope(scope, resolver)
+    }
+
+    /// Builds a guard with a custom resolver, so tests never touch DNS.
+    pub fn with_resolver(
+        scope: TargetScope,
+        resolver: impl Fn(&str) -> Option<Vec<IpAddr>> + Send + Sync + 'static,
+    ) -> Result<Self, ScopeError> {
+        Self::with_scope(scope, Some(Arc::new(resolver)))
+    }
+
+    fn with_scope(scope: TargetScope, resolver: Option<ResolveFn>) -> Result<Self, ScopeError> {
         let domains = compile_domains(&scope.domains)?;
         let denied_domains = compile_domains(&scope.deny_domains)?;
         Ok(ScopeGuard {
             scope,
             domains,
             denied_domains,
+            resolver,
         })
     }
 
@@ -355,15 +407,80 @@ impl ScopeGuard {
             };
         }
         if let Some(label) = matching_domain(&self.domains, &domain) {
-            return ScopeDecision::Allowed {
-                rule: label,
-                target: domain,
-            };
+            return self.verified(label, &domain);
         }
         ScopeDecision::Denied {
             reason: DenialReason::NotListed,
             target: domain,
         }
+    }
+
+    /// Accepts an allowed name only when every resolved address agrees.
+    ///
+    /// A name rule alone cannot protect against a typo or a forged DNS answer
+    /// when the engagement lists networks, so each answer must be allowed and
+    /// none may match a deny rule. An engagement with name rules only has no
+    /// network to verify against and is accepted by name.
+    fn verified(&self, rule: String, domain: &str) -> ScopeDecision {
+        let allowed_by_name = ScopeDecision::Allowed {
+            rule,
+            target: domain.to_string(),
+        };
+        let Some(resolver) = &self.resolver else {
+            return allowed_by_name;
+        };
+        if self.scope.cidrs.is_empty() && self.scope.ips.is_empty() {
+            return allowed_by_name;
+        }
+        let Some(addresses) = resolver(domain).filter(|addresses| !addresses.is_empty()) else {
+            return ScopeDecision::Denied {
+                reason: DenialReason::Unresolved,
+                target: domain.to_string(),
+            };
+        };
+        let mut inside = false;
+        for ip in addresses {
+            if self.denied_ip(ip) {
+                return ScopeDecision::Denied {
+                    reason: DenialReason::DeniedByRule,
+                    target: domain.to_string(),
+                };
+            }
+            if self.allows_ip(ip) {
+                inside = true;
+            }
+        }
+        if inside {
+            allowed_by_name
+        } else {
+            ScopeDecision::Denied {
+                reason: DenialReason::ResolvedOutsideScope,
+                target: domain.to_string(),
+            }
+        }
+    }
+
+    fn allows_ip(&self, ip: IpAddr) -> bool {
+        self.scope.ips.contains(&ip) || self.scope.cidrs.iter().any(|net| net.contains(&ip))
+    }
+}
+
+/// Resolves a domain through the system resolver, deduplicating answers.
+fn system_resolver(domain: &str) -> Option<Vec<IpAddr>> {
+    use std::net::ToSocketAddrs;
+
+    let host = domain.strip_prefix("*.").unwrap_or(domain);
+    let mut addresses = Vec::new();
+    for address in (host, 443u16).to_socket_addrs().ok()? {
+        let ip = address.ip();
+        if !addresses.contains(&ip) {
+            addresses.push(ip);
+        }
+    }
+    if addresses.is_empty() {
+        None
+    } else {
+        Some(addresses)
     }
 }
 
@@ -520,6 +637,7 @@ mod tests {
         scope.allow_ip("192.0.2.10").expect("ip");
         scope.allow_domain("example.com").expect("domain");
         scope.allow_domain("*.corp.example.com").expect("wildcard");
+        scope.verify_dns = false;
         ScopeGuard::new(scope).expect("guard")
     }
 
@@ -577,6 +695,7 @@ mod tests {
         let mut scope = TargetScope::new("ENG-2026-017", "client");
         scope.allow_cidr("10.20.0.0/24").expect("cidr");
         scope.allow_domain("example.com").expect("domain");
+        scope.verify_dns = false;
         scope
             .deny_cidrs
             .push("10.20.0.64/26".parse().expect("deny cidr"));
@@ -600,6 +719,50 @@ mod tests {
         assert!(guard.check("example.com").is_allowed());
         assert!(!guard.check("www.example.com").is_allowed());
         assert_eq!(guard.rule_count(), 5);
+    }
+
+    #[test]
+    fn allowed_domains_must_resolve_inside_the_networks() {
+        let mut scope = TargetScope::new("ENG-2026-020", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+
+        let inside = ScopeGuard::with_resolver(scope.clone(), |_| {
+            Some(vec!["10.20.0.77".parse().expect("ip")])
+        })
+        .expect("guard");
+        assert!(inside.check("app.example.com").is_allowed());
+
+        let outside = ScopeGuard::with_resolver(scope.clone(), |_| {
+            Some(vec!["203.0.113.9".parse().expect("ip")])
+        })
+        .expect("guard");
+        assert_eq!(
+            outside.check("app.example.com").reason(),
+            Some(DenialReason::ResolvedOutsideScope)
+        );
+
+        let unresolved = ScopeGuard::with_resolver(scope, |_| None).expect("guard");
+        assert_eq!(
+            unresolved.check("app.example.com").reason(),
+            Some(DenialReason::Unresolved)
+        );
+    }
+
+    #[test]
+    fn a_denied_resolved_address_beats_the_name_rule() {
+        let mut scope = TargetScope::new("ENG-2026-021", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+        scope.deny_ips.push("10.20.0.13".parse().expect("deny ip"));
+
+        let guard =
+            ScopeGuard::with_resolver(scope, |_| Some(vec!["10.20.0.13".parse().expect("ip")]))
+                .expect("guard");
+        assert_eq!(
+            guard.check("app.example.com").reason(),
+            Some(DenialReason::DeniedByRule)
+        );
     }
 
     #[test]

@@ -149,6 +149,16 @@ const CATALOG: &[Entry] = &[
         "Poza zakresem zaangażowania (brak pasującego CIDR lub domeny).",
         "Outside of the engagement scope (no matching CIDR or domain).",
     ),
+    (
+        "scope.denied.resolved_outside_scope",
+        "Domena rozwiązuje się na adres poza dozwolonymi sieciami.",
+        "The domain resolves to an address outside the allowed networks.",
+    ),
+    (
+        "scope.denied.unresolved",
+        "Nie udało się rozwiązać domeny — brak potwierdzonego adresu.",
+        "The domain did not resolve, so no address was confirmed.",
+    ),
     ("scope.header", "Zakres zaangażowania", "Engagement scope"),
     (
         "scope.no_rules",

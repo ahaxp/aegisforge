@@ -20,7 +20,9 @@ Most "pentest dashboards" are a menu of shell strings. AegisForge is built the
 other way around:
 
 - **Scope first.** Every command resolves the target against a signed-off list
-  of CIDRs, IPs and domains. Out-of-scope means the process is never spawned.
+  of CIDRs, IPs and domains. Out-of-scope means the process is never spawned;
+  an allowed domain is resolved first, every answer must stay inside those
+  CIDRs, and a deny rule always beats an allow.
 - **No shell, ever.** Tools are started with `Command::new` and an owned
   `Vec<String>`. No interpolation, no pipes, no `sh -c`.
 - **Declarative tools.** Every tool is a YAML manifest, not a Rust module.

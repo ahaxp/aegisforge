@@ -19,7 +19,8 @@ i gotowy do raportu.
 
 - **Najpierw zakres.** Każde polecenie sprawdza cel względem zatwierdzonej
   listy CIDR, IP i domen. Cel poza zakresem oznacza, że proces w ogóle nie
-  powstaje.
+  powstaje; dozwolona domena jest najpierw rozwiązywana, każdy adres musi
+  mieścić się w dozwolonych CIDR, a reguła deny zawsze wygrywa z allow.
 - **Zero powłoki.** Narzędzia uruchamiane są przez `Command::new` z owned
   `Vec<String>`. Bez interpolacji, bez potoków, bez `sh -c`.
 - **Narzędzia deklaratywne.** Każde narzędzie to manifest YAML, nie moduł

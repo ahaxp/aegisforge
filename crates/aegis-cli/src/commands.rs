@@ -82,7 +82,6 @@ fn init(app: &App, args: InitArgs) -> Result<u8, CliError> {
         "replace with the person who signed the rules of engagement",
     );
     scope.allow_cidr("192.0.2.0/24")?;
-    scope.allow_domain("example.com")?;
 
     for directory in [
         config.data_dir.as_str(),
@@ -285,6 +284,8 @@ fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
                         DenialReason::Invalid => "scope.denied.invalid",
                         DenialReason::NotListed => "scope.denied.not_listed",
                         DenialReason::DeniedByRule => "scope.denied.denied_by_rule",
+                        DenialReason::Unresolved => "scope.denied.unresolved",
+                        DenialReason::ResolvedOutsideScope => "scope.denied.resolved_outside_scope",
                     };
                     println!("{} {target} — {}", style::deny(), app.t(key));
                     Ok(EXIT_SCOPE)
