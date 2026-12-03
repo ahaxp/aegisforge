@@ -10,15 +10,36 @@ navigable:
 
 ```text
 manifests/tools/
-├── 01_network_discovery/nmap.yaml
-├── 02_dns/subfinder.yaml
-├── 03_web/httpx.yaml
-├── 04_content_discovery/ffuf.yaml
-├── 05_vulnerability/nuclei.yaml
-├── 06_tls/testssl.yaml
-├── 07_osint/whois.yaml
-└── 08_traffic/tshark.yaml
+├── 01_recon_osint/subfinder.yaml
+├── 02_network_discovery/nmap.yaml
+├── 03_web_assessment/ffuf.yaml
+├── 04_traffic_wireshark/tshark.yaml
+├── 05_dns_infrastructure/dig.yaml
+├── 06_tls_cryptography/testssl.yaml
+├── 07_cloud_containers/trivy.yaml
+├── 08_forensics/exiftool.yaml
+├── 09_binary_reverse/radare2.yaml
+└── 10_directory_ad/ldapsearch.yaml
 ```
+
+The ten directories are the ten domains of the architecture handbook, and
+the catalog ships at the size that handbook plans for:
+
+| Directory | Domain | Tools | Examples |
+| --- | --- | --- | --- |
+| `01_recon_osint` | Recon & OSINT | 35 | subfinder, amass, gau, shodan, trufflehog |
+| `02_network_discovery` | Network discovery | 25 | nmap, masscan, rustscan, zmap, snmpwalk |
+| `03_web_assessment` | Web assessment | 45 | httpx, ffuf, nuclei, sqlmap, Wapiti |
+| `04_traffic_wireshark` | Traffic & Wireshark | 25 | tshark, tcpdump, Zeek, Suricata, YAF |
+| `05_dns_infrastructure` | DNS & infrastructure | 20 | dig, dnsrecon, dnstracer, dnstwist, subjack |
+| `06_tls_cryptography` | TLS & cryptography | 20 | testssl, SSLyze, sslscan, hashid, ssh-audit |
+| `07_cloud_containers` | Cloud & containers | 30 | Trivy, Grype, Syft, kube-hunter, tfsec |
+| `08_forensics` | Digital forensics | 25 | Volatility 3, binwalk, Sleuth Kit, plaso |
+| `09_binary_reverse` | Binary & reverse engineering | 25 | radare2, Rizin, capa, checksec, ROPgadget |
+| `10_directory_ad` | Directory & AD audit | 25 | enum4linux-ng, ldapsearch, Kerbrute, NetExec |
+
+`aegis tools validate` prints the same grouping, so the catalog in the tree
+and the catalog in this table stay one list.
 
 The loader walks the tree recursively (up to four levels), so the directory
 names are a filing convention, not code. A new category is a new folder.
@@ -188,8 +209,7 @@ Rust code. There is no `run_nmap()`, `run_ffuf()` or match arm per tool:
    `nmap.yaml` is cheaper than a second manifest that repeats the binary and
    category.
 2. **Category folders instead of a flat directory.** `manifests/tools/` is walked
-   recursively, so `08_cloud/` or `09_wireless/` is a new directory, not a code
-   change.
+   recursively, so `11_wireless/` is a new directory, not a code change.
 3. **Everything is data.** Binary, flags, timeout, risk, install hints, parser
    and bilingual text live in YAML; the registry validates the whole tree in
    one pass (`aegis tools validate` prints how long it took).
@@ -202,12 +222,16 @@ Rust code. There is no `run_nmap()`, `run_ffuf()` or match arm per tool:
 6. **One review gate for every entry.** `aegis tools validate` plus a dry run
    is the same gate for tool one and tool three hundred.
 
-The repository ships a reviewed starter catalog (26 tools, 30+ profiles)
-rather than hundreds of untested entries: a manifest with the wrong flag
-produces broken evidence, which is worse than a missing manifest. The loader
-is exercised against a generated 300-manifest tree in
-`crates/aegis-core/src/registry.rs`, so the scaling claim is tested, not
-assumed.
+The repository ships the handbook's ten-domain catalog — 275 tools and 310
+profiles — and `aegis tools validate` is the gate for every one of them. A
+manifest with the wrong flag produces broken evidence, which is worse than a
+missing manifest, so a profile written for a binary that is not installed on
+the authoring host carries the same review rule as a new workflow step:
+`aegis run <id> --profile <name> --target <lab target> --dry-run` prints the
+exact argv before it is used for evidence, and `aegis doctor` names the
+binaries this host is missing. The loader is exercised against a generated
+300-manifest tree in `crates/aegis-core/src/registry.rs`, so the scaling
+claim is tested, not assumed.
 
 ### Review checklist for a new manifest
 

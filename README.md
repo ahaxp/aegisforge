@@ -25,7 +25,8 @@ other way around:
   `Vec<String>`. No interpolation, no pipes, no `sh -c`.
 - **Declarative tools.** Every tool is a YAML manifest, not a Rust module.
   Adding one is a pull request with a single small file, reviewable in a
-  minute; the tree scales to the 200–300 manifests the design calls for.
+  minute; the tree already holds the handbook's ten-domain catalog of 275
+  tools and 310 profiles.
 - **One store.** Runs, assets, services, findings and artifacts land in an
   embedded, transactional store, so reports are a query, not a scavenger hunt
   through `~/scans`.

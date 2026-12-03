@@ -23,8 +23,8 @@ i gotowy do raportu.
 - **Zero powłoki.** Narzędzia uruchamiane są przez `Command::new` z owned
   `Vec<String>`. Bez interpolacji, bez potoków, bez `sh -c`.
 - **Narzędzia deklaratywne.** Każde narzędzie to manifest YAML, nie moduł
-  w Rust. Dodanie kolejnego to jeden mały plik do review — drzewo skaluje się
-  do 200–300 manifestów z założeń projektu.
+  w Rust. Dodanie kolejnego to jeden mały plik do review — drzewo zawiera już
+  dziesięciodomenowy katalog z podręcznika: 275 narzędzi i 310 profili.
 - **Jedna baza.** Przebiegi, hosty, usługi, findings i artefakty trafiają do
   wbudowanego, transakcyjnego magazynu — raport jest zapytaniem, nie zbieraniem
   plików z `~/skany`.
