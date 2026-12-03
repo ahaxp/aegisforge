@@ -33,7 +33,8 @@ other way around:
   embedded, transactional store, so reports are a query, not a scavenger hunt
   through `~/scans`.
 - **Bilingual by design.** Every user-facing message exists in Polish and
-  English (`aegis --lang pl`).
+  English (`aegis --lang pl`), and reports render in either language or both
+  at once (`aegis report --lang pl-en`).
 - **AI-friendly shape.** Small crates, owned types (`String`, `Vec<T>`,
   `Arc<T>`), strict compiler feedback: an assistant can work on
   `crates/aegis-parsers` without loading the whole workspace into context.
@@ -74,6 +75,7 @@ cargo build --release
 ./target/release/aegis run httpx --from-store   # one run per endpoint, no copy-pasting
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
+./target/release/aegis report --lang pl-en --format html --out reports/engagement.html
 ./target/release/aegis tui
 ```
 

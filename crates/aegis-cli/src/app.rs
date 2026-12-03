@@ -37,7 +37,9 @@ impl App {
         };
         let language = match lang {
             Some(raw) => Lang::parse(&raw).ok_or_else(|| {
-                CliError::Message(format!("unknown language {raw:?}; use `pl` or `en`"))
+                CliError::Message(format!(
+                    "unknown language {raw:?}; use `pl`, `en` or `pl-en`"
+                ))
             })?,
             None => config.language,
         };

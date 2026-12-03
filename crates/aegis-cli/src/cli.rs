@@ -18,7 +18,7 @@ pub struct Cli {
     /// Path to aegis.toml.
     #[arg(long, global = true, value_name = "PATH", default_value = "aegis.toml")]
     pub config: PathBuf,
-    /// Interface language: pl or en (overrides aegis.toml).
+    /// Interface and report language: pl, en or pl-en (overrides aegis.toml).
     #[arg(long, global = true, value_name = "LANG")]
     pub lang: Option<String>,
     #[command(subcommand)]

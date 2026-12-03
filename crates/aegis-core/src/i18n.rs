@@ -1,4 +1,5 @@
-//! Bilingual message catalog (Polish and English).
+//! Bilingual message catalog (Polish and English, plus a `pl-en` mode for
+//! reports).
 //!
 //! Keys are stable snake_case strings. An unknown key returns the key itself
 //! instead of panicking, so a missing translation degrades the UI instead of
@@ -7,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// User interface language.
+/// User interface and report language.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
@@ -16,31 +17,37 @@ pub enum Lang {
     Pl,
     /// English.
     En,
+    /// Both languages in one report; UI messages fall back to English.
+    #[serde(rename = "pl-en")]
+    PlEn,
 }
 
 impl Lang {
-    /// Parses `pl`, `polski`, `en` or `english` (case insensitive).
+    /// Parses `pl`, `polski`, `en`, `english`, `pl-en` or `pl+en` (case
+    /// insensitive).
     pub fn parse(raw: &str) -> Option<Lang> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "pl" | "polski" | "polish" => Some(Lang::Pl),
             "en" | "angielski" | "english" => Some(Lang::En),
+            "pl-en" | "pl_en" | "pl+en" | "bilingual" | "both" => Some(Lang::PlEn),
             _ => None,
         }
     }
 
-    /// Two-letter code used in configuration and file names.
+    /// Code used in configuration, file names and reports.
     pub fn code(self) -> &'static str {
         match self {
             Lang::Pl => "pl",
             Lang::En => "en",
+            Lang::PlEn => "pl-en",
         }
     }
 
-    /// The other language, for a UI toggle.
+    /// The next single language, for a UI toggle.
     pub fn toggled(self) -> Lang {
         match self {
             Lang::Pl => Lang::En,
-            Lang::En => Lang::Pl,
+            Lang::En | Lang::PlEn => Lang::Pl,
         }
     }
 }
@@ -178,7 +185,9 @@ const CATALOG: &[Entry] = &[
     ("tui.title", "AegisForge — pulpit", "AegisForge — dashboard"),
 ];
 
-/// Translates a catalog key; unknown keys are returned unchanged.
+/// Translates a catalog key; unknown keys are returned unchanged and
+/// [`Lang::PlEn`] falls back to English, because a single UI label cannot
+/// carry two languages (reports render both explicitly).
 pub fn translate(lang: Lang, key: &'static str) -> &'static str {
     let polish = lang == Lang::Pl;
     CATALOG

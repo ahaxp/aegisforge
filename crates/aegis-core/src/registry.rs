@@ -45,11 +45,12 @@ pub struct LocalizedText {
 }
 
 impl LocalizedText {
-    /// Picks the text for the requested language.
+    /// Picks the text for the requested language; the bilingual mode falls
+    /// back to English, because one manifest field cannot carry both strings.
     pub fn get(&self, lang: Lang) -> &str {
         match lang {
             Lang::Pl => &self.pl,
-            Lang::En => &self.en,
+            Lang::En | Lang::PlEn => &self.en,
         }
     }
 

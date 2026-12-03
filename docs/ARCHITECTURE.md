@@ -161,6 +161,22 @@ capture.pcap` does not need a scope file. A Zeek manifest is deliberately not
 shipped yet: Zeek writes a log directory rather than one file, which needs an
 output-directory placeholder the engine does not have.
 
+## Reports
+
+`aegis report` renders Markdown or HTML from one store snapshot; nothing is
+networked and no template files are read from disk. Every label lives in
+`aegis-report` in Polish and English, and `--lang` accepts three modes:
+
+- `pl` — Polish document.
+- `en` — English document.
+- `pl-en` — one bilingual document where each heading and column reads
+  `polski / English` (the HTML root is marked `lang="pl-en"`).
+
+Values taken from tool output are escaped before they reach Markdown or HTML,
+so a hostile scan result cannot inject markup into a client deliverable. The
+report language is independent of the UI language: the CLI still shows its
+messages in one language, while the report can be bilingual.
+
 ## Invariants
 
 - No `unsafe` in first-party crates (`unsafe_code = "forbid"` at workspace

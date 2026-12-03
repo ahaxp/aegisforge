@@ -1022,8 +1022,8 @@ fn report(app: &App, args: ReportArgs) -> Result<u8, CliError> {
         artifacts: store.list_artifacts()?,
     };
     let (body, extension) = match args.format {
-        ReportFormat::Markdown => (render_markdown(&data), "md"),
-        ReportFormat::Html => (render_html(&data), "html"),
+        ReportFormat::Markdown => (render_markdown(&data, app.lang), "md"),
+        ReportFormat::Html => (render_html(&data, app.lang), "html"),
     };
     let out = match args.out {
         // Operator-supplied paths are relative to the invocation directory.

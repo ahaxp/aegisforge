@@ -1,12 +1,17 @@
-//! Engagement report rendering.
+//! Bilingual engagement report rendering.
 //!
 //! Reports are a pure function of the store snapshot: no network, no
 //! templates on disk, no shell. HTML output escapes every value taken from
 //! tool output so a hostile scan result cannot inject markup into a client
 //! deliverable.
+//!
+//! Every label exists in Polish and English. [`Lang::PlEn`] prints each label
+//! once as `polski / English`, so a single document serves both audiences.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
+use aegis_core::i18n::Lang;
 use aegis_core::model::{Artifact, Asset, Finding, Service, Severity, ToolRun};
 use aegis_core::scope::TargetScope;
 use aegis_db::Stats;
@@ -25,41 +30,110 @@ pub struct ReportData {
     pub artifacts: Vec<Artifact>,
 }
 
-/// Renders a Markdown report.
-pub fn render_markdown(data: &ReportData) -> String {
+/// `polski` for [`Lang::Pl`], `English` for [`Lang::En`], both for [`Lang::PlEn`].
+fn label(lang: Lang, pl: &'static str, en: &'static str) -> Cow<'static, str> {
+    match lang {
+        Lang::Pl => Cow::Borrowed(pl),
+        Lang::En => Cow::Borrowed(en),
+        Lang::PlEn => Cow::Owned(format!("{pl} / {en}")),
+    }
+}
+
+/// Renders a Markdown report in the requested language.
+pub fn render_markdown(data: &ReportData, lang: Lang) -> String {
     let mut out = String::with_capacity(4_096);
-    out.push_str("# AegisForge — engagement report\n\n");
-    let _ = writeln!(out, "- Generated: {}", data.generated_at.to_rfc3339());
+    let _ = writeln!(
+        out,
+        "# AegisForge — {}",
+        label(lang, "raport z zaangażowania", "engagement report")
+    );
+    let _ = writeln!(
+        out,
+        "- {}: {}",
+        label(lang, "Wygenerowano", "Generated"),
+        data.generated_at.to_rfc3339()
+    );
     match &data.engagement {
         Some(engagement) => {
-            let _ = writeln!(out, "- Engagement: {}", engagement.engagement);
-            let _ = writeln!(out, "- Authorized by: {}", engagement.authorized_by);
+            let _ = writeln!(
+                out,
+                "- {}: {}",
+                label(lang, "Zaangażowanie", "Engagement"),
+                engagement.engagement
+            );
+            let _ = writeln!(
+                out,
+                "- {}: {}",
+                label(lang, "Autoryzowane przez", "Authorized by"),
+                engagement.authorized_by
+            );
             match engagement.expires_at {
                 Some(expires) => {
-                    let _ = writeln!(out, "- Expires: {}", expires.to_rfc3339());
+                    let _ = writeln!(
+                        out,
+                        "- {}: {}",
+                        label(lang, "Wygasa", "Expires"),
+                        expires.to_rfc3339()
+                    );
                 }
-                None => out.push_str("- Expires: no expiry recorded\n"),
+                None => {
+                    let _ = writeln!(
+                        out,
+                        "- {}: {}",
+                        label(lang, "Wygasa", "Expires"),
+                        label(lang, "brak daty wygaśnięcia", "no expiry recorded")
+                    );
+                }
             }
         }
-        None => out.push_str("- Scope: not available at report time\n"),
+        None => {
+            let _ = writeln!(
+                out,
+                "- {}",
+                label(
+                    lang,
+                    "Zakres: niedostępny w momencie raportu",
+                    "Scope: not available at report time"
+                )
+            );
+        }
     }
     out.push('\n');
 
-    out.push_str("## Summary\n\n");
-    out.push_str("| Metric | Value |\n| --- | --- |\n");
-    let _ = writeln!(out, "| Tool runs | {} |", data.stats.runs);
-    let _ = writeln!(out, "| Assets | {} |", data.stats.assets);
-    let _ = writeln!(out, "| Services | {} |", data.stats.services);
-    let _ = writeln!(out, "| Findings | {} |", data.stats.findings);
-    let _ = writeln!(out, "| Artifacts | {} |", data.stats.artifacts);
+    let _ = writeln!(out, "## {}", label(lang, "Podsumowanie", "Summary"));
     let _ = writeln!(
         out,
-        "| High + critical | {} |",
-        data.stats.high_or_critical()
+        "| {} | {} |\n| --- | --- |",
+        label(lang, "Metryka", "Metric"),
+        label(lang, "Wartość", "Value")
     );
+    for (pl, en, value) in [
+        ("Uruchomienia narzędzi", "Tool runs", data.stats.runs),
+        ("Zasoby", "Assets", data.stats.assets),
+        ("Usługi", "Services", data.stats.services),
+        ("Znaleziska", "Findings", data.stats.findings),
+        ("Artefakty", "Artifacts", data.stats.artifacts),
+        (
+            "Wysokie i krytyczne",
+            "High + critical",
+            data.stats.high_or_critical(),
+        ),
+    ] {
+        let _ = writeln!(out, "| {} | {value} |", label(lang, pl, en));
+    }
     out.push('\n');
 
-    out.push_str("### Findings by severity\n\n| Severity | Count |\n| --- | --- |\n");
+    let _ = writeln!(
+        out,
+        "### {}",
+        label(lang, "Znaleziska według wagi", "Findings by severity")
+    );
+    let _ = writeln!(
+        out,
+        "| {} | {} |\n| --- | --- |",
+        label(lang, "Waga", "Severity"),
+        label(lang, "Liczba", "Count")
+    );
     for severity in Severity::ALL.iter().rev() {
         let count = data
             .stats
@@ -71,9 +145,17 @@ pub fn render_markdown(data: &ReportData) -> String {
     }
     out.push('\n');
 
-    out.push_str("## Findings\n\n");
+    let _ = writeln!(out, "## {}", label(lang, "Znaleziska", "Findings"));
     if data.findings.is_empty() {
-        out.push_str("No findings stored yet.\n\n");
+        let _ = writeln!(
+            out,
+            "{}\n",
+            label(
+                lang,
+                "Brak zapisanych znalezisk.",
+                "No findings stored yet."
+            )
+        );
     } else {
         for finding in &data.findings {
             let _ = writeln!(
@@ -82,19 +164,36 @@ pub fn render_markdown(data: &ReportData) -> String {
                 finding.severity.as_str().to_ascii_uppercase(),
                 finding.title
             );
-            let _ = writeln!(out, "- Target: `{}`", finding.target);
-            let _ = writeln!(out, "- Tool: `{}`", finding.tool_id);
-            let _ = writeln!(out, "- Recorded: {}", finding.created_at.to_rfc3339());
+            let _ = writeln!(
+                out,
+                "- {}: `{}`",
+                label(lang, "Cel", "Target"),
+                finding.target
+            );
+            let _ = writeln!(
+                out,
+                "- {}: `{}`",
+                label(lang, "Narzędzie", "Tool"),
+                finding.tool_id
+            );
+            let _ = writeln!(
+                out,
+                "- {}: {}",
+                label(lang, "Zapisano", "Recorded"),
+                finding.created_at.to_rfc3339()
+            );
             if !finding.description.is_empty() {
                 let _ = writeln!(out, "\n{}\n", finding.description);
             }
             if let Some(evidence) = &finding.evidence {
-                out.push_str("Evidence:\n\n```text\n");
-                out.push_str(evidence);
-                out.push_str("\n```\n\n");
+                let _ = writeln!(
+                    out,
+                    "{}:\n\n```text\n{evidence}\n```\n",
+                    label(lang, "Dowody", "Evidence")
+                );
             }
             if !finding.references.is_empty() {
-                out.push_str("References:\n\n");
+                let _ = writeln!(out, "{}:\n", label(lang, "Odnośniki", "References"));
                 for reference in &finding.references {
                     let _ = writeln!(out, "- {reference}");
                 }
@@ -103,11 +202,21 @@ pub fn render_markdown(data: &ReportData) -> String {
         }
     }
 
-    out.push_str("## Assets\n\n");
+    let _ = writeln!(out, "## {}", label(lang, "Zasoby", "Assets"));
     if data.assets.is_empty() {
-        out.push_str("No assets stored yet.\n\n");
+        let _ = writeln!(
+            out,
+            "{}\n",
+            label(lang, "Brak zapisanych zasobów.", "No assets stored yet.")
+        );
     } else {
-        out.push_str("| Kind | Value | Source |\n| --- | --- | --- |\n");
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} |\n| --- | --- | --- |",
+            label(lang, "Rodzaj", "Kind"),
+            label(lang, "Wartość", "Value"),
+            label(lang, "Źródło", "Source")
+        );
         for asset in &data.assets {
             let _ = writeln!(
                 out,
@@ -120,11 +229,21 @@ pub fn render_markdown(data: &ReportData) -> String {
         out.push('\n');
     }
 
-    out.push_str("## Services\n\n");
+    let _ = writeln!(out, "## {}", label(lang, "Usługi", "Services"));
     if data.services.is_empty() {
-        out.push_str("No services stored yet.\n\n");
+        let _ = writeln!(
+            out,
+            "{}\n",
+            label(lang, "Brak zapisanych usług.", "No services stored yet.")
+        );
     } else {
-        out.push_str("| Asset | Port | Protocol | Service |\n| --- | --- | --- | --- |\n");
+        let _ = writeln!(
+            out,
+            "| {} | Port | {} | {} |\n| --- | --- | --- | --- |",
+            label(lang, "Zasób", "Asset"),
+            label(lang, "Protokół", "Protocol"),
+            label(lang, "Usługa", "Service")
+        );
         for service in &data.services {
             let _ = writeln!(
                 out,
@@ -138,12 +257,26 @@ pub fn render_markdown(data: &ReportData) -> String {
         out.push('\n');
     }
 
-    out.push_str("## Tool runs\n\n");
+    let _ = writeln!(
+        out,
+        "## {}",
+        label(lang, "Uruchomienia narzędzi", "Tool runs")
+    );
     if data.runs.is_empty() {
-        out.push_str("No runs recorded.\n\n");
+        let _ = writeln!(
+            out,
+            "{}\n",
+            label(lang, "Brak zapisanych uruchomień.", "No runs recorded.")
+        );
     } else {
-        out.push_str(
-            "| Tool | Target | Status | Exit | Started |\n| --- | --- | --- | --- | --- |\n",
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} |\n| --- | --- | --- | --- | --- |",
+            label(lang, "Narzędzie", "Tool"),
+            label(lang, "Cel", "Target"),
+            label(lang, "Status", "Status"),
+            label(lang, "Kod wyjścia", "Exit"),
+            label(lang, "Start", "Started")
         );
         for run in &data.runs {
             let started = run
@@ -165,11 +298,21 @@ pub fn render_markdown(data: &ReportData) -> String {
         out.push('\n');
     }
 
-    out.push_str("## Artifacts\n\n");
+    let _ = writeln!(out, "## {}", label(lang, "Artefakty", "Artifacts"));
     if data.artifacts.is_empty() {
-        out.push_str("No artifacts stored.\n");
+        let _ = writeln!(
+            out,
+            "{}",
+            label(lang, "Brak zapisanych artefaktów.", "No artifacts stored.")
+        );
     } else {
-        out.push_str("| Kind | Path | Bytes | SHA-256 |\n| --- | --- | --- | --- |\n");
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | SHA-256 |\n| --- | --- | --- | --- |",
+            label(lang, "Rodzaj", "Kind"),
+            label(lang, "Ścieżka", "Path"),
+            label(lang, "Bajty", "Bytes")
+        );
         for artifact in &data.artifacts {
             let _ = writeln!(
                 out,
@@ -185,12 +328,21 @@ pub fn render_markdown(data: &ReportData) -> String {
     out
 }
 
-/// Renders a standalone HTML report.
-pub fn render_html(data: &ReportData) -> String {
+/// Renders a standalone HTML report in the requested language.
+pub fn render_html(data: &ReportData, lang: Lang) -> String {
     let mut out = String::with_capacity(8_192);
-    out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
+    let html_lang = match lang {
+        Lang::Pl => "pl",
+        Lang::En => "en",
+        Lang::PlEn => "pl-en",
+    };
+    let title = label(lang, "raport z zaangażowania", "engagement report");
+    let _ = writeln!(
+        out,
+        "<!doctype html>\n<html lang=\"{html_lang}\">\n<head>\n<meta charset=\"utf-8\">"
+    );
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
-    out.push_str("<title>AegisForge engagement report</title>\n<style>\n");
+    let _ = writeln!(out, "<title>AegisForge — {title}</title>\n<style>");
     out.push_str(
         ":root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:960px;\
          margin:2rem auto;padding:0 1rem}h1,h2{border-bottom:1px solid #8884;padding-bottom:.25rem}\
@@ -201,37 +353,56 @@ pub fn render_html(data: &ReportData) -> String {
          .medium{color:#a16207}.low{color:#0369a1}.info{opacity:.8}\
          footer{margin-top:2rem;opacity:.7;font-size:.9em}\n</style>\n</head>\n<body>\n",
     );
-    out.push_str("<h1>AegisForge — engagement report</h1>\n");
+    let _ = writeln!(out, "<h1>AegisForge — {title}</h1>");
     out.push_str("<p>");
     let _ = write!(
         out,
-        "Generated: {}",
+        "{}: {}",
+        label(lang, "Wygenerowano", "Generated"),
         escape_html(&data.generated_at.to_rfc3339())
     );
     if let Some(engagement) = &data.engagement {
         let _ = write!(
             out,
-            "<br>Engagement: <strong>{}</strong><br>Authorized by: {}",
+            "<br>{}: <strong>{}</strong><br>{}: {}",
+            label(lang, "Zaangażowanie", "Engagement"),
             escape_html(&engagement.engagement),
+            label(lang, "Autoryzowane przez", "Authorized by"),
             escape_html(&engagement.authorized_by)
         );
     }
     out.push_str("</p>\n");
 
-    out.push_str("<h2>Summary</h2>\n<table><tbody>\n");
-    for (label, value) in [
-        ("Tool runs", data.stats.runs),
-        ("Assets", data.stats.assets),
-        ("Services", data.stats.services),
-        ("Findings", data.stats.findings),
-        ("Artifacts", data.stats.artifacts),
-        ("High + critical", data.stats.high_or_critical()),
+    let _ = writeln!(
+        out,
+        "<h2>{}</h2>\n<table><tbody>",
+        label(lang, "Podsumowanie", "Summary")
+    );
+    for (pl, en, value) in [
+        ("Uruchomienia narzędzi", "Tool runs", data.stats.runs),
+        ("Zasoby", "Assets", data.stats.assets),
+        ("Usługi", "Services", data.stats.services),
+        ("Znaleziska", "Findings", data.stats.findings),
+        ("Artefakty", "Artifacts", data.stats.artifacts),
+        (
+            "Wysokie i krytyczne",
+            "High + critical",
+            data.stats.high_or_critical(),
+        ),
     ] {
-        let _ = writeln!(out, "<tr><th>{label}</th><td>{value}</td></tr>");
+        let _ = writeln!(
+            out,
+            "<tr><th>{}</th><td>{value}</td></tr>",
+            label(lang, pl, en)
+        );
     }
     out.push_str("</tbody></table>\n");
 
-    out.push_str("<h2>Findings by severity</h2>\n<table><tbody>\n");
+    let _ = writeln!(
+        out,
+        "<h2>{}</h2>\n<table><tbody>",
+        label(lang, "Znaleziska według wagi", "Findings by severity")
+    );
     for severity in Severity::ALL.iter().rev() {
         let count = data
             .stats
@@ -247,9 +418,17 @@ pub fn render_html(data: &ReportData) -> String {
     }
     out.push_str("</tbody></table>\n");
 
-    out.push_str("<h2>Findings</h2>\n");
+    let _ = writeln!(out, "<h2>{}</h2>", label(lang, "Znaleziska", "Findings"));
     if data.findings.is_empty() {
-        out.push_str("<p>No findings stored yet.</p>\n");
+        let _ = writeln!(
+            out,
+            "<p>{}</p>",
+            label(
+                lang,
+                "Brak zapisanych znalezisk.",
+                "No findings stored yet."
+            )
+        );
     } else {
         for finding in &data.findings {
             let _ = write!(
@@ -261,8 +440,10 @@ pub fn render_html(data: &ReportData) -> String {
             );
             let _ = write!(
                 out,
-                "<p>Target <code>{}</code> · tool <code>{}</code> · {}</p>",
+                "<p>{} <code>{}</code> · {} <code>{}</code> · {}</p>",
+                label(lang, "Cel", "Target"),
                 escape_html(&finding.target),
+                label(lang, "Narzędzie", "Tool"),
                 escape_html(&finding.tool_id),
                 escape_html(&finding.created_at.to_rfc3339())
             );
@@ -287,12 +468,20 @@ pub fn render_html(data: &ReportData) -> String {
         }
     }
 
-    out.push_str("<h2>Assets</h2>\n");
+    let _ = writeln!(out, "<h2>{}</h2>", label(lang, "Zasoby", "Assets"));
     if data.assets.is_empty() {
-        out.push_str("<p>No assets stored yet.</p>\n");
+        let _ = writeln!(
+            out,
+            "<p>{}</p>",
+            label(lang, "Brak zapisanych zasobów.", "No assets stored yet.")
+        );
     } else {
-        out.push_str(
-            "<table><thead><tr><th>Kind</th><th>Value</th><th>Source</th></tr></thead><tbody>\n",
+        let _ = writeln!(
+            out,
+            "<table><thead><tr><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            label(lang, "Rodzaj", "Kind"),
+            label(lang, "Wartość", "Value"),
+            label(lang, "Źródło", "Source")
         );
         for asset in &data.assets {
             let _ = write!(
@@ -306,11 +495,21 @@ pub fn render_html(data: &ReportData) -> String {
         out.push_str("</tbody></table>\n");
     }
 
-    out.push_str("<h2>Services</h2>\n");
+    let _ = writeln!(out, "<h2>{}</h2>", label(lang, "Usługi", "Services"));
     if data.services.is_empty() {
-        out.push_str("<p>No services stored yet.</p>\n");
+        let _ = writeln!(
+            out,
+            "<p>{}</p>",
+            label(lang, "Brak zapisanych usług.", "No services stored yet.")
+        );
     } else {
-        out.push_str("<table><thead><tr><th>Asset</th><th>Port</th><th>Protocol</th><th>Service</th></tr></thead><tbody>\n");
+        let _ = writeln!(
+            out,
+            "<table><thead><tr><th>{}</th><th>Port</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            label(lang, "Zasób", "Asset"),
+            label(lang, "Protokół", "Protocol"),
+            label(lang, "Usługa", "Service")
+        );
         for service in &data.services {
             let _ = write!(
                 out,
@@ -324,11 +523,27 @@ pub fn render_html(data: &ReportData) -> String {
         out.push_str("</tbody></table>\n");
     }
 
-    out.push_str("<h2>Tool runs</h2>\n");
+    let _ = writeln!(
+        out,
+        "<h2>{}</h2>",
+        label(lang, "Uruchomienia narzędzi", "Tool runs")
+    );
     if data.runs.is_empty() {
-        out.push_str("<p>No runs recorded.</p>\n");
+        let _ = writeln!(
+            out,
+            "<p>{}</p>",
+            label(lang, "Brak zapisanych uruchomień.", "No runs recorded.")
+        );
     } else {
-        out.push_str("<table><thead><tr><th>Tool</th><th>Target</th><th>Status</th><th>Exit</th><th>Started</th></tr></thead><tbody>\n");
+        let _ = writeln!(
+            out,
+            "<table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            label(lang, "Narzędzie", "Tool"),
+            label(lang, "Cel", "Target"),
+            label(lang, "Status", "Status"),
+            label(lang, "Kod wyjścia", "Exit"),
+            label(lang, "Start", "Started")
+        );
         for run in &data.runs {
             let started = run
                 .started_at
@@ -349,11 +564,21 @@ pub fn render_html(data: &ReportData) -> String {
         out.push_str("</tbody></table>\n");
     }
 
-    out.push_str("<h2>Artifacts</h2>\n");
+    let _ = writeln!(out, "<h2>{}</h2>", label(lang, "Artefakty", "Artifacts"));
     if data.artifacts.is_empty() {
-        out.push_str("<p>No artifacts stored.</p>\n");
+        let _ = writeln!(
+            out,
+            "<p>{}</p>",
+            label(lang, "Brak zapisanych artefaktów.", "No artifacts stored.")
+        );
     } else {
-        out.push_str("<table><thead><tr><th>Kind</th><th>Path</th><th>Bytes</th><th>SHA-256</th></tr></thead><tbody>\n");
+        let _ = writeln!(
+            out,
+            "<table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>SHA-256</th></tr></thead><tbody>",
+            label(lang, "Rodzaj", "Kind"),
+            label(lang, "Ścieżka", "Path"),
+            label(lang, "Bajty", "Bytes")
+        );
         for artifact in &data.artifacts {
             let _ = write!(
                 out,
@@ -367,10 +592,20 @@ pub fn render_html(data: &ReportData) -> String {
         out.push_str("</tbody></table>\n");
     }
 
-    let _ = write!(
+    let _ = writeln!(
         out,
-        "<footer>Generated by AegisForge {}. Authorized testing only.</footer>\n",
-        env!("CARGO_PKG_VERSION")
+        "<footer>{} {}. {}</footer>",
+        label(
+            lang,
+            "Wygenerowane przez AegisForge",
+            "Generated by AegisForge"
+        ),
+        env!("CARGO_PKG_VERSION"),
+        label(
+            lang,
+            "Wyłącznie autoryzowane testy.",
+            "Authorized testing only."
+        )
     );
     out.push_str("</body>\n</html>\n");
     out
@@ -428,7 +663,7 @@ mod tests {
 
     #[test]
     fn markdown_contains_summary_and_findings() {
-        let rendered = render_markdown(&data());
+        let rendered = render_markdown(&data(), Lang::En);
         assert!(rendered.contains("# AegisForge"));
         assert!(rendered.contains("### [HIGH] Reflected XSS"));
         assert!(rendered.contains("https://example.com"));
@@ -436,7 +671,7 @@ mod tests {
 
     #[test]
     fn html_escapes_tool_output() {
-        let rendered = render_html(&data());
+        let rendered = render_html(&data(), Lang::En);
         assert!(rendered.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!rendered.contains("<script>alert(1)</script>"));
     }

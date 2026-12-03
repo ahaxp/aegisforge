@@ -30,7 +30,8 @@ i gotowy do raportu.
   wbudowanego, transakcyjnego magazynu — raport jest zapytaniem, nie zbieraniem
   plików z `~/skany`.
 - **Dwujęzyczność.** Każdy komunikat istnieje po polsku i angielsku
-  (`aegis --lang pl`).
+  (`aegis --lang pl`), a raport powstaje w jednym języku albo w obu naraz
+  (`aegis report --lang pl-en`).
 - **Przyjazne dla AI.** Małe crat(e)y, owned typy (`String`, `Vec<T>`,
   `Arc<T>`), ostre komunikaty kompilatora: asystent może pracować nad
   `crates/aegis-parsers` bez wczytywania całego projektu do kontekstu.
@@ -71,6 +72,7 @@ cargo build --release
 ./target/release/aegis run httpx --from-store   # jedno uruchomienie na endpoint
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
+./target/release/aegis report --lang pl-en --format html --out reports/engagement.html
 ./target/release/aegis tui
 ```
 
