@@ -71,6 +71,23 @@ pub struct HttpRequest {
     pub source: Option<String>,
 }
 
+/// One 5-tuple seen in a capture, as stored in `packet_flows`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CaptureFlow {
+    /// Source address.
+    pub source: String,
+    /// Destination address.
+    pub destination: String,
+    /// Destination port, `0` when the transport header is missing.
+    pub destination_port: u16,
+    /// Transport protocol (`tcp`, `udp`).
+    pub protocol: String,
+    /// Number of packets that carried this flow.
+    pub packets: u64,
+    /// Transport payload bytes carried by this flow.
+    pub bytes: u64,
+}
+
 /// Aggregate view of a capture file.
 #[derive(Debug, Clone, Serialize)]
 pub struct PcapSummary {
@@ -94,6 +111,8 @@ pub struct PcapSummary {
     pub http_requests: Vec<HttpRequest>,
     /// Top five source hosts by packet count.
     pub top_talkers: Vec<Talker>,
+    /// TCP/UDP flows, largest payload first, at most 256 of them.
+    pub flows: Vec<CaptureFlow>,
 }
 
 impl PcapSummary {
@@ -183,6 +202,7 @@ struct Details {
     dns: HashMap<(String, String), u64>,
     http: Vec<HttpRequest>,
     http_seen: BTreeSet<String>,
+    flows: HashMap<(String, String, u16, String), (u64, u64)>,
 }
 
 fn empty_summary(format: &'static str) -> PcapSummary {
@@ -197,6 +217,7 @@ fn empty_summary(format: &'static str) -> PcapSummary {
         dns_queries: Vec::new(),
         http_requests: Vec::new(),
         top_talkers: Vec::new(),
+        flows: Vec::new(),
     }
 }
 
@@ -316,6 +337,27 @@ fn record_packet(summary: &mut PcapSummary, details: &mut Details, link_type: u3
         entry.0 += 1;
         entry.1 += frame.len() as u64;
     }
+    if let (Some(source), Some(destination)) = (&observation.source, &observation.destination) {
+        if matches!(observation.protocol.as_str(), "tcp" | "udp") {
+            let port = observation.destination_port.unwrap_or(0);
+            let carried = observation
+                .payload
+                .clone()
+                .and_then(|range| frame.get(range))
+                .map_or(0, <[u8]>::len) as u64;
+            let entry = details
+                .flows
+                .entry((
+                    source.clone(),
+                    destination.clone(),
+                    port,
+                    observation.protocol.clone(),
+                ))
+                .or_insert((0, 0));
+            entry.0 += carried;
+            entry.1 += 1;
+        }
+    }
 
     let Some(range) = observation.payload else {
         return;
@@ -344,6 +386,7 @@ fn record_packet(summary: &mut PcapSummary, details: &mut Details, link_type: u3
 struct Observation {
     protocol: String,
     source: Option<String>,
+    destination: Option<String>,
     source_port: Option<u16>,
     destination_port: Option<u16>,
     /// Byte range of the transport payload inside the frame.
@@ -375,6 +418,7 @@ fn classify_frame(link_type: u32, frame: &[u8]) -> Option<Observation> {
         0x0806 => Some(Observation {
             protocol: "arp".to_string(),
             source: None,
+            destination: None,
             source_port: None,
             destination_port: None,
             payload: None,
@@ -402,11 +446,13 @@ fn classify_ipv4(frame: &[u8], offset: usize) -> Option<Observation> {
         _ => "other-ip",
     };
     let source = Ipv4Addr::new(packet[12], packet[13], packet[14], packet[15]);
+    let destination = Ipv4Addr::new(packet[16], packet[17], packet[18], packet[19]);
     let (source_port, destination_port, payload) =
         describe_transport(frame, offset + header_length, transport);
     Some(Observation {
         protocol: protocol.to_string(),
         source: Some(source.to_string()),
+        destination: Some(destination.to_string()),
         source_port,
         destination_port,
         payload,
@@ -427,11 +473,14 @@ fn classify_ipv6(frame: &[u8], offset: usize) -> Option<Observation> {
     };
     let mut source = [0u8; 16];
     source.copy_from_slice(&packet[8..24]);
+    let mut destination = [0u8; 16];
+    destination.copy_from_slice(&packet[24..40]);
     let (source_port, destination_port, payload) =
         describe_transport(frame, offset + 40, transport);
     Some(Observation {
         protocol: protocol.to_string(),
         source: Some(Ipv6Addr::from(source).to_string()),
+        destination: Some(Ipv6Addr::from(destination).to_string()),
         source_port,
         destination_port,
         payload,
@@ -662,6 +711,30 @@ fn finalize_details(summary: &mut PcapSummary, details: Details) {
     });
     ranked.truncate(5);
     summary.top_talkers = ranked;
+
+    let mut flows: Vec<CaptureFlow> = details
+        .flows
+        .into_iter()
+        .map(
+            |((source, destination, port, protocol), (bytes, packets))| CaptureFlow {
+                source,
+                destination,
+                destination_port: port,
+                protocol,
+                packets,
+                bytes,
+            },
+        )
+        .collect();
+    flows.sort_by(|left, right| {
+        right
+            .bytes
+            .cmp(&left.bytes)
+            .then_with(|| left.source.cmp(&right.source))
+            .then_with(|| left.destination_port.cmp(&right.destination_port))
+    });
+    flows.truncate(256);
+    summary.flows = flows;
 
     let mut queries: Vec<DnsQuery> = details
         .dns

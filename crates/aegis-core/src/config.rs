@@ -32,6 +32,9 @@ pub struct Config {
     pub reports_dir: String,
     /// Default timeout for tools that do not set one.
     pub default_timeout_secs: u64,
+    /// Lab platform recorded with the engagement (`thm`, `htb`, `local`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
     /// Optional allow-list of binaries; empty means "whatever manifests say".
     ///
     /// Enforced before a manifest is rendered, so a reviewed catalog cannot
@@ -50,6 +53,7 @@ impl Default for Config {
             data_dir: "data".to_string(),
             reports_dir: "reports".to_string(),
             default_timeout_secs: 600,
+            platform: None,
             allow_binaries: Vec::new(),
         }
     }

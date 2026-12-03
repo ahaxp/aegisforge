@@ -11,7 +11,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use aegis_core::audit::AuditLog;
-use aegis_core::model::{new_id, Artifact, RunStatus, Severity, ToolRun};
+use aegis_core::model::{
+    new_id, Artifact, Host, PacketFlow, Platform, RunStatus, Severity, ToolRun,
+};
 use aegis_core::registry::{OutputFormat, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{DenialReason, ScopeDecision, ScopeGuard};
@@ -22,7 +24,7 @@ use chrono::Utc;
 
 use crate::app::App;
 use crate::cli::{
-    Cli, Command, InitArgs, PcapArgs, ReportArgs, ReportFormat, RunArgs, ScopeCommand,
+    Cli, Command, InitArgs, PcapArgs, ReportArgs, ReportFormat, RunArgs, ScopeCommand, TargetsArgs,
     ToolsCommand, WorkflowCommand,
 };
 use crate::error::CliError;
@@ -50,8 +52,9 @@ pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
         Command::Scope { command } => scope(&app, command)?,
         Command::Tools { command } => tools(&app, command)?,
         Command::Run(args) => run(&app, args)?,
+        Command::Targets(args) => targets(&app, args)?,
         Command::Workflow { command } => workflow(&app, command)?,
-        Command::Pcap(args) => pcap(args)?,
+        Command::Pcap(args) => pcap(&app, args)?,
         Command::Report(args) => report(&app, args)?,
         Command::Stats => stats(&app)?,
         Command::Tui => tui::run(&app)?,
@@ -600,8 +603,12 @@ impl Execution<'_> {
         for asset in &parsed.assets {
             self.store.upsert_asset(asset)?;
         }
+        let engagement = self
+            .scope
+            .map(|guard| guard.scope().engagement.as_str())
+            .unwrap_or("local");
         for service in &parsed.services {
-            self.store.save_service(service)?;
+            self.store.record_service(engagement, service)?;
         }
         for finding in &parsed.findings {
             self.store.save_finding(finding)?;
@@ -633,6 +640,9 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
     let manifest = registry.require(&args.tool)?;
     let (profile_name, _) = manifest.profile(args.profile.as_deref())?;
     let profile_name = profile_name.to_string();
+    if args.from_store {
+        return run_from_store(app, manifest, &profile_name, &args);
+    }
     let target = match (&args.target, manifest.requires_scope) {
         (Some(target), _) => target.clone(),
         (None, false) => args
@@ -654,6 +664,9 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
     };
     let scope = manifest.requires_scope.then(|| app.scope()).transpose()?;
     let store = app.store()?;
+    if let Some(guard) = &scope {
+        sync_scope(app, &store, guard)?;
+    }
     let audit = app.audit();
     let execution = Execution {
         config: &app.config,
@@ -673,6 +686,118 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
     )?;
     print_execution(app, &executed);
     Ok(exit_for(executed.run.status))
+}
+
+/// Runs one profile for every in-scope HTTP endpoint in the store.
+///
+/// This is the second step of the handbook's pipeline: Nmap writes
+/// `services`, and `httpx --from-store` reads them back instead of the
+/// operator copying ports between commands.
+fn run_from_store(
+    app: &App,
+    manifest: &ToolManifest,
+    profile_name: &str,
+    args: &RunArgs,
+) -> Result<u8, CliError> {
+    let guard = app.scope()?;
+    let store = app.store()?;
+    sync_scope(app, &store, &guard)?;
+    let endpoints: Vec<String> = store
+        .http_endpoints()?
+        .into_iter()
+        .filter(|endpoint| guard.check(endpoint).is_allowed())
+        .collect();
+    if endpoints.is_empty() {
+        return Err(CliError::Message(format!(
+            "{} --from-store found no in-scope HTTP endpoints; run nmap or masscan first",
+            manifest.id
+        )));
+    }
+    println!(
+        "{} {} endpoint(s) from the store",
+        style::info(),
+        endpoints.len()
+    );
+    let audit = app.audit();
+    let execution = Execution {
+        config: &app.config,
+        scope: Some(&guard),
+        store: &store,
+        audit: &audit,
+        wordlist: args.wordlist.clone(),
+        pcap: args.pcap.clone(),
+        dry_run: args.dry_run,
+    };
+    let mut failed = 0usize;
+    for endpoint in &endpoints {
+        println!("{} {endpoint}", style::heading(&manifest.id));
+        let executed = execution.execute(
+            manifest,
+            profile_name,
+            endpoint,
+            &app.runs_dir(),
+            &BTreeMap::new(),
+        )?;
+        print_execution(app, &executed);
+        match executed.run.status {
+            RunStatus::Blocked => return Ok(EXIT_SCOPE),
+            RunStatus::Failed | RunStatus::TimedOut => failed += 1,
+            _ => {}
+        }
+    }
+    Ok(if failed == 0 { EXIT_OK } else { EXIT_RUN })
+}
+
+/// Lists the in-scope HTTP endpoints already discovered.
+fn targets(app: &App, args: TargetsArgs) -> Result<u8, CliError> {
+    let guard = app.scope()?;
+    let store = app.store()?;
+    sync_scope(app, &store, &guard)?;
+    let mut endpoints = Vec::new();
+    let mut denied = 0usize;
+    for endpoint in store.http_endpoints()? {
+        if guard.check(&endpoint).is_allowed() {
+            endpoints.push(endpoint);
+        } else {
+            denied += 1;
+        }
+    }
+    if args.json {
+        let encoded = serde_json::to_string_pretty(&endpoints)
+            .map_err(|error| CliError::Message(format!("cannot encode targets: {error}")))?;
+        println!("{encoded}");
+        return Ok(EXIT_OK);
+    }
+    if endpoints.is_empty() {
+        println!(
+            "{} no in-scope HTTP endpoints yet — run nmap or masscan first",
+            style::warn()
+        );
+        return Ok(EXIT_OK);
+    }
+    println!(
+        "{} {} endpoint(s), {} out of scope",
+        style::heading("targets"),
+        endpoints.len(),
+        denied
+    );
+    for endpoint in &endpoints {
+        println!("  {endpoint}");
+    }
+    Ok(EXIT_OK)
+}
+
+/// Mirrors the engagement file into the store, so `engagements` and
+/// `scope_rules` always describe the file the guard is enforcing.
+fn sync_scope(app: &App, store: &Store, guard: &ScopeGuard) -> Result<(), CliError> {
+    let platform = app
+        .config
+        .platform
+        .as_deref()
+        .and_then(Platform::parse)
+        .unwrap_or_default();
+    store.sync_scope(guard.scope(), platform, app.lang.code())?;
+    Ok(())
 }
 
 fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
@@ -725,6 +850,7 @@ fn run_workflow(
     let order = flow.execution_order()?;
     let scope = app.scope()?;
     let store = app.store()?;
+    sync_scope(app, &store, &scope)?;
     let audit = app.audit();
     let base = app.runs_dir().join(new_id("workflow"));
     let execution = Execution {
@@ -772,7 +898,7 @@ fn run_workflow(
     Ok(if failed == 0 { EXIT_OK } else { EXIT_RUN })
 }
 
-fn pcap(args: PcapArgs) -> Result<u8, CliError> {
+fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {
     let summary = aegis_parsers::summarize_pcap_file(&args.file)?;
     if args.json {
         let encoded = serde_json::to_string_pretty(&summary)
@@ -836,6 +962,48 @@ fn pcap(args: PcapArgs) -> Result<u8, CliError> {
             );
         }
     }
+    if !summary.flows.is_empty() {
+        println!("flows");
+        for flow in summary.flows.iter().take(20) {
+            println!(
+                "  {:<16} -> {:<16} {:<5} {:<4} {:>9} bytes",
+                flow.source, flow.destination, flow.destination_port, flow.protocol, flow.bytes
+            );
+        }
+    }
+    if args.save {
+        let guard = app.scope()?;
+        let store = app.store()?;
+        sync_scope(app, &store, &guard)?;
+        let engagement = guard.scope().engagement.clone();
+        let pcap_file = args.file.display().to_string();
+        let mut flows = 0usize;
+        for flow in &summary.flows {
+            store.save_flow(&PacketFlow::new(
+                &engagement,
+                &pcap_file,
+                flow.source.clone(),
+                flow.destination.clone(),
+                flow.destination_port,
+                &flow.protocol,
+                flow.bytes,
+            ))?;
+            flows += 1;
+        }
+        let mut hosts = 0usize;
+        for talker in &summary.top_talkers {
+            if store.upsert_host(&Host::new(&engagement, talker.host.clone()))? {
+                hosts += 1;
+            }
+        }
+        println!(
+            "{} saved {} flow(s) and {} host(s) of engagement {}",
+            style::info(),
+            flows,
+            hosts,
+            engagement
+        );
+    }
     Ok(EXIT_OK)
 }
 
@@ -882,8 +1050,14 @@ fn stats(app: &App) -> Result<u8, CliError> {
     let stats = store.stats()?;
     println!("{}", style::heading("Engagement counters"));
     println!(
-        "  runs {} · assets {} · services {} · findings {} · artifacts {}",
-        stats.runs, stats.assets, stats.services, stats.findings, stats.artifacts
+        "  runs {} · assets {} · services {} · findings {} · artifacts {} · hosts {} · flows {}",
+        stats.runs,
+        stats.assets,
+        stats.services,
+        stats.findings,
+        stats.artifacts,
+        stats.hosts,
+        stats.flows
     );
     println!("  high + critical {}", stats.high_or_critical());
     for severity in Severity::ALL.iter().rev() {

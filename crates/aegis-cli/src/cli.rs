@@ -44,6 +44,8 @@ pub enum Command {
     },
     /// Runs one tool against one target.
     Run(RunArgs),
+    /// Lists the in-scope HTTP endpoints already discovered in the store.
+    Targets(TargetsArgs),
     /// Lists and runs multi-step workflows.
     Workflow {
         #[command(subcommand)]
@@ -118,8 +120,12 @@ pub struct RunArgs {
     #[arg(long)]
     pub profile: Option<String>,
     /// Authorized target (address, network, domain or URL).
-    #[arg(long, required_unless_present = "pcap")]
+    #[arg(long, required_unless_present_any = ["pcap", "from_store"])]
     pub target: Option<String>,
+    /// Take every target from the store: in-scope HTTP endpoints discovered
+    /// by an earlier step. The profile runs once per endpoint.
+    #[arg(long)]
+    pub from_store: bool,
     /// Wordlist for tools that declare a {wordlist} placeholder.
     #[arg(long)]
     pub wordlist: Option<PathBuf>,
@@ -129,6 +135,14 @@ pub struct RunArgs {
     /// Render and record the plan without spawning the tool.
     #[arg(long)]
     pub dry_run: bool,
+}
+
+/// Options for `aegis targets`.
+#[derive(Debug, clap::Args)]
+pub struct TargetsArgs {
+    /// Print machine-readable JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Subcommands of `aegis workflow`.
@@ -163,6 +177,9 @@ pub struct PcapArgs {
     /// Print the summary as JSON.
     #[arg(long)]
     pub json: bool,
+    /// Persist the flows and hosts into the store of the engagement.
+    #[arg(long)]
+    pub save: bool,
 }
 
 /// Available report renderers.

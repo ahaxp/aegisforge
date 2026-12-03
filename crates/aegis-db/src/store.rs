@@ -193,7 +193,7 @@ impl Store {
     pub fn list_engagements(&self) -> Result<Vec<Engagement>, DbError> {
         let mut engagements: Vec<Engagement> =
             read_all(&self.db, schema::ENGAGEMENTS, "engagements")?;
-        engagements.sort_by(|left, right| left.created_at.cmp(&right.created_at));
+        engagements.sort_by_key(|engagement| engagement.created_at);
         Ok(engagements)
     }
 
@@ -234,12 +234,7 @@ impl Store {
             .into_iter()
             .filter(|rule| rule.engagement_id == engagement)
             .collect();
-        rules.sort_by(|left, right| {
-            left.rule_type
-                .as_str()
-                .cmp(right.rule_type.as_str())
-                .then_with(|| left.target.cmp(&right.target))
-        });
+        rules.sort_by_key(|rule| (rule.rule_type.as_str(), rule.target.clone()));
         Ok(rules)
     }
 
