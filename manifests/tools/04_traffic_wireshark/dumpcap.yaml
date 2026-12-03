@@ -1,0 +1,22 @@
+id: dumpcap
+binary: dumpcap
+category: traffic
+phase: 3
+name:
+  en: "dumpcap — capture wrapper used by Wireshark"
+  pl: "dumpcap — nakładka przechwytywania używana przez Wiresharka"
+description:
+  en: "Rewrites a capture in pcapng with the same engine Wireshark uses for saving."
+  pl: "Przepisuje przechwycenie do pcapng tym samym silnikiem, którego Wireshark używa do zapisu."
+install: { apt: wireshark-common, brew: wireshark }
+risk_level: low
+requires_scope: false
+profiles:
+  convert:
+    description: { en: "Copy the capture into pcapng.", pl: "Przepisz przechwycenie do pcapng." }
+    args: ["-r", "{input_pcap}", "-w", "{output}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 600

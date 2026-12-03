@@ -1,0 +1,21 @@
+id: p0f
+binary: p0f
+category: traffic
+phase: 3
+name:
+  en: "p0f — passive operating system fingerprinting"
+  pl: "p0f — pasywny odcisk systemu operacyjnego"
+description:
+  en: "Reads a capture and names the operating system of each remote host."
+  pl: "Czyta przechwycenie i nazywa system operacyjny każdego zdalnego hosta."
+install: { apt: p0f }
+risk_level: low
+requires_scope: false
+profiles:
+  read:
+    description: { en: "Fingerprint every host in the capture.", pl: "Odcisk każdego hosta w przechwyceniu." }
+    args: ["-r", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 600

@@ -1,0 +1,20 @@
+id: tcpick
+binary: tcpick
+category: traffic
+phase: 3
+name:
+  en: "tcpick — follow TCP streams from a file"
+  pl: "tcpick — śledzenie strumieni TCP z pliku"
+description:
+  en: "Prints the TCP conversations of a capture as readable text."
+  pl: "Wypisuje rozmowy TCP z przechwycenia jako czytelny tekst."
+risk_level: low
+requires_scope: false
+profiles:
+  read:
+    description: { en: "Print reassembled payload text.", pl: "Wypisz złożoną treść ładunków." }
+    args: ["-r", "{input_pcap}", "-C"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 600

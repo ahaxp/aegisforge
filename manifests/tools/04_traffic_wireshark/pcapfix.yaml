@@ -1,0 +1,21 @@
+id: pcapfix
+binary: pcapfix
+category: traffic
+phase: 3
+name:
+  en: "pcapfix — repair a truncated capture"
+  pl: "pcapfix — naprawa uciętego przechwycenia"
+description:
+  en: "Rebuilds the file header and packet blocks of a damaged capture into a new file."
+  pl: "Odbudowuje nagłówek pliku i bloki pakietów uszkodzonego przechwycenia do nowego pliku."
+risk_level: low
+requires_scope: false
+profiles:
+  repair:
+    description: { en: "Deep repair into a fresh capture.", pl: "Głęboka naprawa do nowego przechwycenia." }
+    args: ["-o", "{output}", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 1800

@@ -1,0 +1,21 @@
+id: tcpslice
+binary: tcpslice
+category: traffic
+phase: 3
+name:
+  en: "tcpslice — cut a capture by time"
+  pl: "tcpslice — wycinanie przechwycenia po czasie"
+description:
+  en: "Extracts a time window from a capture into a new file."
+  pl: "Wydobywa okno czasu z przechwycenia do nowego pliku."
+risk_level: low
+requires_scope: false
+profiles:
+  copy:
+    description: { en: "Write the whole capture to a new file.", pl: "Zapisz całe przechwycenie do nowego pliku." }
+    args: ["-o", "{output}", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 600

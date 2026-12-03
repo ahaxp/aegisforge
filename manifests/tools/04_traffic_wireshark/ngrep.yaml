@@ -1,0 +1,20 @@
+id: ngrep
+binary: ngrep
+category: traffic
+phase: 3
+name:
+  en: "ngrep — grep across packet payloads"
+  pl: "ngrep — grep po zawartości pakietów"
+description:
+  en: "Matches a regular expression inside packet payloads read from a capture."
+  pl: "Dopasowuje wyrażenie regularne w zawartości pakietów czytanych z przechwycenia."
+install: { apt: ngrep, brew: ngrep }
+risk_level: low
+requires_scope: false
+profiles:
+  http:
+    description: { en: "Payloads that contain a GET request.", pl: "Ładunki zawierające żądanie GET." }
+    args: ["-I", "{input_pcap}", "-q", "GET"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+timeout_secs: 600

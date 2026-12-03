@@ -1,0 +1,20 @@
+id: snort
+binary: snort
+category: traffic
+phase: 3
+name:
+  en: "Snort — rule replay over a capture"
+  pl: "Snort — odtworzenie reguł na przechwyceniu"
+description:
+  en: "Replays a capture through Snort's rule engine and prints alerts."
+  pl: "Odtwarza przechwycenie przez silnik reguł Snorta i wypisuje alerty."
+install: { apt: snort }
+risk_level: low
+requires_scope: false
+profiles:
+  replay:
+    description: { en: "Quiet replay of one capture.", pl: "Ciche odtworzenie jednego przechwycenia." }
+    args: ["-r", "{input_pcap}", "-q"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+timeout_secs: 1800

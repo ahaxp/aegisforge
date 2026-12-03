@@ -1,0 +1,19 @@
+id: chaosreader
+binary: chaosreader
+category: traffic
+phase: 3
+name:
+  en: "chaosreader — session extraction and HTML index"
+  pl: "chaosreader — wydobywanie sesji i indeks HTML"
+description:
+  en: "Splits a capture into sessions and writes an HTML index of the traffic."
+  pl: "Dzieli przechwycenie na sesje i zapisuje indeks HTML ruchu."
+risk_level: low
+requires_scope: false
+profiles:
+  sessions:
+    description: { en: "Extract sessions from one capture.", pl: "Wydobądź sesje z jednego przechwycenia." }
+    args: ["{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+timeout_secs: 900

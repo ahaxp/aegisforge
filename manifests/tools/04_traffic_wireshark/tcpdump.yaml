@@ -1,0 +1,25 @@
+id: tcpdump
+binary: tcpdump
+category: traffic
+phase: 3
+name:
+  en: "tcpdump — read and filter packets"
+  pl: "tcpdump — czytanie i filtrowanie pakietów"
+description:
+  en: "Reads a capture with BPF filters and prints a one-line summary per packet."
+  pl: "Czyta przechwycenie z filtrami BPF i wypisuje jedną linię na pakiet."
+install: { apt: tcpdump, brew: tcpdump, pacman: tcpdump }
+risk_level: low
+requires_scope: false
+default_profile: read
+profiles:
+  read:
+    description: { en: "Every packet, numeric addresses.", pl: "Każdy pakiet, adresy numeryczne." }
+    args: ["-nn", "-r", "{input_pcap}"]
+  dns:
+    description: { en: "Only DNS traffic.", pl: "Tylko ruch DNS." }
+    args: ["-nn", "-r", "{input_pcap}", "port", "53"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 600

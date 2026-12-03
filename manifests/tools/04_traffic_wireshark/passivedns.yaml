@@ -1,0 +1,20 @@
+id: passivedns
+binary: passivedns
+category: traffic
+phase: 3
+name:
+  en: "passivedns — passive DNS records from a capture"
+  pl: "passivedns — pasywne rekordy DNS z przechwycenia"
+description:
+  en: "Extracts DNS queries and answers from a capture as passive DNS records."
+  pl: "Wydobywa zapytania i odpowiedzi DNS z przechwycenia jako pasywne rekordy DNS."
+risk_level: low
+requires_scope: false
+profiles:
+  stdout:
+    description: { en: "Write records to standard output.", pl: "Zapisuj rekordy na standardowe wyjście." }
+    args: ["-r", "{input_pcap}", "-l", "-"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 900

@@ -1,0 +1,22 @@
+id: argus
+binary: argus
+category: traffic
+phase: 3
+name:
+  en: "argus — flow records from a capture"
+  pl: "argus — rekordy przepływów z przechwycenia"
+description:
+  en: "Converts packets into flow records that keep timing and byte counts."
+  pl: "Zamienia pakiety w rekordy przepływów z czasami i licznikami bajtów."
+install: { apt: argus-client }
+risk_level: low
+requires_scope: false
+profiles:
+  flows:
+    description: { en: "Write flow records for the whole capture.", pl: "Zapisz rekordy przepływów dla całego przechwycenia." }
+    args: ["-r", "{input_pcap}", "-w", "{output}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 900

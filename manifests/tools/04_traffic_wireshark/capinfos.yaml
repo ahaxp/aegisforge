@@ -1,0 +1,21 @@
+id: capinfos
+binary: capinfos
+category: traffic
+phase: 3
+name:
+  en: "capinfos — capture file statistics"
+  pl: "capinfos — statystyki pliku przechwycenia"
+description:
+  en: "Prints packet counts, time window, link type and hashes of a capture."
+  pl: "Wypisuje liczbę pakietów, okno czasu, typ łącza i sumy przechwycenia."
+install: { apt: wireshark-common, brew: wireshark }
+risk_level: low
+requires_scope: false
+profiles:
+  info:
+    description: { en: "Header statistics and file hashes.", pl: "Statystyki nagłówka i sumy pliku." }
+    args: ["-M", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 300

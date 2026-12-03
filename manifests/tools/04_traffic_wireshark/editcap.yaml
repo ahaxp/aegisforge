@@ -1,0 +1,22 @@
+id: editcap
+binary: editcap
+category: traffic
+phase: 3
+name:
+  en: "editcap — trim and split captures"
+  pl: "editcap — przycinanie i dzielenie przechwyceń"
+description:
+  en: "Writes the first thousand packets to a new capture for a quick review copy."
+  pl: "Zapisuje pierwszy tysiąc pakietów do nowego przechwycenia jako kopię do przeglądu."
+install: { apt: wireshark-common, brew: wireshark }
+risk_level: low
+requires_scope: false
+profiles:
+  trim:
+    description: { en: "First thousand packets into a new file.", pl: "Pierwszy tysiąc pakietów do nowego pliku." }
+    args: ["-c", "1000", "{input_pcap}", "{output}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 300

@@ -1,0 +1,20 @@
+id: justniffer
+binary: justniffer
+category: traffic
+phase: 3
+name:
+  en: "justniffer — reconstruct application streams"
+  pl: "justniffer — rekonstrukcja strumieni aplikacji"
+description:
+  en: "Rebuilds HTTP and other application messages from a capture as log lines."
+  pl: "Odbudowuje komunikaty HTTP i innych aplikacji z przechwycenia jako linie logu."
+risk_level: low
+requires_scope: false
+profiles:
+  read:
+    description: { en: "Log application messages from the capture.", pl: "Zaloguj komunikaty aplikacji z przechwycenia." }
+    args: ["-r", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 900

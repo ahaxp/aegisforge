@@ -1,0 +1,20 @@
+id: ipsumdump
+binary: ipsumdump
+category: traffic
+phase: 3
+name:
+  en: "ipsumdump — one line per packet summary"
+  pl: "ipsumdump — jedna linia podsumowania na pakiet"
+description:
+  en: "Writes a compact, greppable text summary of every packet in a capture."
+  pl: "Zapisuje zwięzłe, przeszukiwalne tekstowe podsumowanie każdego pakietu."
+risk_level: low
+requires_scope: false
+profiles:
+  summary:
+    description: { en: "Addresses, ports and TCP flags per line.", pl: "Adresy, porty i flagi TCP w linii." }
+    args: ["-r", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 600

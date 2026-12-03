@@ -1,0 +1,20 @@
+id: tcptrace
+binary: tcptrace
+category: traffic
+phase: 3
+name:
+  en: "tcptrace — per-connection TCP analysis"
+  pl: "tcptrace — analiza TCP per połączenie"
+description:
+  en: "Prints retransmissions, round-trip times and throughput per TCP connection."
+  pl: "Wypisuje retransmisje, czasy odpowiedzi i przepustowość per połączenie TCP."
+risk_level: low
+requires_scope: false
+profiles:
+  summary:
+    description: { en: "Connection summary with no raw payload.", pl: "Podsumowanie połączeń bez surowych ładunków." }
+    args: ["-l", "-n", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 900

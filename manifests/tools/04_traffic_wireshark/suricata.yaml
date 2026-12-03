@@ -1,0 +1,20 @@
+id: suricata
+binary: suricata
+category: traffic
+phase: 3
+name:
+  en: "Suricata — IDS replay over a capture"
+  pl: "Suricata — odtworzenie IDS na przechwyceniu"
+description:
+  en: "Replays a capture through the IDS rules and prints alerts."
+  pl: "Odtwarza przechwycenie przez reguły IDS i wypisuje alerty."
+install: { apt: suricata, brew: suricata }
+risk_level: low
+requires_scope: false
+profiles:
+  replay:
+    description: { en: "Read the capture and report alerts.", pl: "Czytaj przechwycenie i raportuj alerty." }
+    args: ["-r", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+timeout_secs: 1800

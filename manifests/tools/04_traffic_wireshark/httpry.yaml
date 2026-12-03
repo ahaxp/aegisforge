@@ -1,0 +1,20 @@
+id: httpry
+binary: httpry
+category: traffic
+phase: 3
+name:
+  en: "httpry — HTTP request log from a capture"
+  pl: "httpry — log żądań HTTP z przechwycenia"
+description:
+  en: "Prints one line per HTTP request with method, host and URI."
+  pl: "Wypisuje jedną linię na żądanie HTTP z metodą, hostem i URI."
+risk_level: low
+requires_scope: false
+profiles:
+  read:
+    description: { en: "Requests from one capture.", pl: "Żądania z jednego przechwycenia." }
+    args: ["-r", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 600

@@ -1,0 +1,22 @@
+id: mergecap
+binary: mergecap
+category: traffic
+phase: 3
+name:
+  en: "mergecap — merge or convert captures"
+  pl: "mergecap — scalanie lub konwersja przechwyceń"
+description:
+  en: "Rewrites a capture in a chosen format, which also normalizes its timestamps."
+  pl: "Przepisuje przechwycenie w wybranym formacie, co normalizuje też znaczniki czasu."
+install: { apt: wireshark-common, brew: wireshark }
+risk_level: low
+requires_scope: false
+profiles:
+  pcapng:
+    description: { en: "Convert to pcapng.", pl: "Konwertuj do pcapng." }
+    args: ["-F", "pcapng", "-w", "{output}", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 300

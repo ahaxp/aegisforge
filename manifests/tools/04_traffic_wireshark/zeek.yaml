@@ -1,0 +1,20 @@
+id: zeek
+binary: zeek
+category: traffic
+phase: 3
+name:
+  en: "Zeek — network security monitor"
+  pl: "Zeek — monitor bezpieczeństwa sieci"
+description:
+  en: "Turns a capture into conn, dns, http and ssl logs for later review."
+  pl: "Zamienia przechwycenie w logi conn, dns, http i ssl do późniejszego przeglądu."
+install: { apt: zeek, brew: zeek }
+risk_level: low
+requires_scope: false
+profiles:
+  logs:
+    description: { en: "All default scripts over one capture.", pl: "Wszystkie domyślne skrypty na jednym przechwyceniu." }
+    args: ["-r", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+timeout_secs: 1800

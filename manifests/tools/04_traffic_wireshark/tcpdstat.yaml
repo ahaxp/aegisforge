@@ -1,0 +1,20 @@
+id: tcpdstat
+binary: tcpdstat
+category: traffic
+phase: 3
+name:
+  en: "tcpdstat — per-protocol traffic statistics"
+  pl: "tcpdstat — statystyki ruchu według protokołów"
+description:
+  en: "Summarizes a capture by protocol, packet size and conversation volume."
+  pl: "Podsumowuje przechwycenie według protokołu, rozmiaru pakietów i wolumenu rozmów."
+risk_level: low
+requires_scope: false
+profiles:
+  summary:
+    description: { en: "Protocol breakdown of one capture.", pl: "Podział protokołów jednego przechwycenia." }
+    args: ["{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 600

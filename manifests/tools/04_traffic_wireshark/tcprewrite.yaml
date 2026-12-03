@@ -1,0 +1,21 @@
+id: tcprewrite
+binary: tcprewrite
+category: traffic
+phase: 3
+name:
+  en: "tcprewrite — rewrite addresses in a capture"
+  pl: "tcprewrite — przepisywanie adresów w przechwyceniu"
+description:
+  en: "Rewrites link, IP and port fields so a capture can be replayed elsewhere."
+  pl: "Przepisuje pola łącza, IP i portów, by przechwycenie dało się odtworzyć gdzie indziej."
+risk_level: low
+requires_scope: false
+profiles:
+  copy:
+    description: { en: "Copy the capture through the rewriter.", pl: "Przepisz przechwycenie przez rewriter." }
+    args: ["-i", "{input_pcap}", "-o", "{output}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 600

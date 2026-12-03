@@ -1,0 +1,21 @@
+id: ssldump
+binary: ssldump
+category: traffic
+phase: 3
+name:
+  en: "ssldump — decode TLS handshakes"
+  pl: "ssldump — dekodowanie uzgodnień TLS"
+description:
+  en: "Prints TLS handshakes from a capture: versions, ciphers and certificates."
+  pl: "Wypisuje uzgodnienia TLS z przechwycenia: wersje, szyfry i certyfikaty."
+install: { apt: ssldump, brew: ssldump }
+risk_level: low
+requires_scope: false
+profiles:
+  read:
+    description: { en: "All handshakes in the capture.", pl: "Wszystkie uzgodnienia w przechwyceniu." }
+    args: ["-r", "{input_pcap}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+output: { format: text }
+timeout_secs: 600

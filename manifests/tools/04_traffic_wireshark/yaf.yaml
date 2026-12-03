@@ -1,0 +1,21 @@
+id: yaf
+binary: yaf
+category: traffic
+phase: 3
+name:
+  en: "YAF — flow export from a capture"
+  pl: "YAF — eksport przepływów z przechwycenia"
+description:
+  en: "Turns packets into IPFIX flow records for flow-based review."
+  pl: "Zamienia pakiety w rekordy przepływów IPFIX do analizy przepływowej."
+risk_level: low
+requires_scope: false
+profiles:
+  ipfix:
+    description: { en: "Write IPFIX flows for the capture.", pl: "Zapisz przepływy IPFIX dla przechwycenia." }
+    args: ["--in", "{input_pcap}", "--out", "{output}"]
+placeholders:
+  input_pcap: { kind: input_pcap, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 900
