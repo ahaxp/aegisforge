@@ -1,0 +1,21 @@
+id: getnpusers
+binary: GetNPUsers.py
+category: directory
+phase: 2
+name:
+  en: "GetNPUsers — AS-REP roastable accounts"
+  pl: "GetNPUsers — konta podatne na AS-REP roasting"
+description:
+  en: "Finds accounts without pre-authentication and requests their AS-REP hash."
+  pl: "Znajduje konta bez wstępnego uwierzytelniania i pobiera ich hash AS-REP."
+risk_level: medium
+requires_scope: true
+profiles:
+  roastable:
+    description: { en: "User list against the domain controller.", pl: "Lista użytkowników na kontroler domeny." }
+    args: ["-dc-ip", "{target}", "-usersfile", "{wordlist}", "-no-pass", "-request"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+output: { format: text }
+timeout_secs: 1800

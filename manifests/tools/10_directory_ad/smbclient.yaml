@@ -1,0 +1,21 @@
+id: smbclient
+binary: smbclient
+category: directory
+phase: 2
+name:
+  en: "smbclient — list shares and sessions"
+  pl: "smbclient — lista udziałów i sesji"
+description:
+  en: "Lists the shares a host offers, without a password."
+  pl: "Listuje udziały oferowane przez hosta, bez hasła."
+install: { apt: smbclient, brew: samba, pacman: smbclient }
+risk_level: low
+requires_scope: true
+profiles:
+  shares:
+    description: { en: "Share list with machine-readable output.", pl: "Lista udziałów z wyjściem czytelnym maszynowo." }
+    args: ["-L", "{target}", "-N", "-g"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

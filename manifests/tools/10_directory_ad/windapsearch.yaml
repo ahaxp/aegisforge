@@ -1,0 +1,24 @@
+id: windapsearch
+binary: windapsearch
+category: directory
+phase: 2
+name:
+  en: "windapsearch — LDAP queries for AD objects"
+  pl: "windapsearch — zapytania LDAP o obiekty AD"
+description:
+  en: "Lists domain users and privileged groups over LDAP without credentials."
+  pl: "Listuje użytkowników domeny i uprzywilejowane grupy po LDAP bez poświadczeń."
+risk_level: low
+requires_scope: true
+default_profile: users
+profiles:
+  users:
+    description: { en: "Domain users only.", pl: "Tylko użytkownicy domeny." }
+    args: ["--dc-ip", "{target}", "-m", "users"]
+  privileged:
+    description: { en: "Members of privileged groups.", pl: "Członkowie uprzywilejowanych grup." }
+    args: ["--dc-ip", "{target}", "-m", "privileged-users"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 900

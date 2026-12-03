@@ -1,0 +1,21 @@
+id: ncrack
+binary: ncrack
+category: directory
+phase: 3
+name:
+  en: "Ncrack — credential testing over SMB"
+  pl: "Ncrack — test poświadczeń po SMB"
+description:
+  en: "Tests credentials for SMB on port 445 with a small timing profile."
+  pl: "Testuje poświadczenia SMB na porcie 445 z małym profilem czasu."
+install: { apt: ncrack }
+risk_level: high
+requires_scope: true
+profiles:
+  smb:
+    description: { en: "User and password lists, port 445.", pl: "Listy użytkowników i haseł, port 445." }
+    args: ["-p", "445", "-U", "{wordlist}", "-P", "{wordlist}", "-T2", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 3600

@@ -1,0 +1,21 @@
+id: enum4linux
+binary: enum4linux
+category: directory
+phase: 2
+name:
+  en: "enum4linux — classic SMB enumeration"
+  pl: "enum4linux — klasyczna enumeracja SMB"
+description:
+  en: "Runs the original SMB enumeration checks: shares, users, groups and policy."
+  pl: "Uruchamia klasyczne kontrole SMB: udziały, użytkownicy, grupy i politykę."
+install: { apt: enum4linux }
+risk_level: medium
+requires_scope: true
+profiles:
+  all:
+    description: { en: "Every check against one host.", pl: "Wszystkie kontrole jednego hosta." }
+    args: ["-a", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 1800

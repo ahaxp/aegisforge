@@ -1,0 +1,21 @@
+id: hydra
+binary: hydra
+category: directory
+phase: 3
+name:
+  en: "hydra — credential testing for SMB"
+  pl: "hydra — test poświadczeń dla SMB"
+description:
+  en: "Tries a password list against the guest account, respecting a thread limit."
+  pl: "Próbuje listę haseł na koncie guest, z ograniczeniem liczby wątków."
+install: { apt: hydra, brew: hydra, pacman: hydra }
+risk_level: high
+requires_scope: true
+profiles:
+  smb:
+    description: { en: "Two workers against SMB.", pl: "Dwa wątki na SMB." }
+    args: ["-t", "2", "-l", "guest", "-P", "{wordlist}", "smb://{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 3600

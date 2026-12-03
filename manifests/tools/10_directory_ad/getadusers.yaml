@@ -1,0 +1,20 @@
+id: getadusers
+binary: GetADUsers.py
+category: directory
+phase: 2
+name:
+  en: "GetADUsers — directory accounts and last logon"
+  pl: "GetADUsers — konta katalogu i ostatnie logowanie"
+description:
+  en: "Lists accounts with their last logon and password timestamps."
+  pl: "Listuje konta z czasem ostatniego logowania i zmiany hasła."
+risk_level: low
+requires_scope: true
+profiles:
+  all:
+    description: { en: "Every account, no password prompt.", pl: "Wszystkie konta, bez pytania o hasło." }
+    args: ["-dc-ip", "{target}", "-no-pass", "-all", "guest@{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 900

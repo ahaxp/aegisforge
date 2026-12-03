@@ -1,0 +1,21 @@
+id: nmblookup
+binary: nmblookup
+category: directory
+phase: 2
+name:
+  en: "nmblookup — NetBIOS names of one host"
+  pl: "nmblookup — nazwy NetBIOS jednego hosta"
+description:
+  en: "Asks one host for its NetBIOS names, workgroup and MAC address."
+  pl: "Pyta jednego hosta o nazwy NetBIOS, grupę roboczą i adres MAC."
+install: { apt: samba-common-bin, brew: samba, pacman: smbclient }
+risk_level: low
+requires_scope: true
+profiles:
+  node_status:
+    description: { en: "Node status query by address.", pl: "Zapytanie o status węzła po adresie." }
+    args: ["-A", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 60

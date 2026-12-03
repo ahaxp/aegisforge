@@ -1,0 +1,20 @@
+id: samrdump
+binary: samrdump.py
+category: directory
+phase: 2
+name:
+  en: "samrdump — account list over SAMR"
+  pl: "samrdump — lista kont przez SAMR"
+description:
+  en: "Asks the SAMR interface for every account and its attributes."
+  pl: "Pyta interfejs SAMR o wszystkie konta i ich atrybuty."
+risk_level: low
+requires_scope: true
+profiles:
+  guest:
+    description: { en: "Anonymous SAMR query for one host.", pl: "Anonimowe zapytanie SAMR o jednym hoście." }
+    args: ["guest@{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 600

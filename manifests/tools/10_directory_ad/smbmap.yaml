@@ -1,0 +1,20 @@
+id: smbmap
+binary: smbmap
+category: directory
+phase: 2
+name:
+  en: "smbmap — share permissions per user"
+  pl: "smbmap — uprawnienia udziałów per użytkownik"
+description:
+  en: "Lists shares and marks which of them allow anonymous read or write."
+  pl: "Listuje udziały i oznacza te, które pozwalają na anonimowy odczyt lub zapis."
+risk_level: low
+requires_scope: true
+profiles:
+  anonymous:
+    description: { en: "Anonymous listing of every share.", pl: "Anonimowa lista wszystkich udziałów." }
+    args: ["-H", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 600

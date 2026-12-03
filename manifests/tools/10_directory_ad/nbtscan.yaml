@@ -1,0 +1,21 @@
+id: nbtscan
+binary: nbtscan
+category: directory
+phase: 2
+name:
+  en: "nbtscan — NetBIOS name service sweep"
+  pl: "nbtscan — przegląd usługi nazw NetBIOS"
+description:
+  en: "Lists NetBIOS names, workgroups and logged-on users of a range."
+  pl: "Listuje nazwy NetBIOS, grupy robocze i zalogowanych użytkowników zakresu."
+install: { apt: nbtscan, brew: nbtscan }
+risk_level: low
+requires_scope: true
+profiles:
+  names:
+    description: { en: "Names and workgroups for the range.", pl: "Nazwy i grupy robocze dla zakresu." }
+    args: ["-v", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 300

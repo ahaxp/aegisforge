@@ -1,0 +1,20 @@
+id: kerbrute
+binary: kerbrute
+category: directory
+phase: 2
+name:
+  en: "kerbrute — Kerberos user enumeration"
+  pl: "kerbrute — enumeracja użytkowników Kerberos"
+description:
+  en: "Tells valid domain users apart by the Kerberos error the KDC returns."
+  pl: "Rozróżnia istniejących użytkowników domeny po błędzie Kerberos zwracanym przez KDC."
+risk_level: medium
+requires_scope: true
+profiles:
+  userenum:
+    description: { en: "User list against the domain controller.", pl: "Lista użytkowników na kontroler domeny." }
+    args: ["userenum", "-d", "{target}", "--dc", "{target}", "{wordlist}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 1800

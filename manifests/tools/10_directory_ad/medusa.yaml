@@ -1,0 +1,21 @@
+id: medusa
+binary: medusa
+category: directory
+phase: 3
+name:
+  en: "medusa — parallel credential testing"
+  pl: "medusa — równoległy test poświadczeń"
+description:
+  en: "Runs the SMB module with one user and a password list."
+  pl: "Uruchamia moduł SMB z jednym użytkownikiem i listą haseł."
+install: { apt: medusa, brew: medusa }
+risk_level: high
+requires_scope: true
+profiles:
+  smb:
+    description: { en: "Guest user against SMB, two threads.", pl: "Użytkownik guest na SMB, dwa wątki." }
+    args: ["-h", "{target}", "-u", "guest", "-P", "{wordlist}", "-t", "2", "-M", "smbnt"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 3600

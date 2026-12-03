@@ -1,0 +1,20 @@
+id: rpcdump
+binary: rpcdump.py
+category: directory
+phase: 2
+name:
+  en: "rpcdump — MS-RPC endpoint mapper"
+  pl: "rpcdump — mapowanie endpointów MS-RPC"
+description:
+  en: "Lists the RPC interfaces a host exposes and their protocol sequence."
+  pl: "Listuje interfejsy RPC udostępniane przez hosta i ich sekwencje protokołu."
+risk_level: low
+requires_scope: true
+profiles:
+  endpoints:
+    description: { en: "Every exposed endpoint.", pl: "Wszystkie udostępnione endpointy." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 600

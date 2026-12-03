@@ -1,0 +1,20 @@
+id: crackmapexec
+binary: crackmapexec
+category: directory
+phase: 2
+name:
+  en: "CrackMapExec — SMB host information"
+  pl: "CrackMapExec — informacje o hoście SMB"
+description:
+  en: "Connects over SMB and reports name, domain and protocol details."
+  pl: "Łączy się po SMB i raportuje nazwę, domenę i szczegóły protokołu."
+risk_level: low
+requires_scope: true
+profiles:
+  smb:
+    description: { en: "SMB information, anonymous.", pl: "Informacje SMB, anonimowo." }
+    args: ["smb", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 300

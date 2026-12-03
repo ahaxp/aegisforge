@@ -1,0 +1,21 @@
+id: enum4linux-ng
+binary: enum4linux-ng
+category: directory
+phase: 2
+name:
+  en: "enum4linux-ng — SMB and LDAP enumeration"
+  pl: "enum4linux-ng — enumeracja SMB i LDAP"
+description:
+  en: "Enumerates users, groups, shares and password policy over SMB and LDAP."
+  pl: "Enumeruje użytkowników, grupy, udziały i politykę haseł po SMB i LDAP."
+risk_level: medium
+requires_scope: true
+profiles:
+  all:
+    description: { en: "Every check, JSON written to the output file.", pl: "Wszystkie kontrole, JSON w pliku wyjściowym." }
+    args: ["-A", "-oJ", "{output}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 1800

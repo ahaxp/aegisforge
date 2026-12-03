@@ -1,0 +1,19 @@
+id: ldapdomaindump
+binary: ldapdomaindump
+category: directory
+phase: 2
+name:
+  en: "ldapdomaindump — directory dump as JSON and HTML"
+  pl: "ldapdomaindump — zrzut katalogu jako JSON i HTML"
+description:
+  en: "Dumps users, groups and computers as JSON, HTML and grep files."
+  pl: "Zrzuca użytkowników, grupy i komputery jako pliki JSON, HTML i grep."
+risk_level: low
+requires_scope: true
+profiles:
+  guest:
+    description: { en: "Dump with the guest account.", pl: "Zrzut kontem guest." }
+    args: ["-u", "guest", "-p", "guest", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

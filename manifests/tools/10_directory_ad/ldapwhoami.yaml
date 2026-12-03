@@ -1,0 +1,21 @@
+id: ldapwhoami
+binary: ldapwhoami
+category: directory
+phase: 2
+name:
+  en: "ldapwhoami — anonymous bind check"
+  pl: "ldapwhoami — kontrola anonimowego bindowania"
+description:
+  en: "Shows which identity the directory assigns to an anonymous bind."
+  pl: "Pokazuje tożsamość, którą katalog przypisuje anonimowemu bindowaniu."
+install: { apt: ldap-utils, brew: openldap, pacman: openldap }
+risk_level: low
+requires_scope: true
+profiles:
+  anonymous:
+    description: { en: "Anonymous simple bind.", pl: "Anonimowe proste bindowanie." }
+    args: ["-x", "-H", "ldap://{target}", "-v"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 60

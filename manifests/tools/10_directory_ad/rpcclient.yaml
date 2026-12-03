@@ -1,0 +1,25 @@
+id: rpcclient
+binary: rpcclient
+category: directory
+phase: 2
+name:
+  en: "rpcclient — MS-RPC queries without a password"
+  pl: "rpcclient — zapytania MS-RPC bez hasła"
+description:
+  en: "Runs one MS-RPC command, such as the domain user list, without a password."
+  pl: "Uruchamia jedno polecenie MS-RPC, na przykład listę użytkowników, bez hasła."
+install: { apt: smbclient, brew: samba }
+risk_level: low
+requires_scope: true
+default_profile: users
+profiles:
+  users:
+    description: { en: "Domain users over SAMR.", pl: "Użytkownicy domeny przez SAMR." }
+    args: ["-N", "-c", "enumdomusers", "{target}"]
+  shares:
+    description: { en: "Share list over SRVSVC.", pl: "Lista udziałów przez SRVSVC." }
+    args: ["-N", "-c", "netshareenum", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 300

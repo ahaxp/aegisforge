@@ -1,0 +1,20 @@
+id: polenum
+binary: polenum
+category: directory
+phase: 2
+name:
+  en: "polenum — password policy over SAMR"
+  pl: "polenum — polityka haseł przez SAMR"
+description:
+  en: "Reads lockout threshold, minimum length and history through SAMR using guest."
+  pl: "Czyta próg blokady, minimalną długość i historię przez SAMR jako guest."
+risk_level: low
+requires_scope: true
+profiles:
+  guest:
+    description: { en: "Policy read with the guest account.", pl: "Odczyt polityki kontem guest." }
+    args: ["--username", "guest", "--password", "guest", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 300

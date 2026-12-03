@@ -1,0 +1,20 @@
+id: nxc
+binary: nxc
+category: directory
+phase: 2
+name:
+  en: "NetExec — SMB host info and signing state"
+  pl: "NetExec — informacje o hoście SMB i stanie podpisywania"
+description:
+  en: "Connects over SMB and reports name, domain and signing requirements."
+  pl: "Łączy się po SMB i raportuje nazwę, domenę i wymagania podpisywania."
+risk_level: low
+requires_scope: true
+profiles:
+  smb:
+    description: { en: "SMB protocol information, anonymous.", pl: "Informacje protokołu SMB, anonimowo." }
+    args: ["smb", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 300

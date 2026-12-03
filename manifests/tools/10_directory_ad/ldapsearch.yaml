@@ -1,0 +1,21 @@
+id: ldapsearch
+binary: ldapsearch
+category: directory
+phase: 2
+name:
+  en: "ldapsearch — directory queries"
+  pl: "ldapsearch — zapytania do katalogu"
+description:
+  en: "Queries the root DSE anonymously and prints every advertised naming context."
+  pl: "Odpytuje root DSE anonimowo i wypisuje wszystkie ogłoszone konteksty nazw."
+install: { apt: ldap-utils, brew: openldap, pacman: openldap }
+risk_level: low
+requires_scope: true
+profiles:
+  root_dse:
+    description: { en: "Root DSE of the directory.", pl: "Root DSE katalogu." }
+    args: ["-x", "-H", "ldap://{target}", "-s", "base", "-LLL"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

@@ -1,0 +1,20 @@
+id: smtp-user-enum
+binary: smtp-user-enum
+category: directory
+phase: 2
+name:
+  en: "smtp-user-enum — mailbox discovery over SMTP"
+  pl: "smtp-user-enum — odkrywanie skrzynek przez SMTP"
+description:
+  en: "Uses VRFY to tell which mailboxes exist on a mail server."
+  pl: "Używa VRFY, by rozpoznać istniejące skrzynki na serwerze poczty."
+risk_level: medium
+requires_scope: true
+profiles:
+  vrfy:
+    description: { en: "VRFY probes for every name in the wordlist.", pl: "Sondy VRFY dla każdej nazwy z listy." }
+    args: ["-M", "VRFY", "-U", "{wordlist}", "-t", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 1800

@@ -1,0 +1,19 @@
+id: adidnsdump
+binary: adidnsdump
+category: directory
+phase: 2
+name:
+  en: "adidnsdump — AD-integrated DNS records"
+  pl: "adidnsdump — rekordy DNS zintegrowane z AD"
+description:
+  en: "Dumps DNS records stored inside Active Directory, including hidden ones."
+  pl: "Zrzuca rekordy DNS przechowywane w Active Directory, także ukryte."
+risk_level: low
+requires_scope: true
+profiles:
+  dump:
+    description: { en: "Dump with the guest account.", pl: "Zrzut kontem guest." }
+    args: ["-u", "guest", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900
