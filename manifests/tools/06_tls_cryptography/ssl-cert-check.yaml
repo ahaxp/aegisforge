@@ -1,0 +1,20 @@
+id: ssl-cert-check
+binary: ssl-cert-check
+category: tls
+phase: 2
+name:
+  en: "ssl-cert-check — certificate expiry check"
+  pl: "ssl-cert-check — kontrola ważności certyfikatu"
+description:
+  en: "Reports the expiry date and days left on the certificate served by a host."
+  pl: "Raportuje datę wygaśnięcia i pozostałe dni certyfikatu serwowanego przez hosta."
+risk_level: low
+requires_scope: true
+profiles:
+  server:
+    description: { en: "Expiry for the certificate on port 443.", pl: "Ważność certyfikatu na porcie 443." }
+    args: ["-s", "{target}", "-p", "443"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

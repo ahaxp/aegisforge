@@ -1,0 +1,21 @@
+id: sslyze
+binary: sslyze
+category: tls
+phase: 2
+name:
+  en: "SSLyze — TLS configuration scanner"
+  pl: "SSLyze — skaner konfiguracji TLS"
+description:
+  en: "Checks protocols, cipher suites, certificates and known TLS flaws as JSON."
+  pl: "Sprawdza protokoły, zestawy szyfrów, certyfikaty i znane wady TLS jako JSON."
+risk_level: low
+requires_scope: true
+profiles:
+  json:
+    description: { en: "Default scan with a JSON result file.", pl: "Domyślny skan z plikiem wyniku JSON." }
+    args: ["--json_out", "{output}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 900

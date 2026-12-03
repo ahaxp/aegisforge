@@ -1,0 +1,21 @@
+id: tls-scan
+binary: tls-scan
+category: tls
+phase: 2
+name:
+  en: "tls-scan — protocol and cipher survey"
+  pl: "tls-scan — przegląd protokołów i szyfrów"
+description:
+  en: "Surveys the supported protocol versions and cipher suites as JSON."
+  pl: "Przegląda obsługiwane wersje protokołów i zestawy szyfrów jako JSON."
+risk_level: low
+requires_scope: true
+profiles:
+  json:
+    description: { en: "JSON result for one host.", pl: "Wynik JSON dla jednego hosta." }
+    args: ["--host", "{target}", "--port", "443", "--json", "--output", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 600

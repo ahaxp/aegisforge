@@ -1,0 +1,19 @@
+id: certgraph
+binary: certgraph
+category: tls
+phase: 2
+name:
+  en: "certgraph — certificate transparency graph"
+  pl: "certgraph — graf certificate transparency"
+description:
+  en: "Crawls certificate transparency for a domain and prints related names."
+  pl: "Przeszukuje certificate transparency dla domeny i wypisuje powiązane nazwy."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Names related to the domain.", pl: "Nazwy powiązane z domeną." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

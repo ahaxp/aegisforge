@@ -1,0 +1,20 @@
+id: keytool
+binary: keytool
+category: tls
+phase: 2
+name:
+  en: "keytool — Java certificate inspection"
+  pl: "keytool — inspekcja certyfikatu w Javie"
+description:
+  en: "Prints the certificate served over TLS as the Java runtime parses it."
+  pl: "Wypisuje certyfikat serwowany przez TLS tak, jak parsuje go środowisko Javy."
+risk_level: low
+requires_scope: true
+profiles:
+  printcert:
+    description: { en: "Print the certificate from port 443.", pl: "Wypisz certyfikat z portu 443." }
+    args: ["-printcert", "-sslserver", "{target}:443"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

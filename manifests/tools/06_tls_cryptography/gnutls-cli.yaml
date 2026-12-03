@@ -1,0 +1,21 @@
+id: gnutls-cli
+binary: gnutls-cli
+category: tls
+phase: 2
+name:
+  en: "gnutls-cli — GnuTLS handshake inspection"
+  pl: "gnutls-cli — inspekcja uzgodnienia GnuTLS"
+description:
+  en: "Connects with the GnuTLS stack and prints the certificate chain and negotiated cipher."
+  pl: "Łączy się stosem GnuTLS i wypisuje łańcuch certyfikatów oraz wynegocjowany szyfr."
+install: { apt: gnutls-bin, brew: gnutls }
+risk_level: low
+requires_scope: true
+profiles:
+  certificate:
+    description: { en: "Print the peer certificate of port 443.", pl: "Wypisz certyfikat peera portu 443." }
+    args: ["--print-cert", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

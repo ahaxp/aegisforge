@@ -1,0 +1,20 @@
+id: ssllabs-scan
+binary: ssllabs-scan
+category: tls
+phase: 2
+name:
+  en: "ssllabs-scan — SSL Labs grade"
+  pl: "ssllabs-scan — ocena SSL Labs"
+description:
+  en: "Fetches the public SSL Labs grade and its per-category breakdown."
+  pl: "Pobiera publiczną ocenę SSL Labs wraz z podziałem na kategorie."
+risk_level: low
+requires_scope: true
+profiles:
+  host:
+    description: { en: "Grade one host name.", pl: "Oceń jedną nazwę hosta." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 900

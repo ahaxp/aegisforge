@@ -1,0 +1,20 @@
+id: certigo
+binary: certigo
+category: tls
+phase: 2
+name:
+  en: "certigo — certificate and chain dump"
+  pl: "certigo — zrzut certyfikatu i łańcucha"
+description:
+  en: "Connects and prints the served certificate chain with validity and key details."
+  pl: "Łączy się i wypisuje serwowany łańcuch certyfikatów z ważnością i kluczem."
+risk_level: low
+requires_scope: true
+profiles:
+  connect:
+    description: { en: "Dump the chain served on port 443.", pl: "Zrzuć łańcuch serwowany na porcie 443." }
+    args: ["connect", "{target}:443"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

@@ -1,0 +1,20 @@
+id: tlssled
+binary: tlssled
+category: tls
+phase: 2
+name:
+  en: "TLSSLed — quick TLS checklist"
+  pl: "TLSSLed — szybka lista kontrolna TLS"
+description:
+  en: "Runs a short checklist: protocol version, certificate strength and weak ciphers."
+  pl: "Wykonuje krótką listę kontrolną: wersję protokołu, siłę certyfikatu i słabe szyfry."
+risk_level: low
+requires_scope: true
+profiles:
+  https:
+    description: { en: "Checklist for port 443.", pl: "Lista kontrolna portu 443." }
+    args: ["{target}", "443"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 300

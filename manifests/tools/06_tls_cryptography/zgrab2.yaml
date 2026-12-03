@@ -1,0 +1,20 @@
+id: zgrab2
+binary: zgrab2
+category: tls
+phase: 2
+name:
+  en: "zgrab2 — structured TLS handshake data"
+  pl: "zgrab2 — strukturalne dane uzgodnienia TLS"
+description:
+  en: "Captures the TLS handshake as JSON: version, cipher, certificate and extensions."
+  pl: "Rejestruje uzgodnienie TLS jako JSON: wersję, szyfr, certyfikat i rozszerzenia."
+risk_level: low
+requires_scope: true
+profiles:
+  tls:
+    description: { en: "TLS scan of one host as JSON lines.", pl: "Skan TLS jednego hosta jako linie JSON." }
+    args: ["tls", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

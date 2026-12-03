@@ -1,0 +1,19 @@
+id: nth
+binary: nth
+category: tls
+phase: 2
+name:
+  en: "Name That Hash — hash identification"
+  pl: "Name That Hash — rozpoznawanie skrótów"
+description:
+  en: "Identifies a hash, its John and hashcat modes, and suggests a cracking tool."
+  pl: "Rozpoznaje skrót, tryby Johna i hashcata oraz sugeruje narzędzie do łamania."
+risk_level: low
+requires_scope: false
+profiles:
+  text:
+    description: { en: "Identify one hash value.", pl: "Rozpoznaj jedną wartość skrótu." }
+    args: ["--text", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+timeout_secs: 60

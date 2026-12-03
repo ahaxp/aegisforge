@@ -1,0 +1,20 @@
+id: ssh-keyscan
+binary: ssh-keyscan
+category: tls
+phase: 2
+name:
+  en: "ssh-keyscan — collect host keys"
+  pl: "ssh-keyscan — zbieranie kluczy hosta"
+description:
+  en: "Fetches the public host keys of an SSH server for later comparison."
+  pl: "Pobiera publiczne klucze hosta SSH do późniejszego porównania."
+risk_level: low
+requires_scope: true
+profiles:
+  keys:
+    description: { en: "RSA, ECDSA and Ed25519 host keys.", pl: "Klucze hosta RSA, ECDSA i Ed25519." }
+    args: ["-T", "5", "-t", "rsa,ecdsa,ed25519", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 60

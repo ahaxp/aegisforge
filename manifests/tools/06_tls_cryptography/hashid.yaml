@@ -1,0 +1,19 @@
+id: hashid
+binary: hashid
+category: tls
+phase: 2
+name:
+  en: "hashid — identify a hash algorithm"
+  pl: "hashid — rozpoznanie algorytmu skrótu"
+description:
+  en: "Names the hash algorithms that could have produced a captured value."
+  pl: "Nazywa algorytmy skrótu, które mogły wytworzyć przechwyconą wartość."
+risk_level: low
+requires_scope: false
+profiles:
+  identify:
+    description: { en: "Candidates for one hashed value.", pl: "Kandydaci dla jednej wartości skrótu." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+timeout_secs: 60

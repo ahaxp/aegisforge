@@ -1,0 +1,20 @@
+id: ssh-audit
+binary: ssh-audit
+category: tls
+phase: 2
+name:
+  en: "ssh-audit — SSH server and client policy audit"
+  pl: "ssh-audit — audyt polityki serwera i klienta SSH"
+description:
+  en: "Lists SSH key exchanges, ciphers and MACs and flags weak ones."
+  pl: "Listuje wymiany kluczy, szyfry i MAC SSH oraz oznacza słabe."
+risk_level: low
+requires_scope: true
+profiles:
+  server:
+    description: { en: "Audit the SSH policy of one host.", pl: "Zaudytuj politykę SSH jednego hosta." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

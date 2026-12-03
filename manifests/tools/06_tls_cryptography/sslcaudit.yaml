@@ -1,0 +1,19 @@
+id: sslcaudit
+binary: sslcaudit
+category: tls
+phase: 2
+name:
+  en: "sslcaudit — client-side TLS validation test"
+  pl: "sslcaudit — test walidacji TLS po stronie klienta"
+description:
+  en: "Checks whether a TLS client really validates certificates and hostnames."
+  pl: "Sprawdza, czy klient TLS naprawdę waliduje certyfikaty i nazwy hostów."
+risk_level: low
+requires_scope: true
+profiles:
+  url:
+    description: { en: "Test the endpoint behind one URL.", pl: "Przetestuj endpoint za jednym adresem." }
+    args: ["-u", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

@@ -1,0 +1,20 @@
+id: step
+binary: step
+category: tls
+phase: 2
+name:
+  en: "step — certificate inspection"
+  pl: "step — inspekcja certyfikatu"
+description:
+  en: "Fetches a certificate over the network and prints its details as JSON."
+  pl: "Pobiera certyfikat przez sieć i wypisuje jego szczegóły jako JSON."
+risk_level: low
+requires_scope: true
+profiles:
+  inspect:
+    description: { en: "JSON details of the served certificate.", pl: "Szczegóły JSON serwowanego certyfikatu." }
+    args: ["certificate", "inspect", "--format", "json", "https://{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 120

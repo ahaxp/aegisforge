@@ -1,0 +1,21 @@
+id: cipherscan
+binary: cipherscan
+category: tls
+phase: 2
+name:
+  en: "cipherscan — ordered cipher suite list"
+  pl: "cipherscan — uporządkowana lista zestawów szyfrów"
+description:
+  en: "Lists the cipher suites a server prefers, in the server's own order."
+  pl: "Listuje zestawy szyfrów preferowane przez serwer, w jego kolejności."
+risk_level: low
+requires_scope: true
+profiles:
+  json:
+    description: { en: "Write the preference order as JSON.", pl: "Zapisz kolejność preferencji jako JSON." }
+    args: ["-j", "{output}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 600
