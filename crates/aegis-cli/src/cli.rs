@@ -155,11 +155,17 @@ pub enum WorkflowCommand {
         /// Workflow name from manifests/workflows.
         name: String,
         /// Authorized target passed to every step.
-        #[arg(long)]
-        target: String,
+        #[arg(long, required_unless_present = "from_store")]
+        target: Option<String>,
         /// Wordlist passed to steps that declare {wordlist}.
         #[arg(long)]
         wordlist: Option<PathBuf>,
+        /// Run every step once per in-scope HTTP endpoint already in the store.
+        #[arg(long)]
+        from_store: bool,
+        /// Run independent steps of the same wave concurrently.
+        #[arg(long)]
+        parallel: bool,
         /// Render every step without executing anything.
         #[arg(long)]
         dry_run: bool,

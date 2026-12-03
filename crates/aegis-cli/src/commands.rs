@@ -5,7 +5,7 @@
 //! the output. Commands themselves stay small: load context, call the engine,
 //! print a summary and choose an exit code.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -828,25 +828,42 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
             name,
             target,
             wordlist,
+            from_store,
+            parallel,
             dry_run,
             keep_going,
-        } => run_workflow(app, &name, &target, wordlist, dry_run, keep_going),
+        } => run_workflow(
+            app,
+            WorkflowRun {
+                name: &name,
+                target: target.as_deref(),
+                wordlist,
+                from_store,
+                parallel,
+                dry_run,
+                keep_going,
+            },
+        ),
     }
 }
 
-fn run_workflow(
-    app: &App,
-    name: &str,
-    target: &str,
+/// How `aegis workflow run` was invoked.
+struct WorkflowRun<'a> {
+    name: &'a str,
+    target: Option<&'a str>,
     wordlist: Option<PathBuf>,
+    from_store: bool,
+    parallel: bool,
     dry_run: bool,
     keep_going: bool,
-) -> Result<u8, CliError> {
+}
+
+fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
     let registry = app.registry()?;
     let workflows = app.workflows()?;
     let flow: &Workflow = workflows
-        .get(name)
-        .ok_or_else(|| CliError::Message(format!("unknown workflow {name:?}")))?;
+        .get(options.name)
+        .ok_or_else(|| CliError::Message(format!("unknown workflow {:?}", options.name)))?;
     flow.validate(&registry)?;
     let order = flow.execution_order()?;
     let scope = app.scope()?;
@@ -859,44 +876,188 @@ fn run_workflow(
         scope: Some(&scope),
         store: &store,
         audit: &audit,
-        wordlist,
+        wordlist: options.wordlist,
         pcap: None,
-        dry_run,
+        dry_run: options.dry_run,
     };
 
+    struct Job<'a> {
+        index: usize,
+        manifest: &'a ToolManifest,
+        profile: String,
+        targets: Vec<String>,
+    }
+
+    // Targets are resolved when the wave starts, so a step sees the endpoints
+    // the store collected from every step before it.
+    let mut waves: Vec<Vec<Job>> = Vec::new();
+    for wave in step_waves(flow, &order) {
+        let mut jobs = Vec::with_capacity(wave.len());
+        for index in wave {
+            let step = &flow.steps[index];
+            let manifest = registry.require(&step.tool)?;
+            let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
+            let targets = if options.from_store {
+                let endpoints = in_scope_endpoints(&scope, &store)?;
+                if endpoints.is_empty() {
+                    return Err(CliError::Message(format!(
+                        "{} --from-store found no in-scope HTTP endpoints; run nmap or masscan first",
+                        manifest.id
+                    )));
+                }
+                endpoints
+            } else {
+                let target = options.target.ok_or_else(|| {
+                    CliError::Message(
+                        "workflow steps need --target unless --from-store is passed".to_string(),
+                    )
+                })?;
+                vec![target.to_string()]
+            };
+            jobs.push(Job {
+                index,
+                manifest,
+                profile: profile_name.to_string(),
+                targets,
+            });
+        }
+        waves.push(jobs);
+    }
+
     let mut failed = 0usize;
-    for index in order {
-        let step = &flow.steps[index];
-        let manifest = registry.require(&step.tool)?;
-        let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
-        let profile_name = profile_name.to_string();
-        println!(
-            "{} {} ({}/{})",
-            style::info(),
-            style::heading(&step.id),
-            manifest.id,
-            profile_name
-        );
-        let executed = execution.execute(
-            manifest,
-            &profile_name,
-            target,
-            &base.join(&step.id),
-            &step.inputs,
-        )?;
-        print_execution(app, &executed);
-        match executed.run.status {
-            RunStatus::Blocked => return Ok(EXIT_SCOPE),
-            RunStatus::Failed | RunStatus::TimedOut => {
-                failed += 1;
-                if !keep_going {
-                    break;
+    for jobs in waves {
+        let mut outcomes: Vec<(usize, Vec<Result<Executed, CliError>>)> = Vec::new();
+        if options.parallel && jobs.len() > 1 {
+            let collected = std::thread::scope(|threads| {
+                let handles: Vec<_> = jobs
+                    .iter()
+                    .map(|job| {
+                        let base_dir = base.join(&flow.steps[job.index].id);
+                        let inputs = &flow.steps[job.index].inputs;
+                        let execution = &execution;
+                        (
+                            job.index,
+                            threads.spawn(move || {
+                                job.targets
+                                    .iter()
+                                    .map(|target| {
+                                        execution.execute(
+                                            job.manifest,
+                                            &job.profile,
+                                            target,
+                                            &base_dir,
+                                            inputs,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                            }),
+                        )
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|(index, handle)| {
+                        let runs = handle.join().unwrap_or_else(|_| {
+                            vec![Err(CliError::Message(format!(
+                                "workflow step {index} panicked"
+                            )))]
+                        });
+                        (index, runs)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            for (index, runs) in collected {
+                outcomes.push((index, runs));
+            }
+        } else {
+            for job in &jobs {
+                let base_dir = base.join(&flow.steps[job.index].id);
+                let runs = job
+                    .targets
+                    .iter()
+                    .map(|target| {
+                        execution.execute(
+                            job.manifest,
+                            &job.profile,
+                            target,
+                            &base_dir,
+                            &flow.steps[job.index].inputs,
+                        )
+                    })
+                    .collect();
+                outcomes.push((job.index, runs));
+            }
+        }
+
+        for (index, runs) in outcomes {
+            let step = &flow.steps[index];
+            let manifest = registry.require(&step.tool)?;
+            let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
+            println!(
+                "{} {} ({}/{})",
+                style::info(),
+                style::heading(&step.id),
+                manifest.id,
+                profile_name
+            );
+            for result in runs {
+                let executed = result?;
+                print_execution(app, &executed);
+                match executed.run.status {
+                    RunStatus::Blocked => return Ok(EXIT_SCOPE),
+                    RunStatus::Failed | RunStatus::TimedOut => {
+                        failed += 1;
+                        if !options.keep_going {
+                            return Ok(EXIT_RUN);
+                        }
+                    }
+                    _ => {}
                 }
             }
-            _ => {}
         }
     }
     Ok(if failed == 0 { EXIT_OK } else { EXIT_RUN })
+}
+
+/// Splits a validated topological order into waves: every step in a wave
+/// depends only on steps from earlier waves, so a wave can run concurrently.
+fn step_waves(flow: &Workflow, order: &[usize]) -> Vec<Vec<usize>> {
+    let mut finished = BTreeSet::new();
+    let mut remaining = order.to_vec();
+    let mut waves = Vec::new();
+    while !remaining.is_empty() {
+        let mut wave = Vec::new();
+        let mut rest = Vec::new();
+        for index in remaining {
+            if flow.steps[index]
+                .needs
+                .iter()
+                .all(|need| finished.contains(need))
+            {
+                wave.push(index);
+            } else {
+                rest.push(index);
+            }
+        }
+        if wave.is_empty() {
+            break;
+        }
+        for &index in &wave {
+            finished.insert(flow.steps[index].id.clone());
+        }
+        waves.push(wave);
+        remaining = rest;
+    }
+    waves
+}
+
+/// Every in-scope HTTP endpoint discovered so far.
+fn in_scope_endpoints(guard: &ScopeGuard, store: &Store) -> Result<Vec<String>, CliError> {
+    Ok(store
+        .http_endpoints()?
+        .into_iter()
+        .filter(|endpoint| guard.check(endpoint).is_allowed())
+        .collect())
 }
 
 fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {
