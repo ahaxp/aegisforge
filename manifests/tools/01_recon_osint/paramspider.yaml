@@ -1,0 +1,19 @@
+id: paramspider
+binary: paramspider
+category: recon-osint
+phase: 1
+name:
+  en: "paramspider — URLs that carry parameters"
+  pl: "paramspider — adresy z parametrami"
+description:
+  en: "Mines archived URLs that still carry query parameters worth fuzzing."
+  pl: "Wydobywa z archiwów adresy z parametrami zapytań wartymi fuzzowania."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Parameter-carrying URLs for the domain.", pl: "Adresy z parametrami dla domeny." }
+    args: ["-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

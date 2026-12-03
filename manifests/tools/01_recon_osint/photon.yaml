@@ -1,0 +1,19 @@
+id: photon
+binary: photon
+category: recon-osint
+phase: 1
+name:
+  en: "Photon — OSINT crawler for URLs and secrets"
+  pl: "Photon — crawler OSINT do adresów i sekretów"
+description:
+  en: "Crawls a target and extracts URLs, parameters, keys and contact data."
+  pl: "Przeczesuje cel i wyciąga adresy, parametry, klucze i dane kontaktowe."
+risk_level: low
+requires_scope: true
+profiles:
+  urls:
+    description: { en: "Only URLs, without downloadable files.", pl: "Tylko adresy, bez plików do pobrania." }
+    args: ["-u", "{target}", "--only-urls"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

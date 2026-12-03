@@ -1,0 +1,23 @@
+id: asnmap
+binary: asnmap
+category: recon-osint
+phase: 1
+name:
+  en: "asnmap — ASN and CIDR discovery"
+  pl: "asnmap — odkrywanie ASN i CIDR"
+description:
+  en: "Maps a domain or IP to the autonomous system and the address ranges it announces."
+  pl: "Mapuje domenę lub IP na system autonomiczny i zapowiadane przez niego zakresy adresów."
+risk_level: low
+requires_scope: true
+default_profile: domain
+profiles:
+  domain:
+    description: { en: "ASN, organisation and announced prefixes.", pl: "ASN, organizacja i zapowiadane prefiksy." }
+    args: ["-d", "{target}", "-silent"]
+  ip:
+    description: { en: "ASN of one address.", pl: "ASN jednego adresu." }
+    args: ["-ip", "{target}", "-silent"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

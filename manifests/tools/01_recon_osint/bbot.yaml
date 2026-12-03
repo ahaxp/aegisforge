@@ -1,0 +1,19 @@
+id: bbot
+binary: bbot
+category: recon-osint
+phase: 1
+name:
+  en: "BBOT — modular OSINT and attack-surface scanner"
+  pl: "BBOT — modułowy skaner OSINT i powierzchni ataku"
+description:
+  en: "Runs the subdomain-enum preset and stores results as JSON events."
+  pl: "Uruchamia preset subdomain-enum i zapisuje wyniki jako zdarzenia JSON."
+risk_level: low
+requires_scope: true
+profiles:
+  subdomains:
+    description: { en: "Subdomain preset with JSON event output.", pl: "Preset subdomen z wyjściem zdarzeń JSON." }
+    args: ["-t", "{target}", "-p", "subdomain-enum", "-om", "json"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

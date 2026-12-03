@@ -1,0 +1,20 @@
+id: puredns
+binary: puredns
+category: recon-osint
+phase: 1
+name:
+  en: "puredns — wildcard-safe DNS brute force"
+  pl: "puredns — brute force DNS odporny na wildcard"
+description:
+  en: "Brute-forces subdomains from a wordlist and filters wildcard answers and dead resolutions."
+  pl: "Brute-forcuje subdomeny z listy słów i odfiltrowuje odpowiedzi wildcard oraz martwe rekordy."
+risk_level: low
+requires_scope: true
+profiles:
+  bruteforce:
+    description: { en: "Wordlist brute force against the domain.", pl: "Brute force listą słów na domenę." }
+    args: ["bruteforce", "{wordlist}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 1800

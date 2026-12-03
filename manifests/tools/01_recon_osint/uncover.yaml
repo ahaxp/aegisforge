@@ -1,0 +1,19 @@
+id: uncover
+binary: uncover
+category: recon-osint
+phase: 1
+name:
+  en: "uncover — one query across Shodan, Censys and FOFA"
+  pl: "uncover — jedno zapytanie w Shodanie, Censysie i FOFA"
+description:
+  en: "Runs one search query against several exposure engines and prints the hosts."
+  pl: "Wykonuje jedno zapytanie w kilku silnikach ekspozycji i wypisuje hosty."
+risk_level: low
+requires_scope: true
+profiles:
+  query:
+    description: { en: "Hosts matching the query.", pl: "Hosty pasujące do zapytania." }
+    args: ["-q", "{target}", "-silent"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

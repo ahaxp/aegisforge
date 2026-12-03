@@ -1,0 +1,19 @@
+id: emailharvester
+binary: emailharvester
+category: recon-osint
+phase: 1
+name:
+  en: "EmailHarvester — addresses from search engines"
+  pl: "EmailHarvester — adresy z wyszukiwarek"
+description:
+  en: "Collects e-mail addresses published for a domain across search engines."
+  pl: "Zbiera adresy e-mail opublikowane dla domeny w wyszukiwarkach."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Addresses found for the domain.", pl: "Adresy znalezione dla domeny." }
+    args: ["-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

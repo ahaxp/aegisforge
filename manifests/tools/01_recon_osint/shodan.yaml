@@ -1,0 +1,24 @@
+id: shodan
+binary: shodan
+category: recon-osint
+phase: 1
+name:
+  en: "Shodan CLI — internet-facing exposure lookup"
+  pl: "Shodan CLI — podgląd ekspozycji w internecie"
+description:
+  en: "Queries Shodan's index for a host or a domain; needs a stored API key."
+  pl: "Odpytuje indeks Shodana dla hosta lub domeny; wymaga zapisanego klucza API."
+install: { apt: shodan, brew: shodan }
+risk_level: low
+requires_scope: true
+default_profile: host
+profiles:
+  host:
+    description: { en: "Open ports, banners and known vulnerabilities of one host.", pl: "Otwarte porty, banery i znane podatności jednego hosta." }
+    args: ["host", "{target}"]
+  domain:
+    description: { en: "Every indexed host under the domain.", pl: "Wszystkie zaindeksowane hosty w domenie." }
+    args: ["domain", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

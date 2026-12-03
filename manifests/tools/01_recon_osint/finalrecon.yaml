@@ -1,0 +1,19 @@
+id: finalrecon
+binary: finalrecon
+category: recon-osint
+phase: 1
+name:
+  en: "FinalRecon — all-in-one web reconnaissance"
+  pl: "FinalRecon — rekonesans webowy w jednym narzędziu"
+description:
+  en: "Runs header, SSL, whois, DNS and crawler modules in one pass."
+  pl: "Uruchamia moduły nagłówków, SSL, whois, DNS i crawlera w jednym przebiegu."
+risk_level: low
+requires_scope: true
+profiles:
+  full:
+    description: { en: "Every module against the URL.", pl: "Wszystkie moduły na adres URL." }
+    args: ["--url", "{target}", "--full"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

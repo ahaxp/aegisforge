@@ -1,0 +1,19 @@
+id: ctfr
+binary: ctfr.py
+category: recon-osint
+phase: 1
+name:
+  en: "CTFR — subdomains from certificate transparency"
+  pl: "CTFR — subdomeny z certificate transparency"
+description:
+  en: "Asks certificate transparency logs for every name issued under the domain."
+  pl: "Odpytuje logi certificate transparency o wszystkie nazwy wystawione dla domeny."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Names from the CT logs.", pl: "Nazwy z logów CT." }
+    args: ["-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

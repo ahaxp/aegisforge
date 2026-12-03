@@ -1,0 +1,19 @@
+id: trufflehog
+binary: trufflehog
+category: recon-osint
+phase: 1
+name:
+  en: "TruffleHog — secrets in public git repositories"
+  pl: "TruffleHog — sekrety w publicznych repozytoriach git"
+description:
+  en: "Scans every public repository of an organisation for live credentials."
+  pl: "Skanuje wszystkie publiczne repozytoria organizacji w poszukiwaniu aktywnych poświadczeń."
+risk_level: low
+requires_scope: false
+profiles:
+  github_org:
+    description: { en: "JSON findings for one GitHub organisation.", pl: "Znaleziska JSON dla jednej organizacji GitHub." }
+    args: ["github", "--org", "{target}", "--json"]
+placeholders:
+  target: { kind: value, required: true }
+timeout_secs: 1800

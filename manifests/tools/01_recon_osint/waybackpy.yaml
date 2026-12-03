@@ -1,0 +1,19 @@
+id: waybackpy
+binary: waybackpy
+category: recon-osint
+phase: 1
+name:
+  en: "waybackpy — Wayback Machine client"
+  pl: "waybackpy — klient Wayback Machine"
+description:
+  en: "Prints every known URL for a domain from the Wayback Machine CDX index."
+  pl: "Wypisuje wszystkie znane adresy domeny z indeksu CDX Wayback Machine."
+risk_level: low
+requires_scope: true
+profiles:
+  known_urls:
+    description: { en: "All archived URLs for the domain.", pl: "Wszystkie zarchiwizowane adresy domeny." }
+    args: ["--url", "{target}", "--known_urls"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

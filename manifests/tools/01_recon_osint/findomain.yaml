@@ -1,0 +1,19 @@
+id: findomain
+binary: findomain
+category: recon-osint
+phase: 1
+name:
+  en: "findomain — fast passive subdomain enumeration"
+  pl: "findomain — szybka pasywna enumeracja subdomen"
+description:
+  en: "Passive subdomain discovery with a Rust implementation and certificate APIs."
+  pl: "Pasywne odkrywanie subdomen w Ruście, oparte na API certyfikatów."
+risk_level: low
+requires_scope: true
+profiles:
+  passive:
+    description: { en: "Passive sources only, quiet output.", pl: "Tylko źródła pasywne, ciche wyjście." }
+    args: ["-t", "{target}", "-q"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

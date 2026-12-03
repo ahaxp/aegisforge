@@ -1,0 +1,19 @@
+id: hakrawler
+binary: hakrawler
+category: recon-osint
+phase: 1
+name:
+  en: "hakrawler — fast link and endpoint crawler"
+  pl: "hakrawler — szybki crawler linków i endpointów"
+description:
+  en: "Crawls a site and prints discovered links, forms and script URLs."
+  pl: "Przeczesuje witrynę i wypisuje znalezione linki, formularze i adresy skryptów."
+risk_level: low
+requires_scope: true
+profiles:
+  urls:
+    description: { en: "Plain URLs, subdomains included.", pl: "Czyste adresy URL, wraz z subdomenami." }
+    args: ["-url", "{target}", "-subs", "-plain"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

@@ -1,0 +1,19 @@
+id: chaos
+binary: chaos
+category: recon-osint
+phase: 1
+name:
+  en: "chaos — ProjectDiscovery subdomain dataset"
+  pl: "chaos — zbiór subdomen ProjectDiscovery"
+description:
+  en: "Reads the public ProjectDiscovery chaos dataset for a domain."
+  pl: "Czyta publiczny zbiór chaos ProjectDiscovery dla danej domeny."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Every subdomain stored for the domain.", pl: "Wszystkie subdomeny zapisane dla domeny." }
+    args: ["-d", "{target}", "-silent"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

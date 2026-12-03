@@ -1,0 +1,19 @@
+id: spiderfoot
+binary: spiderfoot
+category: recon-osint
+phase: 1
+name:
+  en: "SpiderFoot — automated OSINT collection"
+  pl: "SpiderFoot — automatyczne zbieranie OSINT"
+description:
+  en: "Runs the CLI scan with all modules against the target and prints found elements."
+  pl: "Uruchamia skan CLI ze wszystkimi modułami na celu i wypisuje znalezione elementy."
+risk_level: low
+requires_scope: true
+profiles:
+  all:
+    description: { en: "All modules, quiet scan of one target.", pl: "Wszystkie moduły, cichy skan jednego celu." }
+    args: ["-s", "{target}", "-q"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 3600

@@ -1,0 +1,23 @@
+id: censys
+binary: censys
+category: recon-osint
+phase: 1
+name:
+  en: "Censys — certificate and host search"
+  pl: "Censys — wyszukiwanie certyfikatów i hostów"
+description:
+  en: "Searches Censys for hosts (default) or certificates carrying the target."
+  pl: "Przeszukuje Censys w poszukiwaniu hostów (domyślnie) lub certyfikatów z celem."
+risk_level: low
+requires_scope: true
+default_profile: hosts
+profiles:
+  hosts:
+    description: { en: "Hosts in the hosts index.", pl: "Hosty w indeksie hosts." }
+    args: ["search", "{target}"]
+  certificates:
+    description: { en: "Certificates whose names mention the target.", pl: "Certyfikaty, których nazwy zawierają cel." }
+    args: ["search", "{target}", "--index-type", "certificates"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

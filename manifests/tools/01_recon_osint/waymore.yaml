@@ -1,0 +1,19 @@
+id: waymore
+binary: waymore
+category: recon-osint
+phase: 1
+name:
+  en: "waymore — archive, Common Crawl and URLScan URLs"
+  pl: "waymore — adresy z archiwum, Common Crawl i URLScan"
+description:
+  en: "Collects historical URLs from several archives instead of only the Wayback Machine."
+  pl: "Zbiera historyczne adresy z kilku archiwów, nie tylko z Wayback Machine."
+risk_level: low
+requires_scope: true
+profiles:
+  urls:
+    description: { en: "Unique URLs in URL mode.", pl: "Unikalne adresy w trybie URL." }
+    args: ["-i", "{target}", "-mode", "U"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

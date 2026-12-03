@@ -1,0 +1,19 @@
+id: knockpy
+binary: knockpy
+category: recon-osint
+phase: 1
+name:
+  en: "knockpy — subdomain enumeration and takeover hints"
+  pl: "knockpy — enumeracja subdomen i wskazania do przejęć"
+description:
+  en: "Resolves candidate subdomains and flags dangling CNAMEs worth a takeover check."
+  pl: "Rozwiązuje kandydatów na subdomeny i wskazuje wiszące CNAME warte sprawdzenia przejęcia."
+risk_level: low
+requires_scope: true
+profiles:
+  enumerate:
+    description: { en: "Wordlist plus passive sources.", pl: "Lista słów oraz źródła pasywne." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

@@ -1,0 +1,19 @@
+id: crobat
+binary: crobat
+category: recon-osint
+phase: 1
+name:
+  en: "crobat — subdomains through the Crobat API"
+  pl: "crobat — subdomeny przez API Crobata"
+description:
+  en: "Queries the Crobat service for subdomains and prints one name per line."
+  pl: "Odpytuje usługę Crobat o subdomeny i wypisuje jedną nazwę na linię."
+risk_level: low
+requires_scope: true
+profiles:
+  single:
+    description: { en: "Subdomains of one domain.", pl: "Subdomeny jednej domeny." }
+    args: ["-s", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

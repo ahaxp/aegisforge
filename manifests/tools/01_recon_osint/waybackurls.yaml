@@ -1,0 +1,19 @@
+id: waybackurls
+binary: waybackurls
+category: recon-osint
+phase: 1
+name:
+  en: "waybackurls — archived URLs from the Wayback Machine"
+  pl: "waybackurls — zarchiwizowane adresy z Wayback Machine"
+description:
+  en: "Lists historical URLs for a domain, including parameters and forgotten paths."
+  pl: "Listuje historyczne adresy domeny, w tym parametry i zapomniane ścieżki."
+risk_level: low
+requires_scope: true
+profiles:
+  urls:
+    description: { en: "Every URL the Wayback Machine remembers.", pl: "Każdy adres, który pamięta Wayback Machine." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

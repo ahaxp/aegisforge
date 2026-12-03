@@ -1,0 +1,19 @@
+id: metagoofil
+binary: metagoofil
+category: recon-osint
+phase: 1
+name:
+  en: "metagoofil — public documents and their metadata"
+  pl: "metagoofil — publiczne dokumenty i ich metadane"
+description:
+  en: "Finds public documents for a domain and lists authors, paths and software in their metadata."
+  pl: "Znajduje publiczne dokumenty domeny i wypisuje autorów, ścieżki i programy z ich metadanych."
+risk_level: low
+requires_scope: true
+profiles:
+  pdf:
+    description: { en: "Ten PDF documents with metadata.", pl: "Dziesięć dokumentów PDF z metadanymi." }
+    args: ["-d", "{target}", "-t", "pdf", "-l", "10"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

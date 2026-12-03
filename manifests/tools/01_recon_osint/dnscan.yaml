@@ -1,0 +1,19 @@
+id: dnscan
+binary: dnscan
+category: recon-osint
+phase: 1
+name:
+  en: "dnscan — subdomain enumeration with zone transfer checks"
+  pl: "dnscan — enumeracja subdomen z testem transferu strefy"
+description:
+  en: "Brute-forces subdomains, tries a zone transfer and flags wildcard answers."
+  pl: "Brute-forcuje subdomeny, próbuje transferu strefy i oznacza odpowiedzi wildcard."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Default wordlist and recursive scan.", pl: "Domyślna lista słów i skan rekurencyjny." }
+    args: ["-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

@@ -1,0 +1,19 @@
+id: cdncheck
+binary: cdncheck
+category: recon-osint
+phase: 1
+name:
+  en: "cdncheck — CDN, WAF and cloud provider detection"
+  pl: "cdncheck — detekcja CDN, WAF i chmury"
+description:
+  en: "Tells whether a host sits behind a CDN, a WAF or a cloud provider."
+  pl: "Sprawdza, czy host stoi za CDN, WAF-em lub dostawcą chmury."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Provider name for the domain.", pl: "Nazwa dostawcy dla domeny." }
+    args: ["-d", "{target}", "-silent"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

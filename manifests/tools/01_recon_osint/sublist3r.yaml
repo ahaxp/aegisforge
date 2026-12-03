@@ -1,0 +1,19 @@
+id: sublist3r
+binary: sublist3r
+category: recon-osint
+phase: 1
+name:
+  en: "Sublist3r — multi-source subdomain enumeration"
+  pl: "Sublist3r — enumeracja subdomen z wielu źródeł"
+description:
+  en: "Queries search engines and certificate authorities for subdomains of a domain."
+  pl: "Odpytuje wyszukiwarki i urzędy certyfikacji o subdomeny danej domeny."
+risk_level: low
+requires_scope: true
+profiles:
+  passive:
+    description: { en: "Passive sources, textual list.", pl: "Źródła pasywne, lista tekstowa." }
+    args: ["-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

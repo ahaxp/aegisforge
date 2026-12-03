@@ -1,0 +1,19 @@
+id: assetfinder
+binary: assetfinder
+category: recon-osint
+phase: 1
+name:
+  en: "assetfinder — passive subdomain discovery"
+  pl: "assetfinder — pasywne odkrywanie subdomen"
+description:
+  en: "Collects subdomains from certificate transparency, HackerTarget and Wayback."
+  pl: "Zbiera subdomeny z certificate transparency, HackerTargeta i Wayback."
+risk_level: low
+requires_scope: true
+profiles:
+  subs:
+    description: { en: "Subdomains only, without the apex domain.", pl: "Same subdomeny, bez domeny głównej." }
+    args: ["--subs-only", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

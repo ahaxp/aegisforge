@@ -1,0 +1,19 @@
+id: subbrute
+binary: subbrute.py
+category: recon-osint
+phase: 1
+name:
+  en: "subbrute — DNS brute force with wildcard detection"
+  pl: "subbrute — brute force DNS z detekcją wildcard"
+description:
+  en: "Recursive subdomain brute force that detects wildcard records before reporting hits."
+  pl: "Rekurencyjny brute force subdomen, który wykrywa rekordy wildcard przed raportowaniem trafień."
+risk_level: low
+requires_scope: true
+profiles:
+  domain:
+    description: { en: "Default wordlist, wildcard detection on.", pl: "Domyślna lista słów, detekcja wildcard włączona." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

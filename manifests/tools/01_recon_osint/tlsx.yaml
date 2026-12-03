@@ -1,0 +1,23 @@
+id: tlsx
+binary: tlsx
+category: recon-osint
+phase: 1
+name:
+  en: "tlsx — TLS certificate name grabber"
+  pl: "tlsx — odczyt nazw z certyfikatów TLS"
+description:
+  en: "Connects to HTTPS and reads subject, SAN and CN names from the certificate."
+  pl: "Łączy się po HTTPS i odczytuje z certyfikatu nazwy subject, SAN i CN."
+risk_level: low
+requires_scope: true
+default_profile: names
+profiles:
+  names:
+    description: { en: "Common names and SAN entries only.", pl: "Same nazwy CN i wpisy SAN." }
+    args: ["-u", "{target}", "-silent", "-cn", "-san"]
+  certificates:
+    description: { en: "Full certificate details as JSON lines.", pl: "Pełne dane certyfikatu jako linie JSON." }
+    args: ["-u", "{target}", "-silent", "-json"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

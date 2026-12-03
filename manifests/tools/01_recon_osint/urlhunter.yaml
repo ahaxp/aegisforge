@@ -1,0 +1,20 @@
+id: urlhunter
+binary: urlhunter
+category: recon-osint
+phase: 1
+name:
+  en: "urlhunter — URLScan.io keyword search"
+  pl: "urlhunter — wyszukiwanie według słów w URLScan.io"
+description:
+  en: "Searches public URLScan.io scans for the keyword and writes the URLs it finds."
+  pl: "Przeszukuje publiczne skany URLScan.io po słowie kluczowym i zapisuje znalezione adresy."
+risk_level: low
+requires_scope: true
+profiles:
+  keywords:
+    description: { en: "URLs from scans matching the keyword.", pl: "Adresy ze skanów pasujących do słowa." }
+    args: ["-keywords", "{target}", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+timeout_secs: 1800
