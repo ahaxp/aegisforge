@@ -355,6 +355,196 @@ impl Artifact {
     }
 }
 
+/// Lab platform an engagement belongs to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    /// TryHackMe room.
+    Thm,
+    /// Hack The Box machine.
+    Htb,
+    /// A local lab or a customer network.
+    #[default]
+    Local,
+}
+
+impl Platform {
+    /// Stable name used in the store and the report.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Platform::Thm => "thm",
+            Platform::Htb => "htb",
+            Platform::Local => "local",
+        }
+    }
+
+    /// Parses `thm`, `htb` or `local` (case insensitive).
+    pub fn parse(value: &str) -> Option<Platform> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "thm" | "tryhackme" => Some(Platform::Thm),
+            "htb" | "hackthebox" => Some(Platform::Htb),
+            "local" | "lab" => Some(Platform::Local),
+            _ => None,
+        }
+    }
+}
+
+/// One engagement: the project every run, host and finding belongs to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Engagement {
+    pub id: String,
+    pub name: String,
+    pub platform: Platform,
+    pub lang: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl Engagement {
+    /// Creates an engagement record stamped with the current time.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        platform: Platform,
+        lang: impl Into<String>,
+    ) -> Self {
+        Engagement {
+            id: id.into(),
+            name: name.into(),
+            platform,
+            lang: lang.into(),
+            created_at: Utc::now(),
+        }
+    }
+}
+
+/// Whether a scope rule authorizes or refuses a target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleKind {
+    /// The target may be used.
+    Allow,
+    /// The target must not be used, even when an allow rule also matches.
+    Deny,
+}
+
+impl RuleKind {
+    /// Stable name used in the store and the report.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RuleKind::Allow => "allow",
+            RuleKind::Deny => "deny",
+        }
+    }
+}
+
+/// One rule mirrored from the engagement file into the store.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScopeRule {
+    pub id: String,
+    pub engagement_id: String,
+    pub rule_type: RuleKind,
+    /// `cidr:`, `ip:` or `domain:` followed by the value.
+    pub target: String,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+impl ScopeRule {
+    /// Creates a rule whose id is derived from the kind and the target, so a
+    /// second sync of the same engagement file rewrites instead of duplicating.
+    pub fn new(
+        engagement_id: impl Into<String>,
+        rule_type: RuleKind,
+        target: impl Into<String>,
+        expires_at: Option<DateTime<Utc>>,
+    ) -> Self {
+        let target = target.into();
+        ScopeRule {
+            id: format!("{}:{target}", rule_type.as_str()),
+            engagement_id: engagement_id.into(),
+            rule_type,
+            target,
+            expires_at,
+        }
+    }
+}
+
+/// A host discovered inside one engagement.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Host {
+    pub id: String,
+    pub engagement_id: String,
+    pub ip_address: String,
+    pub hostname: Option<String>,
+    pub os_family: Option<String>,
+    /// `up` once a tool has observed the host answering.
+    pub status: String,
+}
+
+impl Host {
+    /// Creates a host record for an address seen answering.
+    pub fn new(engagement_id: impl Into<String>, ip_address: impl Into<String>) -> Self {
+        Host {
+            id: new_id("host"),
+            engagement_id: engagement_id.into(),
+            ip_address: ip_address.into(),
+            hostname: None,
+            os_family: None,
+            status: "up".to_string(),
+        }
+    }
+}
+
+/// One flow extracted from a capture file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PacketFlow {
+    pub id: String,
+    pub engagement_id: String,
+    pub pcap_file: String,
+    pub src_ip: String,
+    pub dst_ip: String,
+    pub dst_port: u16,
+    pub proto: String,
+    pub bytes: u64,
+    pub info: Option<String>,
+}
+
+impl PacketFlow {
+    /// Creates a flow with a deterministic id, so re-importing one capture
+    /// updates its rows instead of appending a second copy.
+    pub fn new(
+        engagement_id: impl Into<String>,
+        pcap_file: impl Into<String>,
+        src_ip: impl Into<String>,
+        dst_ip: impl Into<String>,
+        dst_port: u16,
+        proto: impl Into<String>,
+        bytes: u64,
+    ) -> Self {
+        let engagement_id = engagement_id.into();
+        let pcap_file = pcap_file.into();
+        let src_ip = src_ip.into();
+        let dst_ip = dst_ip.into();
+        let proto = proto.into();
+        PacketFlow {
+            id: format!("{engagement_id}:{pcap_file}:{src_ip}>{dst_ip}:{dst_port}/{proto}"),
+            engagement_id,
+            pcap_file,
+            src_ip,
+            dst_ip,
+            dst_port,
+            proto,
+            bytes,
+            info: None,
+        }
+    }
+
+    /// Attaches a short human note, for example the DNS name it carried.
+    pub fn with_info(mut self, info: impl Into<String>) -> Self {
+        self.info = Some(info.into());
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,6 +562,26 @@ mod tests {
         assert!(Severity::Info < Severity::Critical);
         assert_eq!(Severity::parse("HIGH"), Some(Severity::High));
         assert_eq!(Severity::parse("nope"), None);
+    }
+
+    #[test]
+    fn platforms_and_rule_kinds_round_trip() {
+        assert_eq!(Platform::parse("HTB"), Some(Platform::Htb));
+        assert_eq!(Platform::parse("nope"), None);
+        assert_eq!(Platform::default().as_str(), "local");
+        assert_eq!(RuleKind::Deny.as_str(), "deny");
+        let rule = ScopeRule::new("LAB-1", RuleKind::Allow, "ip:192.0.2.10", None);
+        assert_eq!(rule.id, "allow:ip:192.0.2.10");
+        assert_eq!(rule.engagement_id, "LAB-1");
+    }
+
+    #[test]
+    fn flows_get_a_deterministic_id() {
+        let first = PacketFlow::new("LAB-1", "a.pcap", "10.0.0.5", "10.0.0.9", 443, "tcp", 1200);
+        let second = PacketFlow::new("LAB-1", "a.pcap", "10.0.0.5", "10.0.0.9", 443, "tcp", 900);
+        assert_eq!(first.id, second.id);
+        assert_eq!(first.id, "LAB-1:a.pcap:10.0.0.5>10.0.0.9:443/tcp");
+        assert_eq!(first.bytes, 1200);
     }
 
     #[test]

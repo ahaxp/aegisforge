@@ -13,14 +13,21 @@
 use redb::TableDefinition;
 
 /// Version written to the `meta` table on first open.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Schema history. Append an entry whenever [`SCHEMA_VERSION`] changes; the
 /// migration runner refuses to open a store written by a newer build.
-pub const SCHEMA_HISTORY: &[(u32, &str)] = &[(
-    1,
-    "runs, assets, services, findings, artifacts and meta tables",
-)];
+pub const SCHEMA_HISTORY: &[(u32, &str)] = &[
+    (
+        1,
+        "runs, assets, services, findings, artifacts and meta tables",
+    ),
+    (
+        2,
+        "engagements, scope_rules, hosts and packet_flows; the deny side of \
+         the scope guard is mirrored into scope_rules",
+    ),
+];
 
 /// Store metadata: schema version, creation time and engine name.
 pub const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
@@ -39,3 +46,18 @@ pub const FINDINGS: TableDefinition<&str, &str> = TableDefinition::new("findings
 
 /// One JSON `Artifact` per captured output file.
 pub const ARTIFACTS: TableDefinition<&str, &str> = TableDefinition::new("artifacts");
+
+/// One JSON `Engagement` per project, keyed by engagement id.
+pub const ENGAGEMENTS: TableDefinition<&str, &str> = TableDefinition::new("engagements");
+
+/// One JSON `ScopeRule` per rule, keyed by `engagement:rule`.
+///
+/// This mirrors the engagement file, so a query can explain *why* a target was
+/// allowed or denied without re-reading the JSON file.
+pub const SCOPE_RULES: TableDefinition<&str, &str> = TableDefinition::new("scope_rules");
+
+/// One JSON `Host` per address, keyed by `engagement:address`.
+pub const HOSTS: TableDefinition<&str, &str> = TableDefinition::new("hosts");
+
+/// One JSON `PacketFlow` per 5-tuple, keyed by the deterministic flow id.
+pub const PACKET_FLOWS: TableDefinition<&str, &str> = TableDefinition::new("packet_flows");

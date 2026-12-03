@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 pub use aegis_core::model::{
-    Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
+    Artifact, Asset, AssetKind, Engagement, Finding, Host, PacketFlow, Platform, RuleKind,
+    RunStatus, ScopeRule, Service, Severity, ToolRun,
 };
 
 /// Stable storage key for an asset: kind and lowercased value.
@@ -28,6 +29,8 @@ pub struct Stats {
     pub services: usize,
     pub findings: usize,
     pub artifacts: usize,
+    pub hosts: usize,
+    pub flows: usize,
     /// Finding count per severity name, always containing every severity.
     pub by_severity: BTreeMap<String, usize>,
 }
@@ -35,7 +38,13 @@ pub struct Stats {
 impl Stats {
     /// Total number of stored records, excluding metadata.
     pub fn total_records(&self) -> usize {
-        self.runs + self.assets + self.services + self.findings + self.artifacts
+        self.runs
+            + self.assets
+            + self.services
+            + self.findings
+            + self.artifacts
+            + self.hosts
+            + self.flows
     }
 
     /// Number of findings that are high or critical.

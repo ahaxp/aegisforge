@@ -281,6 +281,7 @@ fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
                         DenialReason::Expired => "scope.denied.expired",
                         DenialReason::Invalid => "scope.denied.invalid",
                         DenialReason::NotListed => "scope.denied.not_listed",
+                        DenialReason::DeniedByRule => "scope.denied.denied_by_rule",
                     };
                     println!("{} {target} — {}", style::deny(), app.t(key));
                     Ok(EXIT_SCOPE)

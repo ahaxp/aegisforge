@@ -8,7 +8,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use aegis_core::model::{Artifact, Asset, Finding, Service, Severity, ToolRun};
+use aegis_core::model::{
+    Artifact, Asset, Engagement, Finding, Host, PacketFlow, Platform, RuleKind, ScopeRule, Service,
+    Severity, ToolRun,
+};
+use aegis_core::TargetScope;
 use chrono::Utc;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::de::DeserializeOwned;
@@ -169,6 +173,186 @@ impl Store {
         Ok(artifacts)
     }
 
+    /// Records or replaces an engagement.
+    pub fn save_engagement(&self, engagement: &Engagement) -> Result<(), DbError> {
+        put(
+            &self.db,
+            schema::ENGAGEMENTS,
+            "engagements",
+            &engagement.id,
+            engagement,
+        )
+    }
+
+    /// Loads one engagement by id.
+    pub fn get_engagement(&self, id: &str) -> Result<Option<Engagement>, DbError> {
+        get(&self.db, schema::ENGAGEMENTS, "engagements", id)
+    }
+
+    /// Lists engagements ordered by creation time.
+    pub fn list_engagements(&self) -> Result<Vec<Engagement>, DbError> {
+        let mut engagements: Vec<Engagement> =
+            read_all(&self.db, schema::ENGAGEMENTS, "engagements")?;
+        engagements.sort_by(|left, right| left.created_at.cmp(&right.created_at));
+        Ok(engagements)
+    }
+
+    /// Mirrors an engagement file into the store: the engagement row plus
+    /// one `scope_rules` row per allow and deny rule.
+    ///
+    /// Returns the number of rules written. Re-running keeps the original
+    /// creation time and rewrites rules instead of appending duplicates.
+    pub fn sync_scope(
+        &self,
+        scope: &TargetScope,
+        platform: Platform,
+        lang: &str,
+    ) -> Result<usize, DbError> {
+        let created_at = self
+            .get_engagement(&scope.engagement)?
+            .map(|existing| existing.created_at)
+            .unwrap_or_else(Utc::now);
+        let engagement = Engagement {
+            created_at,
+            ..Engagement::new(
+                scope.engagement.clone(),
+                scope.engagement.clone(),
+                platform,
+                lang,
+            )
+        };
+        self.save_engagement(&engagement)?;
+        let rules = scope_rules_of(scope);
+        self.replace_scope_rules(&scope.engagement, &rules)?;
+        Ok(rules.len())
+    }
+
+    /// Lists the mirrored rules of one engagement, allow before deny.
+    pub fn list_scope_rules(&self, engagement: &str) -> Result<Vec<ScopeRule>, DbError> {
+        let stored: Vec<ScopeRule> = read_all(&self.db, schema::SCOPE_RULES, "scope_rules")?;
+        let mut rules: Vec<ScopeRule> = stored
+            .into_iter()
+            .filter(|rule| rule.engagement_id == engagement)
+            .collect();
+        rules.sort_by(|left, right| {
+            left.rule_type
+                .as_str()
+                .cmp(right.rule_type.as_str())
+                .then_with(|| left.target.cmp(&right.target))
+        });
+        Ok(rules)
+    }
+
+    fn replace_scope_rules(&self, engagement: &str, rules: &[ScopeRule]) -> Result<(), DbError> {
+        let prefix = format!("{engagement}:");
+        let transaction = self.db.begin_write()?;
+        {
+            let mut table = transaction.open_table(schema::SCOPE_RULES)?;
+            let mut stale = Vec::new();
+            for entry in table.iter()? {
+                let (key, _) = entry?;
+                let key = key.value().to_string();
+                if key.starts_with(&prefix) {
+                    stale.push(key);
+                }
+            }
+            for key in stale {
+                table.remove(key.as_str())?;
+            }
+            for rule in rules {
+                let json = serde_json::to_string(rule).map_err(|source| DbError::Corrupt {
+                    table: "scope_rules",
+                    source,
+                })?;
+                let key = format!("{prefix}{}", rule.id);
+                table.insert(key.as_str(), json.as_str())?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Records a host; an existing row keeps its first observation.
+    ///
+    /// Returns `true` when the host was inserted.
+    pub fn upsert_host(&self, host: &Host) -> Result<bool, DbError> {
+        let key = format!("{}:{}", host.engagement_id, host.ip_address);
+        if get::<Host>(&self.db, schema::HOSTS, "hosts", &key)?.is_some() {
+            return Ok(false);
+        }
+        put(&self.db, schema::HOSTS, "hosts", &key, host)?;
+        Ok(true)
+    }
+
+    /// Lists hosts ordered by engagement and address.
+    pub fn list_hosts(&self) -> Result<Vec<Host>, DbError> {
+        let mut hosts: Vec<Host> = read_all(&self.db, schema::HOSTS, "hosts")?;
+        hosts.sort_by(|left, right| {
+            left.engagement_id
+                .cmp(&right.engagement_id)
+                .then_with(|| left.ip_address.cmp(&right.ip_address))
+        });
+        Ok(hosts)
+    }
+
+    /// Stores a service observation and, when the asset is an address, the
+    /// host row that owns it. A later step then queries `services` instead of
+    /// copying a port from one tool's output into the next tool's command.
+    pub fn record_service(&self, engagement: &str, service: &Service) -> Result<(), DbError> {
+        if let Ok(ip) = service.asset.parse::<std::net::IpAddr>() {
+            let host = Host::new(engagement, ip.to_string());
+            self.upsert_host(&host)?;
+        }
+        self.save_service(service)
+    }
+
+    /// Records one flow. The id is deterministic, so re-importing the same
+    /// capture rewrites its rows instead of appending a second copy.
+    pub fn save_flow(&self, flow: &PacketFlow) -> Result<(), DbError> {
+        put(
+            &self.db,
+            schema::PACKET_FLOWS,
+            "packet_flows",
+            &flow.id,
+            flow,
+        )
+    }
+
+    /// Lists flows ordered by capture, destination address and port.
+    pub fn list_flows(&self) -> Result<Vec<PacketFlow>, DbError> {
+        let mut flows: Vec<PacketFlow> = read_all(&self.db, schema::PACKET_FLOWS, "packet_flows")?;
+        flows.sort_by(|left, right| {
+            left.pcap_file
+                .cmp(&right.pcap_file)
+                .then_with(|| left.dst_ip.cmp(&right.dst_ip))
+                .then_with(|| left.dst_port.cmp(&right.dst_port))
+        });
+        Ok(flows)
+    }
+
+    /// Services that speak HTTP; the input of the next workflow step.
+    pub fn http_services(&self) -> Result<Vec<Service>, DbError> {
+        Ok(self
+            .list_services()?
+            .into_iter()
+            .filter(is_http_service)
+            .collect())
+    }
+
+    /// HTTP(S) endpoints built from those services, one URL per endpoint.
+    pub fn http_endpoints(&self) -> Result<Vec<String>, DbError> {
+        let mut endpoints = std::collections::BTreeSet::new();
+        for service in self.http_services()? {
+            let scheme = if matches!(service.port, 443 | 8443) {
+                "https"
+            } else {
+                "http"
+            };
+            endpoints.insert(format!("{scheme}://{}:{}", service.asset, service.port));
+        }
+        Ok(endpoints.into_iter().collect())
+    }
+
     /// Aggregates every table into one [`Stats`] snapshot.
     pub fn stats(&self) -> Result<Stats, DbError> {
         let findings = self.list_findings()?;
@@ -187,6 +371,8 @@ impl Store {
             services: self.list_services()?.len(),
             artifacts: self.list_artifacts()?.len(),
             findings: findings.len(),
+            hosts: self.list_hosts()?.len(),
+            flows: self.list_flows()?.len(),
             by_severity,
         })
     }
@@ -271,6 +457,69 @@ fn get<T: DeserializeOwned>(
         source,
     })?;
     Ok(Some(parsed))
+}
+
+fn is_http_service(service: &Service) -> bool {
+    let name = service
+        .name
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    name.contains("http") || matches!(service.port, 80 | 443 | 8000 | 8080 | 8443)
+}
+
+/// Flattens an engagement file into the rows of the `scope_rules` table.
+fn scope_rules_of(scope: &TargetScope) -> Vec<ScopeRule> {
+    let mut rules = Vec::new();
+    for net in &scope.cidrs {
+        rules.push(ScopeRule::new(
+            &scope.engagement,
+            RuleKind::Allow,
+            format!("cidr:{net}"),
+            scope.expires_at,
+        ));
+    }
+    for ip in &scope.ips {
+        rules.push(ScopeRule::new(
+            &scope.engagement,
+            RuleKind::Allow,
+            format!("ip:{ip}"),
+            scope.expires_at,
+        ));
+    }
+    for domain in &scope.domains {
+        rules.push(ScopeRule::new(
+            &scope.engagement,
+            RuleKind::Allow,
+            format!("domain:{domain}"),
+            scope.expires_at,
+        ));
+    }
+    for net in &scope.deny_cidrs {
+        rules.push(ScopeRule::new(
+            &scope.engagement,
+            RuleKind::Deny,
+            format!("cidr:{net}"),
+            scope.expires_at,
+        ));
+    }
+    for ip in &scope.deny_ips {
+        rules.push(ScopeRule::new(
+            &scope.engagement,
+            RuleKind::Deny,
+            format!("ip:{ip}"),
+            scope.expires_at,
+        ));
+    }
+    for domain in &scope.deny_domains {
+        rules.push(ScopeRule::new(
+            &scope.engagement,
+            RuleKind::Deny,
+            format!("domain:{domain}"),
+            scope.expires_at,
+        ));
+    }
+    rules
 }
 
 fn read_all<T: DeserializeOwned>(
@@ -417,6 +666,85 @@ mod tests {
         );
         temp.store().save_artifact(&artifact).expect("artifact");
         assert_eq!(temp.store().list_artifacts().expect("list").len(), 1);
+    }
+
+    #[test]
+    fn scope_file_is_mirrored_into_engagement_and_rules() {
+        let temp = TempStore::new();
+        let mut scope = TargetScope::new("LAB-7", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("*.example.com").expect("domain");
+        scope.deny_ips.push("10.20.0.5".parse().expect("deny"));
+
+        let rules = temp
+            .store()
+            .sync_scope(&scope, Platform::Local, "pl")
+            .expect("sync");
+        assert_eq!(rules, 3);
+        let engagement = temp
+            .store()
+            .get_engagement("LAB-7")
+            .expect("get")
+            .expect("row");
+        assert_eq!(engagement.platform, Platform::Local);
+        assert_eq!(engagement.lang, "pl");
+
+        // A second sync rewrites the rules and keeps one engagement row.
+        temp.store()
+            .sync_scope(&scope, Platform::Htb, "en")
+            .expect("resync");
+        let stored = temp.store().list_scope_rules("LAB-7").expect("rules");
+        assert_eq!(stored.len(), 3);
+        assert!(stored.iter().any(|rule| rule.rule_type == RuleKind::Deny));
+        assert_eq!(temp.store().list_engagements().expect("list").len(), 1);
+    }
+
+    #[test]
+    fn http_services_become_endpoints_for_the_next_step() {
+        let temp = TempStore::new();
+        let mut https = Service::new("10.20.0.5", 443, "tcp");
+        https.name = Some("https".to_string());
+        let mut http = Service::new("10.20.0.5", 80, "tcp");
+        http.name = Some("http".to_string());
+        let mut ssh = Service::new("10.20.0.5", 22, "tcp");
+        ssh.name = Some("ssh".to_string());
+        for service in [&https, &http, &ssh] {
+            temp.store()
+                .record_service("LAB-7", service)
+                .expect("service");
+        }
+
+        assert_eq!(
+            temp.store().http_endpoints().expect("endpoints"),
+            vec![
+                "http://10.20.0.5:80".to_string(),
+                "https://10.20.0.5:443".to_string()
+            ]
+        );
+        assert_eq!(temp.store().list_hosts().expect("hosts").len(), 1);
+    }
+
+    #[test]
+    fn flows_are_rewritten_by_deterministic_id() {
+        let temp = TempStore::new();
+        let flow = PacketFlow::new(
+            "LAB-7",
+            "a.pcap",
+            "10.20.0.5",
+            "93.184.216.34",
+            443,
+            "tcp",
+            1200,
+        );
+        temp.store().save_flow(&flow).expect("flow");
+        let mut updated = flow.clone();
+        updated.bytes = 900;
+        temp.store().save_flow(&updated).expect("update");
+
+        let flows = temp.store().list_flows().expect("list");
+        assert_eq!(flows.len(), 1);
+        assert_eq!(flows[0].bytes, 900);
+        assert_eq!(temp.store().stats().expect("stats").flows, 1);
     }
 
     #[test]

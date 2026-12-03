@@ -128,6 +128,11 @@ const CATALOG: &[Entry] = &[
         "Cel jest w zakresie zaangażowania.",
         "Target is inside the engagement scope.",
     ),
+    (
+        "scope.denied.denied_by_rule",
+        "Cel jest jawnie zablokowany regułą deny w zakresie.",
+        "Target is explicitly refused by a deny rule in the scope.",
+    ),
     ("scope.denied.empty", "Cel jest pusty.", "Target is empty."),
     (
         "scope.denied.expired",

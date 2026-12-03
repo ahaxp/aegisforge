@@ -33,6 +33,15 @@ pub struct TargetScope {
     /// Authorized domain names; `*.example.com` matches subdomains only.
     #[serde(default)]
     pub domains: Vec<String>,
+    /// Networks refused even when an allow rule matches.
+    #[serde(default)]
+    pub deny_cidrs: Vec<IpNet>,
+    /// Addresses refused even when an allow rule matches.
+    #[serde(default)]
+    pub deny_ips: Vec<IpAddr>,
+    /// Domain names refused even when an allow rule matches.
+    #[serde(default)]
+    pub deny_domains: Vec<String>,
 }
 
 impl TargetScope {
@@ -45,6 +54,9 @@ impl TargetScope {
             cidrs: Vec::new(),
             ips: Vec::new(),
             domains: Vec::new(),
+            deny_cidrs: Vec::new(),
+            deny_ips: Vec::new(),
+            deny_domains: Vec::new(),
         }
     }
 
@@ -95,6 +107,8 @@ pub enum DenialReason {
     Invalid,
     /// The target is valid but not listed in the engagement file.
     NotListed,
+    /// An explicit deny rule matched; a deny always beats an allow.
+    DeniedByRule,
 }
 
 impl DenialReason {
@@ -105,6 +119,7 @@ impl DenialReason {
             DenialReason::Expired => "expired",
             DenialReason::Invalid => "invalid",
             DenialReason::NotListed => "not_listed",
+            DenialReason::DeniedByRule => "denied_by_rule",
         }
     }
 }
@@ -166,25 +181,19 @@ struct CompiledDomain {
 pub struct ScopeGuard {
     scope: TargetScope,
     domains: Vec<CompiledDomain>,
+    denied_domains: Vec<CompiledDomain>,
 }
 
 impl ScopeGuard {
     /// Compiles an engagement file, validating every domain entry.
     pub fn new(scope: TargetScope) -> Result<Self, ScopeError> {
-        let mut domains = Vec::with_capacity(scope.domains.len());
-        for entry in &scope.domains {
-            let (wildcard, bare) = match entry.strip_prefix("*.") {
-                Some(rest) => (true, rest),
-                None => (false, entry.as_str()),
-            };
-            let domain = normalize_domain(bare)?;
-            domains.push(CompiledDomain {
-                domain,
-                wildcard,
-                label: entry.clone(),
-            });
-        }
-        Ok(ScopeGuard { scope, domains })
+        let domains = compile_domains(&scope.domains)?;
+        let denied_domains = compile_domains(&scope.deny_domains)?;
+        Ok(ScopeGuard {
+            scope,
+            domains,
+            denied_domains,
+        })
     }
 
     /// The engagement this guard was compiled from.
@@ -192,9 +201,14 @@ impl ScopeGuard {
         &self.scope
     }
 
-    /// Number of scope rules (networks + addresses + domains).
+    /// Number of scope rules (allow and deny: networks, addresses, domains).
     pub fn rule_count(&self) -> usize {
-        self.scope.cidrs.len() + self.scope.ips.len() + self.domains.len()
+        self.scope.cidrs.len()
+            + self.scope.ips.len()
+            + self.domains.len()
+            + self.scope.deny_cidrs.len()
+            + self.scope.deny_ips.len()
+            + self.denied_domains.len()
     }
 
     /// Checks a target; denial is the default outcome.
@@ -262,7 +276,18 @@ impl ScopeGuard {
         self.check_domain(&host, target)
     }
 
+    fn denied_ip(&self, ip: IpAddr) -> bool {
+        self.scope.deny_ips.contains(&ip)
+            || self.scope.deny_cidrs.iter().any(|net| net.contains(&ip))
+    }
+
     fn check_ip(&self, ip: IpAddr, original: &str) -> ScopeDecision {
+        if self.denied_ip(ip) {
+            return ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                target: ip.to_string(),
+            };
+        }
         if self.scope.ips.contains(&ip) {
             return ScopeDecision::Allowed {
                 rule: format!("ip:{ip}"),
@@ -288,11 +313,15 @@ impl ScopeGuard {
     }
 
     fn check_net(&self, net: IpNet, original: &str) -> ScopeDecision {
+        let denied = self.scope.deny_cidrs.iter().any(|deny| covers(deny, &net));
+        if denied {
+            return ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                target: net.to_string(),
+            };
+        }
         for allowed in &self.scope.cidrs {
-            let contains_network = allowed.contains(&net.network())
-                && allowed.prefix_len() <= net.prefix_len()
-                && allowed.addr().is_ipv4() == net.addr().is_ipv4();
-            if contains_network {
+            if covers(allowed, &net) {
                 return ScopeDecision::Allowed {
                     rule: format!("cidr:{allowed}"),
                     target: net.to_string(),
@@ -319,21 +348,17 @@ impl ScopeGuard {
                 }
             }
         };
-        for rule in &self.domains {
-            let matches = if rule.wildcard {
-                match domain.strip_suffix(&rule.domain) {
-                    Some(prefix) => prefix.len() > 1 && prefix.ends_with('.'),
-                    None => false,
-                }
-            } else {
-                domain == rule.domain
+        if matching_domain(&self.denied_domains, &domain).is_some() {
+            return ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                target: domain,
             };
-            if matches {
-                return ScopeDecision::Allowed {
-                    rule: rule.label.clone(),
-                    target: domain,
-                };
-            }
+        }
+        if let Some(label) = matching_domain(&self.domains, &domain) {
+            return ScopeDecision::Allowed {
+                rule: label,
+                target: domain,
+            };
         }
         ScopeDecision::Denied {
             reason: DenialReason::NotListed,
@@ -396,6 +421,48 @@ pub fn normalize_domain(raw: &str) -> Result<String, ScopeError> {
     } else {
         lowered
     })
+}
+
+/// Compiles domain entries, keeping the label as written in the file.
+fn compile_domains(entries: &[String]) -> Result<Vec<CompiledDomain>, ScopeError> {
+    let mut compiled = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let (wildcard, bare) = match entry.strip_prefix("*.") {
+            Some(rest) => (true, rest),
+            None => (false, entry.as_str()),
+        };
+        compiled.push(CompiledDomain {
+            domain: normalize_domain(bare)?,
+            wildcard,
+            label: entry.clone(),
+        });
+    }
+    Ok(compiled)
+}
+
+/// Returns the label of the first matching domain rule.
+fn matching_domain(rules: &[CompiledDomain], domain: &str) -> Option<String> {
+    for rule in rules {
+        let matches = if rule.wildcard {
+            match domain.strip_suffix(&rule.domain) {
+                Some(prefix) => prefix.len() > 1 && prefix.ends_with('.'),
+                None => false,
+            }
+        } else {
+            domain == rule.domain
+        };
+        if matches {
+            return Some(rule.label.clone());
+        }
+    }
+    None
+}
+
+/// Whether `outer` fully covers `inner`, family included.
+fn covers(outer: &IpNet, inner: &IpNet) -> bool {
+    outer.contains(&inner.network())
+        && outer.prefix_len() <= inner.prefix_len()
+        && outer.addr().is_ipv4() == inner.addr().is_ipv4()
 }
 
 fn strip_scheme(target: &str) -> Option<&str> {
@@ -503,6 +570,36 @@ mod tests {
         assert!(guard.check("10.20.0.128/25").is_allowed());
         assert!(!guard.check("10.0.0.0/8").is_allowed());
         assert!(!guard.check("10.20.0.0/16").is_allowed());
+    }
+
+    #[test]
+    fn deny_rules_beat_allow_rules() {
+        let mut scope = TargetScope::new("ENG-2026-017", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("example.com").expect("domain");
+        scope
+            .deny_cidrs
+            .push("10.20.0.64/26".parse().expect("deny cidr"));
+        scope.deny_ips.push("10.20.0.5".parse().expect("deny ip"));
+        scope.deny_domains.push("admin.example.com".to_string());
+        let guard = ScopeGuard::new(scope).expect("guard");
+
+        assert!(guard.check("10.20.0.10").is_allowed());
+        assert_eq!(
+            guard.check("10.20.0.5").reason(),
+            Some(DenialReason::DeniedByRule)
+        );
+        assert_eq!(
+            guard.check("10.20.0.70").reason(),
+            Some(DenialReason::DeniedByRule)
+        );
+        assert_eq!(
+            guard.check("admin.example.com").reason(),
+            Some(DenialReason::DeniedByRule)
+        );
+        assert!(guard.check("example.com").is_allowed());
+        assert!(!guard.check("www.example.com").is_allowed());
+        assert_eq!(guard.rule_count(), 5);
     }
 
     #[test]
