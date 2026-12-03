@@ -1,0 +1,21 @@
+id: psort
+binary: psort.py
+category: forensics
+phase: 4
+name:
+  en: "psort — export a plaso timeline"
+  pl: "psort — eksport osi czasu plaso"
+description:
+  en: "Reads a plaso storage file and writes the events as CSV or JSON lines."
+  pl: "Czyta plik plaso i zapisuje zdarzenia jako CSV lub linie JSON."
+risk_level: low
+requires_scope: false
+profiles:
+  csv:
+    description: { en: "Events as CSV in the output file.", pl: "Zdarzenia jako CSV w pliku wyjściowym." }
+    args: ["-o", "l2tcsv", "-w", "{output}", "--quiet", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 3600

@@ -1,0 +1,21 @@
+id: exiftool
+binary: exiftool
+category: forensics
+phase: 4
+name:
+  en: "ExifTool — metadata of any file"
+  pl: "ExifTool — metadane dowolnego pliku"
+description:
+  en: "Prints every metadata tag a file carries, grouped by source."
+  pl: "Wypisuje wszystkie znaczniki metadanych pliku, pogrupowane według źródła."
+install: { apt: libimage-exiftool-perl, brew: exiftool, pacman: perl-image-exiftool }
+risk_level: low
+requires_scope: false
+profiles:
+  metadata:
+    description: { en: "All tags with their group names.", pl: "Wszystkie znaczniki z nazwami grup." }
+    args: ["-a", "-G1", "-s", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

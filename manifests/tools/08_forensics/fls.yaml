@@ -1,0 +1,21 @@
+id: fls
+binary: fls
+category: forensics
+phase: 4
+name:
+  en: "fls — list filesystem entries, deleted ones included"
+  pl: "fls — lista wpisów systemu plików, także usuniętych"
+description:
+  en: "Lists files and directories in an image, marking deleted entries."
+  pl: "Listuje pliki i katalogi w obrazie, oznaczając wpisy usunięte."
+install: { apt: sleuthkit, brew: sleuthkit, pacman: sleuthkit }
+risk_level: low
+requires_scope: false
+profiles:
+  recursive:
+    description: { en: "Recursive listing with full paths.", pl: "Rekurencyjna lista z pełnymi ścieżkami." }
+    args: ["-r", "-p", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

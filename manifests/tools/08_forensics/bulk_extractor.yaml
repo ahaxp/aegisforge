@@ -1,0 +1,20 @@
+id: bulk-extractor
+binary: bulk_extractor
+category: forensics
+phase: 4
+name:
+  en: "bulk_extractor — carve features from a disk image"
+  pl: "bulk_extractor — wydobywanie artefaktów z obrazu dysku"
+description:
+  en: "Scans a raw image for e-mails, URLs, credit cards and other features."
+  pl: "Skanuje surowy obraz pod kątem e-maili, adresów, kart i innych artefaktów."
+risk_level: low
+requires_scope: false
+profiles:
+  quiet:
+    description: { en: "Running summary with the default scanners.", pl: "Skrót postępu z domyślnymi skanerami." }
+    args: ["-q", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 3600

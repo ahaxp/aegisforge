@@ -1,0 +1,20 @@
+id: evtx-dump
+binary: evtx_dump.py
+category: forensics
+phase: 4
+name:
+  en: "evtx_dump — Windows event log to XML"
+  pl: "evtx_dump — log zdarzeń Windows do XML"
+description:
+  en: "Converts one EVTX file into readable XML events."
+  pl: "Konwertuje jeden plik EVTX na czytelne zdarzenia XML."
+risk_level: low
+requires_scope: false
+profiles:
+  xml:
+    description: { en: "XML events for one log file.", pl: "Zdarzenia XML jednego pliku logu." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

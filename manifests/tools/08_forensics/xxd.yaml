@@ -1,0 +1,21 @@
+id: xxd
+binary: xxd
+category: forensics
+phase: 4
+name:
+  en: "xxd — hex dump of a file header"
+  pl: "xxd — zrzut szesnastkowy nagłówka pliku"
+description:
+  en: "Prints the first kilobyte as hex and text, enough to confirm a signature."
+  pl: "Wypisuje pierwszy kilobajt jako hex i tekst, dość by potwierdzić sygnaturę."
+install: { apt: xxd, brew: xxd, pacman: vim }
+risk_level: low
+requires_scope: false
+profiles:
+  header:
+    description: { en: "First kilobyte of the file.", pl: "Pierwszy kilobajt pliku." }
+    args: ["-l", "1024", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 60

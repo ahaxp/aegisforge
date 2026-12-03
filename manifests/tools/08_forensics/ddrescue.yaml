@@ -1,0 +1,22 @@
+id: ddrescue
+binary: ddrescue
+category: forensics
+phase: 4
+name:
+  en: "ddrescue — recover data from a failing device"
+  pl: "ddrescue — odzyskiwanie danych z uszkodzonego nośnika"
+description:
+  en: "Copies a failing device or image and retries the unreadable areas."
+  pl: "Kopiuje uszkodzony nośnik lub obraz i ponawia próby odczytu błędnych obszarów."
+install: { apt: gddrescue, brew: ddrescue }
+risk_level: low
+requires_scope: false
+profiles:
+  copy:
+    description: { en: "Copy with a log of bad sectors.", pl: "Kopia z logiem uszkodzonych sektorów." }
+    args: ["-n", "{target}", "{output}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 7200

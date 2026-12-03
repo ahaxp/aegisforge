@@ -1,0 +1,21 @@
+id: file
+binary: file
+category: forensics
+phase: 4
+name:
+  en: "file — identify a file by its content"
+  pl: "file — rozpoznanie pliku po zawartości"
+description:
+  en: "Names the real type of a file from its magic bytes, ignoring the extension."
+  pl: "Nazywa rzeczywisty typ pliku po bajtach magicznych, ignorując rozszerzenie."
+install: { apt: file, brew: file, pacman: file }
+risk_level: low
+requires_scope: false
+profiles:
+  brief:
+    description: { en: "Type only, without the file name.", pl: "Sam typ, bez nazwy pliku." }
+    args: ["-b", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 60

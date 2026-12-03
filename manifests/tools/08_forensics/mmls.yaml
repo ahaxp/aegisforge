@@ -1,0 +1,21 @@
+id: mmls
+binary: mmls
+category: forensics
+phase: 4
+name:
+  en: "mmls — partition layout of an image"
+  pl: "mmls — układ partycji obrazu"
+description:
+  en: "Prints the partition table and the offset of every filesystem."
+  pl: "Wypisuje tablicę partycji i przesunięcie każdego systemu plików."
+install: { apt: sleuthkit, brew: sleuthkit, pacman: sleuthkit }
+risk_level: low
+requires_scope: false
+profiles:
+  table:
+    description: { en: "Partition table of one image.", pl: "Tablica partycji jednego obrazu." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

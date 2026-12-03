@@ -1,0 +1,22 @@
+id: ewfacquire
+binary: ewfacquire
+category: forensics
+phase: 4
+name:
+  en: "ewfacquire — write an E01 evidence file"
+  pl: "ewfacquire — zapis pliku dowodowego E01"
+description:
+  en: "Stores a device or image as a compressed expert witness format file."
+  pl: "Zapisuje nośnik lub obraz jako skompresowany plik formatu E01."
+install: { apt: ewf-tools, brew: libewf }
+risk_level: low
+requires_scope: false
+profiles:
+  image:
+    description: { en: "Write a new E01 image file.", pl: "Zapisz nowy plik obrazu E01." }
+    args: ["-t", "{output}", "-q", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 7200

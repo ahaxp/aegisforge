@@ -1,0 +1,21 @@
+id: tsk-gettimes
+binary: tsk_gettimes
+category: forensics
+phase: 4
+name:
+  en: "tsk_gettimes — body file of every filesystem timestamp"
+  pl: "tsk_gettimes — plik body ze wszystkimi czasami systemu plików"
+description:
+  en: "Writes a body file ready for mactime, one line per timestamp."
+  pl: "Zapisuje plik body gotowy dla mactime, jedną linię na znacznik czasu."
+install: { apt: sleuthkit, brew: sleuthkit }
+risk_level: low
+requires_scope: false
+profiles:
+  image:
+    description: { en: "Timestamps from one image.", pl: "Znaczniki czasu jednego obrazu." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

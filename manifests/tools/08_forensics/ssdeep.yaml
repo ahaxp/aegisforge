@@ -1,0 +1,21 @@
+id: ssdeep
+binary: ssdeep
+category: forensics
+phase: 4
+name:
+  en: "ssdeep — fuzzy hashes for similarity"
+  pl: "ssdeep — rozmyte skróty do podobieństwa"
+description:
+  en: "Computes context-triggered piecewise hashes to compare near-duplicate files."
+  pl: "Liczy skróty kontekstowe, by porównywać pliki prawie identyczne."
+install: { apt: ssdeep, brew: ssdeep }
+risk_level: low
+requires_scope: false
+profiles:
+  recursive:
+    description: { en: "Recursive hash run with relative paths.", pl: "Rekurencyjne liczenie skrótów ze ścieżkami względnymi." }
+    args: ["-r", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

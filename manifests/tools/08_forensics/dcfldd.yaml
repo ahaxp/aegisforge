@@ -1,0 +1,22 @@
+id: dcfldd
+binary: dcfldd
+category: forensics
+phase: 4
+name:
+  en: "dcfldd — forensic disk image copy"
+  pl: "dcfldd — kopiowanie obrazu dysku dla śledczych"
+description:
+  en: "Copies evidence while recording hashes, which makes the copy admissible."
+  pl: "Kopiuje dowód, rejestrując sumy kontrolne, co czyni kopię wiarygodną."
+install: { apt: dcfldd }
+risk_level: low
+requires_scope: false
+profiles:
+  image:
+    description: { en: "Copy to a new image file.", pl: "Kopia do nowego pliku obrazu." }
+    args: ["if={target}", "of={output}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 7200

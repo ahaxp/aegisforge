@@ -1,0 +1,21 @@
+id: mac-robber
+binary: mac-robber
+category: forensics
+phase: 4
+name:
+  en: "mac-robber — body file for a mounted filesystem"
+  pl: "mac-robber — plik body dla zamontowanego systemu plików"
+description:
+  en: "Writes a body file from a mounted directory, ready for mactime."
+  pl: "Zapisuje plik body z zamontowanego katalogu, gotowy dla mactime."
+install: { apt: mac-robber }
+risk_level: low
+requires_scope: false
+profiles:
+  directory:
+    description: { en: "Timestamps for one mounted tree.", pl: "Znaczniki czasu jednego drzewa." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

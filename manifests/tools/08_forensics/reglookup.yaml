@@ -1,0 +1,21 @@
+id: reglookup
+binary: reglookup
+category: forensics
+phase: 4
+name:
+  en: "reglookup — read a registry hive as text"
+  pl: "reglookup — odczyt gałęzi rejestru jako tekst"
+description:
+  en: "Prints hive keys, values and timestamps as a pipe-separated table."
+  pl: "Wypisuje klucze, wartości i znaczniki czasu gałęzi jako tabelę rozdzielaną pionem."
+install: { apt: reglookup }
+risk_level: low
+requires_scope: false
+profiles:
+  hive:
+    description: { en: "Every key and value in the hive.", pl: "Każdy klucz i wartość w gałęzi." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

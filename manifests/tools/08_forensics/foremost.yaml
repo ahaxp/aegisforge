@@ -1,0 +1,21 @@
+id: foremost
+binary: foremost
+category: forensics
+phase: 4
+name:
+  en: "foremost — recover deleted files by signature"
+  pl: "foremost — odzyskiwanie usuniętych plików po sygnaturze"
+description:
+  en: "Carves files from an image using header and footer signatures."
+  pl: "Wydobywa pliki z obrazu za pomocą sygnatur nagłówka i stopki."
+install: { apt: foremost, brew: foremost }
+risk_level: low
+requires_scope: false
+profiles:
+  carve:
+    description: { en: "Default file types into the output directory.", pl: "Domyślne typy plików do katalogu wyjściowego." }
+    args: ["-i", "{target}", "-q"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 3600

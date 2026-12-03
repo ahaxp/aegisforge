@@ -1,0 +1,21 @@
+id: binwalk
+binary: binwalk
+category: forensics
+phase: 4
+name:
+  en: "binwalk — embedded file signatures"
+  pl: "binwalk — sygnatury plików osadzonych"
+description:
+  en: "Finds embedded archives, filesystems and firmware sections in a file."
+  pl: "Znajduje osadzone archiwa, systemy plików i sekcje firmware w pliku."
+install: { apt: binwalk, brew: binwalk }
+risk_level: low
+requires_scope: false
+profiles:
+  signature:
+    description: { en: "Signature scan without extraction.", pl: "Skan sygnatur bez wydobywania." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

@@ -1,0 +1,27 @@
+id: volatility3
+binary: vol
+category: forensics
+phase: 4
+name:
+  en: "Volatility 3 — memory image analysis"
+  pl: "Volatility 3 — analiza zrzutu pamięci"
+description:
+  en: "Reads a memory image and runs one plugin, such as the process list."
+  pl: "Czyta zrzut pamięci i uruchamia jedną wtyczkę, na przykład listę procesów."
+risk_level: low
+requires_scope: false
+default_profile: windows_info
+profiles:
+  windows_info:
+    description: { en: "Kernel and build information for a Windows image.", pl: "Informacje o jądrze i buildzie obrazu Windows." }
+    args: ["-q", "-f", "{target}", "windows.info"]
+  windows_pslist:
+    description: { en: "Process list from a Windows image.", pl: "Lista procesów z obrazu Windows." }
+    args: ["-q", "-f", "{target}", "windows.pslist"]
+  linux_pslist:
+    description: { en: "Process list from a Linux image.", pl: "Lista procesów z obrazu Linuksa." }
+    args: ["-q", "-f", "{target}", "linux.pslist"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

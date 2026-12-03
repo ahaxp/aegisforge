@@ -1,0 +1,20 @@
+id: rifiuti2
+binary: rifiuti2
+category: forensics
+phase: 4
+name:
+  en: "rifiuti2 — recycle bin contents"
+  pl: "rifiuti2 — zawartość kosza"
+description:
+  en: "Prints deleted files recorded in the Windows recycle bin metadata."
+  pl: "Wypisuje usunięte pliki zapisane w metadanych kosza Windows."
+risk_level: low
+requires_scope: false
+profiles:
+  dump:
+    description: { en: "Tab-separated listing of the recycle bin.", pl: "Lista kosza rozdzielana tabulatorami." }
+    args: ["-s", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

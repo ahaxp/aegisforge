@@ -1,0 +1,21 @@
+id: hashdeep
+binary: hashdeep
+category: forensics
+phase: 4
+name:
+  en: "hashdeep — recursive manifest of hashes"
+  pl: "hashdeep — rekurencyjny manifest sum kontrolnych"
+description:
+  en: "Records SHA-256 for every file so a later review can prove integrity."
+  pl: "Zapisuje SHA-256 każdego pliku, by późniejszy przegląd mógł dowieść integralności."
+install: { apt: hashdeep, brew: hashdeep }
+risk_level: low
+requires_scope: false
+profiles:
+  sha256:
+    description: { en: "SHA-256 for a directory tree.", pl: "SHA-256 dla drzewa katalogów." }
+    args: ["-r", "-c", "sha256", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

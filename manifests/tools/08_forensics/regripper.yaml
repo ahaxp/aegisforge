@@ -1,0 +1,20 @@
+id: regripper
+binary: regripper
+category: forensics
+phase: 4
+name:
+  en: "RegRipper — Windows registry hive analysis"
+  pl: "RegRipper — analiza gałęzi rejestru Windows"
+description:
+  en: "Runs the default plugin set over one registry hive and prints findings."
+  pl: "Uruchamia domyślny zestaw wtyczek na jednej gałęzi rejestru i wypisuje wyniki."
+risk_level: low
+requires_scope: false
+profiles:
+  hive:
+    description: { en: "Every plugin that applies to the hive.", pl: "Wszystkie wtyczki pasujące do gałęzi." }
+    args: ["-r", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

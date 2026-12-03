@@ -1,0 +1,21 @@
+id: clamscan
+binary: clamscan
+category: forensics
+phase: 4
+name:
+  en: "ClamAV — malware scan of collected files"
+  pl: "ClamAV — skan antywirusowy zebranych plików"
+description:
+  en: "Scans a directory or file with the ClamAV signature database."
+  pl: "Skanuje katalog lub plik bazą sygnatur ClamAV."
+install: { apt: clamav, brew: clamav, pacman: clamav }
+risk_level: low
+requires_scope: false
+profiles:
+  recursive:
+    description: { en: "Recursive scan with a short summary.", pl: "Rekurencyjny skan z krótkim podsumowaniem." }
+    args: ["-r", "--no-summary", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 3600

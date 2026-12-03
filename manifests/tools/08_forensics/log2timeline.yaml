@@ -1,0 +1,21 @@
+id: log2timeline
+binary: log2timeline.py
+category: forensics
+phase: 4
+name:
+  en: "log2timeline — build a super timeline"
+  pl: "log2timeline — budowa super osi czasu"
+description:
+  en: "Parses an image or directory into a plaso storage file for timeline review."
+  pl: "Parsuje obraz lub katalog do pliku plaso na potrzeby przeglądu osi czasu."
+risk_level: low
+requires_scope: false
+profiles:
+  storage:
+    description: { en: "Write a plaso storage file from the evidence.", pl: "Zapisz plik plaso z dowodu." }
+    args: ["--storage-file", "{output}", "--quiet", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 7200

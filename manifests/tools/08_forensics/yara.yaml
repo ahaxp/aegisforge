@@ -1,0 +1,22 @@
+id: yara
+binary: yara
+category: forensics
+phase: 4
+name:
+  en: "YARA — pattern matching over files"
+  pl: "YARA — dopasowanie wzorców w plikach"
+description:
+  en: "Applies a rule file to a target and prints every matching rule."
+  pl: "Stosuje plik reguł do celu i wypisuje każdą dopasowaną regułę."
+install: { apt: yara, brew: yara, pacman: yara }
+risk_level: low
+requires_scope: false
+profiles:
+  rules:
+    description: { en: "Recursive match with a rule file.", pl: "Rekurencyjne dopasowanie plikiem reguł." }
+    args: ["-r", "-w", "{wordlist}", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+  wordlist: { kind: wordlist, required: true }
+output: { format: text }
+timeout_secs: 1800

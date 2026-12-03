@@ -1,0 +1,21 @@
+id: hayabusa
+binary: hayabusa
+category: forensics
+phase: 4
+name:
+  en: "Hayabusa — Sigma timeline for event logs"
+  pl: "Hayabusa — oś czasu Sigma dla logów zdarzeń"
+description:
+  en: "Runs Sigma rules over a directory of EVTX files and writes a CSV timeline."
+  pl: "Uruchamia reguły Sigma na katalogu plików EVTX i zapisuje oś czasu CSV."
+risk_level: low
+requires_scope: false
+profiles:
+  csv:
+    description: { en: "CSV timeline for one log directory.", pl: "Oś czasu CSV dla katalogu logów." }
+    args: ["csv-timeline", "-d", "{target}", "-o", "{output}", "-w", "-q"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 3600
