@@ -1,0 +1,23 @@
+id: snmpwalk
+binary: snmpwalk
+category: network-discovery
+phase: 3
+name:
+  en: "snmpwalk — SNMP tree walk"
+  pl: "snmpwalk — przejście drzewa SNMP"
+description:
+  en: "Walks the SNMP tree with a community string and prints every returned object."
+  pl: "Przechodzi drzewo SNMP z ciągiem społeczności i wypisuje każdy zwrócony obiekt."
+risk_level: medium
+requires_scope: true
+default_profile: public_v2c
+profiles:
+  public_v2c:
+    description: { en: "SNMPv2c with the default 'public' community.", pl: "SNMPv2c z domyślną społecznością 'public'." }
+    args: ["-v2c", "-c", "public", "-t", "2", "-r", "1", "{target}"]
+  sysdescr:
+    description: { en: "Only the system description subtree.", pl: "Tylko poddrzewo opisu systemu." }
+    args: ["-v2c", "-c", "public", "-t", "2", "{target}", "1.3.6.1.2.1.1"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

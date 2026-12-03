@@ -1,0 +1,20 @@
+id: rustscan
+binary: rustscan
+category: network-discovery
+phase: 1
+name:
+  en: "Rustscan — fast port discovery, nmap service detection"
+  pl: "Rustscan — szybkie odkrywanie portów, detekcja usług przez nmap"
+description:
+  en: "Finds open TCP ports quickly, then hands them to nmap for version detection."
+  pl: "Szybko znajduje otwarte porty TCP, a potem przekazuje je do nmapa do detekcji wersji."
+risk_level: medium
+requires_scope: true
+requires: [nmap]
+profiles:
+  service:
+    description: { en: "Every open port, service detection via nmap.", pl: "Wszystkie otwarte porty, detekcja usług przez nmap." }
+    args: ["-a", "{target}", "--", "-sV"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

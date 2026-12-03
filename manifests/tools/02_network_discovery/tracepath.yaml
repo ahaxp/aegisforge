@@ -1,0 +1,19 @@
+id: tracepath
+binary: tracepath
+category: network-discovery
+phase: 1
+name:
+  en: "tracepath — unprivileged path MTU discovery"
+  pl: "tracepath — odkrywanie trasy i MTU bez uprawnień"
+description:
+  en: "Traces the path and the path MTU without raw socket privileges."
+  pl: "Śledzi trasę i MTU ścieżki bez uprawnień surowego gniazda."
+risk_level: low
+requires_scope: true
+profiles:
+  numeric:
+    description: { en: "Numeric output, no name lookups.", pl: "Wynik numeryczny, bez rozwiązywania nazw." }
+    args: ["-n", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

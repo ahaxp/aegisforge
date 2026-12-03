@@ -1,0 +1,20 @@
+id: zmap
+binary: zmap
+category: network-discovery
+phase: 1
+name:
+  en: "zmap — single-port internet-wide scanner"
+  pl: "zmap — skaner jednego portu na skalę sieci"
+description:
+  en: "Scans one port across a network at high packet rate and writes CSV."
+  pl: "Skanuje jeden port w sieci z dużą szybkością pakietów i zapisuje CSV."
+risk_level: high
+requires_scope: true
+profiles:
+  https:
+    description: { en: "Port 443 across the authorized range, CSV output.", pl: "Port 443 w autoryzowanym zakresie, wyjście CSV." }
+    args: ["-p", "443", "-o", "{output}", "-f", "csv", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+timeout_secs: 1800

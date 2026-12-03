@@ -1,0 +1,19 @@
+id: netdiscover
+binary: netdiscover
+category: network-discovery
+phase: 1
+name:
+  en: "netdiscover — ARP host discovery"
+  pl: "netdiscover — odkrywanie hostów po ARP"
+description:
+  en: "Scans a range for hosts and prints address, MAC and vendor in passive mode."
+  pl: "Skanuje zakres hostów i wypisuje adres, MAC i producenta w trybie pasywnym."
+risk_level: low
+requires_scope: true
+profiles:
+  passive:
+    description: { en: "Passive mode with printing, a single range.", pl: "Tryb pasywny z drukowaniem, jeden zakres." }
+    args: ["-r", "{target}", "-P"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

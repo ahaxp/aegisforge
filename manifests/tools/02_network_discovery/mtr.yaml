@@ -1,0 +1,19 @@
+id: mtr
+binary: mtr
+category: network-discovery
+phase: 1
+name:
+  en: "mtr — traceroute and ping in one report"
+  pl: "mtr — traceroute i ping w jednym raporcie"
+description:
+  en: "Collects per-hop loss and latency in a single report run."
+  pl: "Zbiera utratę pakietów i opóźnienie na każdym skoku w jednym raporcie."
+risk_level: low
+requires_scope: true
+profiles:
+  report:
+    description: { en: "Three cycles, report mode, numeric hops.", pl: "Trzy cykle, tryb raportu, skoki numeryczne." }
+    args: ["--report", "--report-cycles", "3", "-n", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

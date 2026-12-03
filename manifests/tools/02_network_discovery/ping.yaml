@@ -1,0 +1,19 @@
+id: ping
+binary: ping
+category: network-discovery
+phase: 1
+name:
+  en: "ping — ICMP reachability check"
+  pl: "ping — kontrola osiągalności przez ICMP"
+description:
+  en: "Sends four ICMP echo requests and prints loss and round-trip times."
+  pl: "Wysyła cztery żądania ICMP echo i wypisuje utratę oraz czasy odpowiedzi."
+risk_level: low
+requires_scope: true
+profiles:
+  echo:
+    description: { en: "Four echo requests, two-second wait.", pl: "Cztery żądania echo, dwie sekundy oczekiwania." }
+    args: ["-c", "4", "-W", "2", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 60

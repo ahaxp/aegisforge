@@ -1,0 +1,19 @@
+id: snmpbulkwalk
+binary: snmpbulkwalk
+category: network-discovery
+phase: 3
+name:
+  en: "snmpbulkwalk — bulk SNMP tree walk"
+  pl: "snmpbulkwalk — zbiorcze przejście drzewa SNMP"
+description:
+  en: "Walks the SNMP tree with GetBulk requests, much faster than snmpwalk."
+  pl: "Przechodzi drzewo SNMP żądaniami GetBulk, znacznie szybciej niż snmpwalk."
+risk_level: medium
+requires_scope: true
+profiles:
+  public_v2c:
+    description: { en: "SNMPv2c with the default 'public' community.", pl: "SNMPv2c z domyślną społecznością 'public'." }
+    args: ["-v2c", "-c", "public", "-t", "2", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

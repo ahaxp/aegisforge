@@ -1,0 +1,20 @@
+id: onesixtyone
+binary: onesixtyone
+category: network-discovery
+phase: 3
+name:
+  en: "onesixtyone — SNMP community string scanner"
+  pl: "onesixtyone — skaner ciągów społeczności SNMP"
+description:
+  en: "Tries a wordlist of community strings and reports the ones the host accepts."
+  pl: "Próbuje listę ciągów społeczności i raportuje te, które host akceptuje."
+risk_level: medium
+requires_scope: true
+profiles:
+  wordlist:
+    description: { en: "Community strings from a wordlist.", pl: "Ciągi społeczności z listy słów." }
+    args: ["-c", "{wordlist}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 600

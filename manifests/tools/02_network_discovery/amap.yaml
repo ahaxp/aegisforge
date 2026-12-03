@@ -1,0 +1,19 @@
+id: amap
+binary: amap
+category: network-discovery
+phase: 2
+name:
+  en: "amap — application protocol fingerprinting"
+  pl: "amap — odcisk protokołu aplikacji"
+description:
+  en: "Identifies the protocol behind an open port by sending trigger packets."
+  pl: "Rozpoznaje protokół za otwartym portem, wysyłając pakiety wyzwalające."
+risk_level: medium
+requires_scope: true
+profiles:
+  http:
+    description: { en: "Protocol identification on port 80.", pl: "Identyfikacja protokołu na porcie 80." }
+    args: ["-b", "{target}", "80"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

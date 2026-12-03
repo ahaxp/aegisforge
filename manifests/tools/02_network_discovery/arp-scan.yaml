@@ -1,0 +1,19 @@
+id: arp-scan
+binary: arp-scan
+category: network-discovery
+phase: 1
+name:
+  en: "arp-scan — local network host discovery over ARP"
+  pl: "arp-scan — odkrywanie hostów w sieci lokalnej po ARP"
+description:
+  en: "Sends ARP requests for a network and lists the hosts that answer, with vendor."
+  pl: "Wysyła żądania ARP do sieci i wypisuje odpowiadające hosty wraz z producentem."
+risk_level: low
+requires_scope: true
+profiles:
+  network:
+    description: { en: "Quiet ARP sweep of one network.", pl: "Cichy przegląd ARP jednej sieci." }
+    args: ["-q", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

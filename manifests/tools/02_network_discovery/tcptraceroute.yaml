@@ -1,0 +1,19 @@
+id: tcptraceroute
+binary: tcptraceroute
+category: network-discovery
+phase: 1
+name:
+  en: "tcptraceroute — path discovery over TCP"
+  pl: "tcptraceroute — odkrywanie trasy po TCP"
+description:
+  en: "Traces the path to a host with TCP SYN packets, which pass most filters."
+  pl: "Śledzi trasę do hosta pakietami TCP SYN, które przechodzą większość filtrów."
+risk_level: low
+requires_scope: true
+profiles:
+  https:
+    description: { en: "Trace to port 443, numeric output.", pl: "Trasa do portu 443, wynik numeryczny." }
+    args: ["-n", "{target}", "443"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

@@ -1,0 +1,19 @@
+id: unicornscan
+binary: unicornscan
+category: network-discovery
+phase: 1
+name:
+  en: "unicornscan — asynchronous TCP/UDP port scanner"
+  pl: "unicornscan — asynchroniczny skaner portów TCP/UDP"
+description:
+  en: "Sends asynchronous probes and reports open TCP ports and UDP responses."
+  pl: "Wysyła asynchroniczne sondy i raportuje otwarte porty TCP oraz odpowiedzi UDP."
+risk_level: medium
+requires_scope: true
+profiles:
+  tcp:
+    description: { en: "TCP scan with immediate reporting.", pl: "Skan TCP z natychmiastowym raportowaniem." }
+    args: ["-I", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

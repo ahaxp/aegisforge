@@ -1,0 +1,23 @@
+id: fping
+binary: fping
+category: network-discovery
+phase: 1
+name:
+  en: "fping — ICMP sweep across a network"
+  pl: "fping — przegląd ICMP w sieci"
+description:
+  en: "Pings hosts in parallel and prints only the addresses that answer."
+  pl: "Pinguje hosty równolegle i wypisuje tylko te adresy, które odpowiadają."
+risk_level: low
+requires_scope: true
+default_profile: alive
+profiles:
+  alive:
+    description: { en: "Reachable addresses of the whole range.", pl: "Osiągalne adresy całego zakresu." }
+    args: ["-a", "-g", "{target}"]
+  counts:
+    description: { en: "Per-host counters for a single address or range.", pl: "Liczniki dla jednego adresu lub zakresu." }
+    args: ["-c", "3", "-g", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

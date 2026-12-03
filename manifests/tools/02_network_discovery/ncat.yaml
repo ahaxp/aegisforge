@@ -1,0 +1,23 @@
+id: ncat
+binary: ncat
+category: network-discovery
+phase: 2
+name:
+  en: "ncat — netcat from the nmap suite"
+  pl: "ncat — netcat z pakietu nmap"
+description:
+  en: "Probes one TCP or UDP port and prints the reply, with TLS support if asked."
+  pl: "Sonduje jeden port TCP lub UDP i wypisuje odpowiedź, z obsługą TLS na żądanie."
+risk_level: low
+requires_scope: true
+default_profile: tcp443
+profiles:
+  tcp443:
+    description: { en: "Verbose zero-I/O probe of port 443.", pl: "Szczegółowa sonda zero-I/O portu 443." }
+    args: ["-zv", "{target}", "443"]
+  udp53:
+    description: { en: "UDP probe of port 53.", pl: "Sonda UDP portu 53." }
+    args: ["-zuv", "{target}", "53"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 60

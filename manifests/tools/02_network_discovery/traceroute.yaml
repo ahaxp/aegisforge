@@ -1,0 +1,19 @@
+id: traceroute
+binary: traceroute
+category: network-discovery
+phase: 1
+name:
+  en: "traceroute — ICMP/UDP path discovery"
+  pl: "traceroute — odkrywanie trasy ICMP/UDP"
+description:
+  en: "Prints the routers between this host and the target, without name lookups."
+  pl: "Wypisuje routery między tym hostem a celem, bez rozwiązywania nazw."
+risk_level: low
+requires_scope: true
+profiles:
+  numeric:
+    description: { en: "Twenty hops, numeric addresses only.", pl: "Dwadzieścia skoków, tylko adresy numeryczne." }
+    args: ["-n", "-m", "20", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

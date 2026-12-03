@@ -1,0 +1,19 @@
+id: ike-scan
+binary: ike-scan
+category: network-discovery
+phase: 3
+name:
+  en: "ike-scan — IKE/IPsec VPN discovery"
+  pl: "ike-scan — odkrywanie VPN IKE/IPsec"
+description:
+  en: "Finds IKE gateways, their vendor identifiers and the transforms they accept."
+  pl: "Znajduje bramy IKE, ich identyfikatory producenta i akceptowane transformacje."
+risk_level: medium
+requires_scope: true
+profiles:
+  fingerprint:
+    description: { en: "Aggressive mode fingerprint with vendor IDs.", pl: "Odcisk trybu agresywnego z identyfikatorami producenta." }
+    args: ["-M", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

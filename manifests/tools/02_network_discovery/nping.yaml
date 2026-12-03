@@ -1,0 +1,19 @@
+id: nping
+binary: nping
+category: network-discovery
+phase: 2
+name:
+  en: "nping — packet generation from the nmap suite"
+  pl: "nping — generowanie pakietów z pakietu nmap"
+description:
+  en: "Sends TCP probes to a port and prints round-trip times and responses."
+  pl: "Wysyła sondy TCP do portu i wypisuje czasy odpowiedzi oraz reakcje."
+risk_level: medium
+requires_scope: true
+profiles:
+  tcp80:
+    description: { en: "Three TCP probes to port 80.", pl: "Trzy sondy TCP do portu 80." }
+    args: ["--tcp", "-p", "80", "-c", "3", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

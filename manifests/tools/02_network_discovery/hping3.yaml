@@ -1,0 +1,19 @@
+id: hping3
+binary: hping3
+category: network-discovery
+phase: 2
+name:
+  en: "hping3 — hand-crafted TCP/IP probes"
+  pl: "hping3 — ręcznie budowane sondy TCP/IP"
+description:
+  en: "Sends TCP SYN probes to one port to test filtering and reachability."
+  pl: "Wysyła sondy TCP SYN do jednego portu, aby sprawdzić filtrowanie i osiągalność."
+risk_level: medium
+requires_scope: true
+profiles:
+  syn80:
+    description: { en: "Three SYN probes to port 80.", pl: "Trzy sondy SYN do portu 80." }
+    args: ["-c", "3", "-S", "-p", "80", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 120

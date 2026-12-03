@@ -1,0 +1,19 @@
+id: arping
+binary: arping
+category: network-discovery
+phase: 1
+name:
+  en: "arping — ARP request to one address"
+  pl: "arping — żądanie ARP do jednego adresu"
+description:
+  en: "Confirms that a host is live on the local segment and prints its MAC address."
+  pl: "Potwierdza, że host jest aktywny w segmencie lokalnym, i wypisuje jego adres MAC."
+risk_level: low
+requires_scope: true
+profiles:
+  count:
+    description: { en: "Three ARP requests.", pl: "Trzy żądania ARP." }
+    args: ["-c", "3", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 60

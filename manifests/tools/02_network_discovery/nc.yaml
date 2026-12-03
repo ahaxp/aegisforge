@@ -1,0 +1,23 @@
+id: nc
+binary: nc
+category: network-discovery
+phase: 2
+name:
+  en: "netcat — TCP/UDP connect probes"
+  pl: "netcat — sondy połączeń TCP/UDP"
+description:
+  en: "Checks whether a TCP port accepts a connection and prints the banner."
+  pl: "Sprawdza, czy port TCP przyjmuje połączenie, i wypisuje baner."
+risk_level: low
+requires_scope: true
+default_profile: https
+profiles:
+  https:
+    description: { en: "Zero-I/O probe of port 443 with a short timeout.", pl: "Sonda zero-I/O portu 443 z krótkim limitem czasu." }
+    args: ["-z", "-v", "-w", "3", "{target}", "443"]
+  smtp:
+    description: { en: "Zero-I/O probe of port 25 for a mail banner.", pl: "Sonda zero-I/O portu 25 po baner poczty." }
+    args: ["-z", "-v", "-w", "3", "{target}", "25"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 60

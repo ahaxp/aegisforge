@@ -1,0 +1,19 @@
+id: dmitry
+binary: dmitry
+category: network-discovery
+phase: 2
+name:
+  en: "DMitry — port scan and host information"
+  pl: "DMitry — skan portów i informacje o hoście"
+description:
+  en: "Scans the default ports of a host and prints whois and banner information."
+  pl: "Skanuje domyślne porty hosta i wypisuje informacje whois oraz banery."
+risk_level: medium
+requires_scope: true
+profiles:
+  ports:
+    description: { en: "Port scan of the host.", pl: "Skan portów hosta." }
+    args: ["-p", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300
