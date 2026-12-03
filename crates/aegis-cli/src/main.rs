@@ -9,7 +9,6 @@ mod app;
 mod cli;
 mod commands;
 mod error;
-mod report;
 mod style;
 mod tui;
 

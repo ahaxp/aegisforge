@@ -48,7 +48,8 @@ aegisforge/
 │   ├── aegis-core/             # scope guard, runner, registry, workflows, i18n
 │   ├── aegis-db/               # embedded store: schema, repositories, stats
 │   ├── aegis-pcap/             # native PCAP/PCAPNG reader
-│   └── aegis-parsers/          # Nmap XML, JSON-lines + tshark parsers
+│   ├── aegis-parsers/          # Nmap XML, JSON-lines + tshark parsers
+│   └── aegis-report/           # bilingual Markdown/HTML reports
 ├── manifests/                  # declarative tool definitions (YAML)
 │   ├── tools/                  # one file per tool, grouped by category
 │   └── workflows/              # multi-step pipelines

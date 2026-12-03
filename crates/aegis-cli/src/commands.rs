@@ -28,9 +28,9 @@ use crate::cli::{
     ToolsCommand, WorkflowCommand,
 };
 use crate::error::CliError;
-use crate::report::{render_html, render_markdown, ReportData};
 use crate::style;
 use crate::tui;
+use aegis_report::{render_html, render_markdown, ReportData};
 
 /// Prefix stored in `ToolRun::error` when `allow_binaries` refuses a tool.
 const ALLOW_LIST_REFUSAL: &str = "allow_binaries:";

@@ -9,6 +9,7 @@ dependencies = [
  "aegis-core",
  "aegis-db",
  "aegis-parsers",
+ "aegis-report",
  "chrono",
  "clap",
  "crossterm",
@@ -66,6 +67,15 @@ dependencies = [
  "chrono",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "aegis-report"
+version = "1.0.0"
+dependencies = [
+ "aegis-core",
+ "aegis-db",
+ "chrono",
 ]
 
 [[package]]

@@ -30,12 +30,13 @@ from the original v1.0 design notes.
 | `aegis-db` | Embedded transactional store: schema version, repository API, deduplication, engagement statistics |
 | `aegis-pcap` | Native PCAP/PCAPNG reader: packet and byte counts, transport mix, top talkers, DNS questions and cleartext HTTP requests |
 | `aegis-parsers` | Normalizers for Nmap XML, httpx/nuclei/ffuf JSON and tshark `-T ek` output |
-| `aegis-cli` | `aegis` binary: clap command surface, command implementations, Markdown/HTML reports, ratatui dashboard |
+| `aegis-report` | Bilingual (PL/EN/PL-EN) Markdown and HTML engagement reports rendered from a store snapshot |
+| `aegis-cli` | `aegis` binary: clap command surface, command implementations, ratatui dashboard |
 
 Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
-`aegis-parsers`, `aegis-pcap`), `aegis-parsers` → (`aegis-core`,
-`aegis-pcap`) and `aegis-db` → `aegis-core`. No crate in the workspace
-depends on the CLI.
+`aegis-parsers`, `aegis-pcap`, `aegis-report`), `aegis-parsers` →
+(`aegis-core`, `aegis-pcap`), `aegis-report` → (`aegis-core`, `aegis-db`) and
+`aegis-db` → `aegis-core`. No crate in the workspace depends on the CLI.
 
 ## Safety model
 

@@ -1,0 +1,17 @@
+[package]
+name = "aegis-report"
+description = "Bilingual (PL/EN) Markdown and HTML engagement reports rendered from the store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+aegis-core.workspace = true
+aegis-db.workspace = true
+chrono.workspace = true
+
+[lints]
+workspace = true

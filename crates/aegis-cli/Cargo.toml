@@ -16,6 +16,7 @@ path = "src/main.rs"
 aegis-core.workspace = true
 aegis-db.workspace = true
 aegis-parsers.workspace = true
+aegis-report.workspace = true
 
 clap.workspace = true
 serde.workspace = true
