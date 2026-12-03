@@ -1,0 +1,20 @@
+id: tflint
+binary: tflint
+category: cloud
+phase: 3
+name:
+  en: "TFLint — Terraform linter with cloud rules"
+  pl: "TFLint — linter Terraform z regułami chmur"
+description:
+  en: "Lints a Terraform directory and reports deprecated and invalid arguments."
+  pl: "Lintuje katalog Terraform i raportuje przestarzałe oraz błędne argumenty."
+risk_level: low
+requires_scope: false
+profiles:
+  directory:
+    description: { en: "Lint one module directory.", pl: "Lintuj katalog jednego modułu." }
+    args: ["--chdir", "{target}", "--no-color"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

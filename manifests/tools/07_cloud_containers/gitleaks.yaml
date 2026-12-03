@@ -1,0 +1,20 @@
+id: gitleaks
+binary: gitleaks
+category: cloud
+phase: 3
+name:
+  en: "gitleaks — secrets in a repository"
+  pl: "gitleaks — sekrety w repozytorium"
+description:
+  en: "Scans a repository for committed credentials without sending data anywhere."
+  pl: "Skanuje repozytorium pod kątem zatwierdzonych poświadczeń, bez wysyłania danych."
+risk_level: low
+requires_scope: false
+profiles:
+  directory:
+    description: { en: "Scan one repository directory.", pl: "Skanuj katalog jednego repozytorium." }
+    args: ["detect", "--source", "{target}", "--no-banner", "--redact"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

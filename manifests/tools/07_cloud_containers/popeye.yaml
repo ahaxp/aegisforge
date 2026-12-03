@@ -1,0 +1,18 @@
+id: popeye
+binary: popeye
+category: cloud
+phase: 3
+name:
+  en: "Popeye — live cluster sanitizer"
+  pl: "Popeye — kontroler żywego klastra"
+description:
+  en: "Reports unused resources, missing probes and dangling references in a cluster."
+  pl: "Raportuje nieużywane zasoby, brakujące sondy i wiszące referencje w klastrze."
+risk_level: low
+requires_scope: false
+profiles:
+  json:
+    description: { en: "JSON report for the current namespace.", pl: "Raport JSON dla bieżącej przestrzeni nazw." }
+    args: ["-o", "json"]
+output: { format: text }
+timeout_secs: 600

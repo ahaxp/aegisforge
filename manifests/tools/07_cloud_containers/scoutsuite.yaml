@@ -1,0 +1,18 @@
+id: scoutsuite
+binary: scout
+category: cloud
+phase: 3
+name:
+  en: "ScoutSuite — multi-cloud configuration audit"
+  pl: "ScoutSuite — audyt konfiguracji wielu chmur"
+description:
+  en: "Collects cloud configuration with existing credentials and writes an HTML report."
+  pl: "Zbiera konfigurację chmury z istniejących poświadczeń i zapisuje raport HTML."
+risk_level: low
+requires_scope: false
+profiles:
+  aws:
+    description: { en: "AWS ruleset, no browser opened.", pl: "Zestaw reguł AWS, bez otwierania przeglądarki." }
+    args: ["aws", "--no-browser"]
+output: { format: text }
+timeout_secs: 3600

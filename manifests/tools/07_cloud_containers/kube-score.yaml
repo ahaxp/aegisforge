@@ -1,0 +1,20 @@
+id: kube-score
+binary: kube-score
+category: cloud
+phase: 3
+name:
+  en: "kube-score — static manifest review"
+  pl: "kube-score — statyczny przegląd manifestu"
+description:
+  en: "Scores workload manifests offline against a fixed set of checks."
+  pl: "Ocenia manifesty obciążeń offline według ustalonego zestawu kontroli."
+risk_level: low
+requires_scope: false
+profiles:
+  score:
+    description: { en: "Score one manifest file.", pl: "Oceń jeden plik manifestu." }
+    args: ["score", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 120

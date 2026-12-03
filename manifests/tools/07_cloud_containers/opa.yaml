@@ -1,0 +1,20 @@
+id: opa
+binary: opa
+category: cloud
+phase: 3
+name:
+  en: "OPA — evaluate Rego policies"
+  pl: "OPA — ocena polityk Rego"
+description:
+  en: "Loads a policy directory and evaluates the document root against it."
+  pl: "Wczytuje katalog polityk i ocenia względem nich korzeń dokumentu."
+risk_level: low
+requires_scope: false
+profiles:
+  eval:
+    description: { en: "Evaluate data from the target directory.", pl: "Oceń dane z katalogu celu." }
+    args: ["eval", "-d", "{target}", "data"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

@@ -1,0 +1,21 @@
+id: kics
+binary: kics
+category: cloud
+phase: 3
+name:
+  en: "KICS — infrastructure as code queries"
+  pl: "KICS — zapytania do infrastruktury jako kodu"
+description:
+  en: "Runs the built-in query set over Terraform, Kubernetes and Docker files."
+  pl: "Uruchamia wbudowany zestaw zapytań na plikach Terraform, Kubernetesa i Dockera."
+risk_level: low
+requires_scope: false
+profiles:
+  scan:
+    description: { en: "JSON results for one directory.", pl: "Wyniki JSON dla jednego katalogu." }
+    args: ["scan", "-p", "{target}", "--no-progress", "-o", "{output}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 1800

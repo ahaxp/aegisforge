@@ -1,0 +1,20 @@
+id: gcpbucketbrute
+binary: gcpbucketbrute.py
+category: cloud
+phase: 3
+name:
+  en: "GCPBucketBrute — Google Cloud storage discovery"
+  pl: "GCPBucketBrute — odkrywanie magazynu Google Cloud"
+description:
+  en: "Derives bucket names from a keyword and reports which ones exist."
+  pl: "Wyprowadza nazwy bucketów ze słowa kluczowego i raportuje istniejące."
+risk_level: low
+requires_scope: false
+profiles:
+  keyword:
+    description: { en: "Candidate names for one keyword.", pl: "Kandydaci nazw dla jednego słowa kluczowego." }
+    args: ["-k", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

@@ -1,0 +1,20 @@
+id: checkov
+binary: checkov
+category: cloud
+phase: 3
+name:
+  en: "Checkov — infrastructure as code checks"
+  pl: "Checkov — kontrole infrastruktury jako kodu"
+description:
+  en: "Scans Terraform, Kubernetes and CloudFormation files for misconfiguration."
+  pl: "Skanuje pliki Terraform, Kubernetesa i CloudFormation pod kątem błędów konfiguracji."
+risk_level: low
+requires_scope: false
+profiles:
+  directory:
+    description: { en: "Scan a directory and print JSON.", pl: "Skanuj katalog i wypisz JSON." }
+    args: ["-d", "{target}", "-o", "json", "--compact"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 1800

@@ -1,0 +1,21 @@
+id: skopeo
+binary: skopeo
+category: cloud
+phase: 3
+name:
+  en: "skopeo — inspect images in a registry"
+  pl: "skopeo — inspekcja obrazów w rejestrze"
+description:
+  en: "Inspects a remote image: layers, labels, digest and architecture."
+  pl: "Sprawdza zdalny obraz: warstwy, etykiety, digest i architekturę."
+install: { apt: skopeo, brew: skopeo, pacman: skopeo }
+risk_level: low
+requires_scope: false
+profiles:
+  inspect:
+    description: { en: "Remote inspection, no local copy.", pl: "Zdalna inspekcja, bez lokalnej kopii." }
+    args: ["inspect", "--no-tags", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

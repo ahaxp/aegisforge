@@ -1,0 +1,20 @@
+id: syft
+binary: syft
+category: cloud
+phase: 3
+name:
+  en: "Syft — software bill of materials"
+  pl: "Syft — spis oprogramowania (SBOM)"
+description:
+  en: "Inventories the packages inside an image or directory as JSON."
+  pl: "Inwentaryzuje pakiety wewnątrz obrazu lub katalogu jako JSON."
+risk_level: low
+requires_scope: false
+profiles:
+  json:
+    description: { en: "Package inventory as JSON lines.", pl: "Spis pakietów jako linie JSON." }
+    args: ["{target}", "-o", "json", "-q"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

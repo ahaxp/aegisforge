@@ -1,0 +1,18 @@
+id: prowler
+binary: prowler
+category: cloud
+phase: 3
+name:
+  en: "Prowler — AWS security assessment"
+  pl: "Prowler — ocena bezpieczeństwa AWS"
+description:
+  en: "Runs the AWS checks with the credentials configured for the account."
+  pl: "Uruchamia kontrole AWS z poświadczeniami skonfigurowanymi dla konta."
+risk_level: low
+requires_scope: false
+profiles:
+  aws:
+    description: { en: "Every AWS check, JSON output mode.", pl: "Wszystkie kontrole AWS, tryb wyjścia JSON." }
+    args: ["aws", "-M", "json"]
+output: { format: text }
+timeout_secs: 7200

@@ -1,0 +1,25 @@
+id: trivy
+binary: trivy
+category: cloud
+phase: 3
+name:
+  en: "Trivy — image, filesystem and config scanner"
+  pl: "Trivy — skaner obrazów, systemu plików i konfiguracji"
+description:
+  en: "Scans a container image or a directory for CVEs, secrets and misconfiguration."
+  pl: "Skanuje obraz kontenera lub katalog pod kątem CVE, sekretów i błędów konfiguracji."
+risk_level: low
+requires_scope: false
+default_profile: image
+profiles:
+  image:
+    description: { en: "Remote image reference, JSON report.", pl: "Zdalna referencja obrazu, raport JSON." }
+    args: ["image", "--quiet", "--format", "json", "--output", "{output}", "{target}"]
+  filesystem:
+    description: { en: "Local directory or lockfile, JSON report.", pl: "Lokalny katalog lub lockfile, raport JSON." }
+    args: ["fs", "--quiet", "--format", "json", "--output", "{output}", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 1800

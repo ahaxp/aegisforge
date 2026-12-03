@@ -1,0 +1,20 @@
+id: hadolint
+binary: hadolint
+category: cloud
+phase: 3
+name:
+  en: "hadolint — Dockerfile best-practice linter"
+  pl: "hadolint — linter dobrych praktyk Dockerfile"
+description:
+  en: "Checks a Dockerfile for pinned versions, extra packages and root users."
+  pl: "Sprawdza Dockerfile pod kątem przypiętych wersji, zbędnych pakietów i użytkownika root."
+risk_level: low
+requires_scope: false
+profiles:
+  dockerfile:
+    description: { en: "Lint one Dockerfile with JSON output.", pl: "Lintuj jeden Dockerfile z wyjściem JSON." }
+    args: ["--format", "json", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 120

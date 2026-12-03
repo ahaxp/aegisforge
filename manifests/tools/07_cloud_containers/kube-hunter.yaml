@@ -1,0 +1,20 @@
+id: kube-hunter
+binary: kube-hunter
+category: cloud
+phase: 3
+name:
+  en: "kube-hunter — Kubernetes exposure checks"
+  pl: "kube-hunter — kontrola ekspozycji Kubernetesa"
+description:
+  en: "Probes a remote Kubernetes API for anonymous access and known exposures."
+  pl: "Bada zdalne API Kubernetesa pod kątem anonimowego dostępu i znanych ekspozycji."
+risk_level: medium
+requires_scope: true
+profiles:
+  remote:
+    description: { en: "Remote cluster scan with a JSON report.", pl: "Zdalny skan klastra z raportem JSON." }
+    args: ["--remote", "{target}", "--report", "json"]
+placeholders:
+  target: { kind: scope_target, required: true }
+output: { format: text }
+timeout_secs: 900

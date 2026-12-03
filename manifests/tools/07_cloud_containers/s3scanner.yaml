@@ -1,0 +1,20 @@
+id: s3scanner
+binary: s3scanner
+category: cloud
+phase: 3
+name:
+  en: "s3scanner — bucket permission check"
+  pl: "s3scanner — kontrola uprawnień bucketu"
+description:
+  en: "Checks whether an S3 bucket exists and allows listing, read or write."
+  pl: "Sprawdza, czy bucket S3 istnieje i pozwala na listowanie, odczyt lub zapis."
+risk_level: low
+requires_scope: false
+profiles:
+  bucket:
+    description: { en: "Permission check for one bucket name.", pl: "Kontrola uprawnień jednej nazwy bucketu." }
+    args: ["scan", "--bucket", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 120

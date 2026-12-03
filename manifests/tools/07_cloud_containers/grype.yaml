@@ -1,0 +1,21 @@
+id: grype
+binary: grype
+category: cloud
+phase: 3
+name:
+  en: "Grype — image and directory vulnerability match"
+  pl: "Grype — dopasowanie podatności obrazu i katalogu"
+description:
+  en: "Matches an image or a directory against vulnerability databases and writes JSON."
+  pl: "Dopasowuje obraz lub katalog do baz podatności i zapisuje JSON."
+risk_level: low
+requires_scope: false
+profiles:
+  json:
+    description: { en: "JSON findings for one image or directory.", pl: "Znaleziska JSON dla obrazu lub katalogu." }
+    args: ["{target}", "-o", "json", "--file", "{output}"]
+placeholders:
+  target: { kind: value, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 1800

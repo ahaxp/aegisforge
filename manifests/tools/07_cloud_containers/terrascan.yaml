@@ -1,0 +1,20 @@
+id: terrascan
+binary: terrascan
+category: cloud
+phase: 3
+name:
+  en: "Terrascan — infrastructure as code policy scan"
+  pl: "Terrascan — skan polityk infrastruktury jako kodu"
+description:
+  en: "Applies built-in policies to Terraform and Kubernetes files in a directory."
+  pl: "Stosuje wbudowane polityki do plików Terraform i Kubernetesa w katalogu."
+risk_level: low
+requires_scope: false
+profiles:
+  scan:
+    description: { en: "JSON findings for one directory.", pl: "Znaleziska JSON dla jednego katalogu." }
+    args: ["scan", "-d", "{target}", "-o", "json"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 900

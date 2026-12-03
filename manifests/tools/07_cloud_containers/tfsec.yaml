@@ -1,0 +1,20 @@
+id: tfsec
+binary: tfsec
+category: cloud
+phase: 3
+name:
+  en: "tfsec — Terraform security checks"
+  pl: "tfsec — kontrole bezpieczeństwa Terraform"
+description:
+  en: "Reviews Terraform code for public buckets, open rules and weak defaults."
+  pl: "Przegląda kod Terraform pod kątem publicznych bucketów, otwartych reguł i słabych domyślnych ustawień."
+risk_level: low
+requires_scope: false
+profiles:
+  directory:
+    description: { en: "Scan one Terraform directory.", pl: "Skanuj jeden katalog Terraform." }
+    args: ["{target}", "--no-color"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

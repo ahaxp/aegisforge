@@ -1,0 +1,18 @@
+id: polaris
+binary: polaris
+category: cloud
+phase: 3
+name:
+  en: "Polaris — cluster best-practice audit"
+  pl: "Polaris — audyt dobrych praktyk klastra"
+description:
+  en: "Audits the current cluster against the built-in best-practice checks."
+  pl: "Audytuje bieżący klaster według wbudowanych dobrych praktyk."
+risk_level: low
+requires_scope: false
+profiles:
+  audit:
+    description: { en: "Audit the current context as JSON.", pl: "Zaudytuj bieżący kontekst jako JSON." }
+    args: ["audit", "--format", "json"]
+output: { format: text }
+timeout_secs: 900

@@ -1,0 +1,18 @@
+id: kubeaudit
+binary: kubeaudit
+category: cloud
+phase: 3
+name:
+  en: "kubeaudit — workload hardening checks"
+  pl: "kubeaudit — kontrole utwardzenia obciążeń"
+description:
+  en: "Checks running workloads for privileged containers and missing limits."
+  pl: "Sprawdza działające obciążenia pod kątem uprzywilejowanych kontenerów i braku limitów."
+risk_level: low
+requires_scope: false
+profiles:
+  all:
+    description: { en: "Every audit against the current context.", pl: "Wszystkie kontrole w bieżącym kontekście." }
+    args: ["all"]
+output: { format: text }
+timeout_secs: 600

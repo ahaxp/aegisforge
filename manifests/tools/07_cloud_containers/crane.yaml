@@ -1,0 +1,20 @@
+id: crane
+binary: crane
+category: cloud
+phase: 3
+name:
+  en: "crane — registry manifest and config reader"
+  pl: "crane — odczyt manifestu i konfiguracji rejestru"
+description:
+  en: "Reads image manifests and configs from a registry without a Docker daemon."
+  pl: "Czyta manifesty i konfiguracje obrazów z rejestru bez demona Dockera."
+risk_level: low
+requires_scope: false
+profiles:
+  manifest:
+    description: { en: "Manifest of one image reference.", pl: "Manifest jednej referencji obrazu." }
+    args: ["manifest", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

@@ -1,0 +1,20 @@
+id: kubesec
+binary: kubesec
+category: cloud
+phase: 3
+name:
+  en: "kubesec — security score for a manifest"
+  pl: "kubesec — ocena bezpieczeństwa manifestu"
+description:
+  en: "Scores one Kubernetes manifest and names the controls that failed."
+  pl: "Ocenia jeden manifest Kubernetesa i nazywa niespełnione mechanizmy kontroli."
+risk_level: low
+requires_scope: false
+profiles:
+  scan:
+    description: { en: "JSON score for one manifest file.", pl: "Ocena JSON jednego pliku manifestu." }
+    args: ["scan", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 120

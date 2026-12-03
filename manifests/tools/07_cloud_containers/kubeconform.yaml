@@ -1,0 +1,20 @@
+id: kubeconform
+binary: kubeconform
+category: cloud
+phase: 3
+name:
+  en: "kubeconform — schema validation for manifests"
+  pl: "kubeconform — walidacja schematu manifestów"
+description:
+  en: "Validates Kubernetes manifests against their JSON schemas offline."
+  pl: "Waliduje manifesty Kubernetesa względem ich schematów JSON offline."
+risk_level: low
+requires_scope: false
+profiles:
+  strict:
+    description: { en: "Strict mode, one manifest or directory.", pl: "Tryb ścisły, jeden manifest lub katalog." }
+    args: ["-strict", "-summary", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

@@ -1,0 +1,18 @@
+id: kube-bench
+binary: kube-bench
+category: cloud
+phase: 3
+name:
+  en: "kube-bench — CIS Kubernetes benchmark"
+  pl: "kube-bench — benchmark CIS dla Kubernetesa"
+description:
+  en: "Checks the local node and its control-plane files against the CIS benchmark."
+  pl: "Sprawdza lokalny węzeł i pliki płaszczyzny sterowania według benchmarku CIS."
+risk_level: low
+requires_scope: false
+profiles:
+  json:
+    description: { en: "JSON results for every CIS section.", pl: "Wyniki JSON dla wszystkich sekcji CIS." }
+    args: ["--json"]
+output: { format: text }
+timeout_secs: 600

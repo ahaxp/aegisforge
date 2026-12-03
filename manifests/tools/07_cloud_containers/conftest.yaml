@@ -1,0 +1,20 @@
+id: conftest
+binary: conftest
+category: cloud
+phase: 3
+name:
+  en: "conftest — policy tests for configuration files"
+  pl: "conftest — testy polityk dla plików konfiguracji"
+description:
+  en: "Evaluates local policy files against Kubernetes and Terraform manifests."
+  pl: "Ocenia lokalne pliki polityk na manifestach Kubernetesa i Terraform."
+risk_level: low
+requires_scope: false
+profiles:
+  test:
+    description: { en: "Run the policies in the target directory.", pl: "Uruchom polityki w katalogu celu." }
+    args: ["test", "{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 300

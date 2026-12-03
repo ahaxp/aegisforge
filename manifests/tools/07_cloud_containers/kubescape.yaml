@@ -1,0 +1,18 @@
+id: kubescape
+binary: kubescape
+category: cloud
+phase: 3
+name:
+  en: "Kubescape — NSA and MITRE framework scan"
+  pl: "Kubescape — skan według NSA i MITRE"
+description:
+  en: "Scans the current cluster against the NSA framework and prints a score table."
+  pl: "Skanuje bieżący klaster według frameworku NSA i wypisuje tabelę ocen."
+risk_level: low
+requires_scope: false
+profiles:
+  nsa:
+    description: { en: "NSA framework against the current context.", pl: "Framework NSA w bieżącym kontekście." }
+    args: ["scan", "framework", "nsa"]
+output: { format: text }
+timeout_secs: 1800

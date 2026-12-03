@@ -1,0 +1,20 @@
+id: dive
+binary: dive
+category: cloud
+phase: 3
+name:
+  en: "dive — image layer and waste report"
+  pl: "dive — raport warstw i marnotrawstwa obrazu"
+description:
+  en: "Shows image layers, wasted space and the files each layer adds."
+  pl: "Pokazuje warstwy obrazu, zmarnowane miejsce i pliki dodane przez każdą warstwę."
+risk_level: low
+requires_scope: false
+profiles:
+  ci:
+    description: { en: "Non-interactive CI report.", pl: "Niekatowy raport CI." }
+    args: ["{target}", "--ci"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600

@@ -1,0 +1,20 @@
+id: dockle
+binary: dockle
+category: cloud
+phase: 3
+name:
+  en: "Dockle — container image best practices"
+  pl: "Dockle — dobre praktyki obrazu kontenera"
+description:
+  en: "Checks an image for secrets, setuid files and risky Dockerfile steps."
+  pl: "Sprawdza obraz pod kątem sekretów, plików setuid i ryzykownych kroków Dockerfile."
+risk_level: low
+requires_scope: false
+profiles:
+  image:
+    description: { en: "Scan one local image.", pl: "Skanuj jeden lokalny obraz." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: value, required: true }
+output: { format: text }
+timeout_secs: 600
