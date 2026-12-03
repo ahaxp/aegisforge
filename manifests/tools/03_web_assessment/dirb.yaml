@@ -1,0 +1,20 @@
+id: dirb
+binary: dirb
+category: web
+phase: 2
+name:
+  en: "DIRB — classic web content scanner"
+  pl: "DIRB — klasyczny skaner zawartości web"
+description:
+  en: "Requests a wordlist of paths against one directory level and prints the hits."
+  pl: "Odpytuje listę słów ścieżek na jednym poziomie katalogów i wypisuje trafienia."
+risk_level: low
+requires_scope: true
+profiles:
+  quiet:
+    description: { en: "Silent, non-recursive scan with a wordlist.", pl: "Cichy, nierekurencyjny skan z listą słów." }
+    args: ["{target}", "{wordlist}", "-S", "-r"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 1800

@@ -1,0 +1,21 @@
+id: skipfish
+binary: skipfish
+category: web
+phase: 2
+name:
+  en: "skipfish — active web crawl and dictionary check"
+  pl: "skipfish — aktywny crawl i słownikowa kontrola"
+description:
+  en: "Crawls a site with its own dictionary and writes a self-contained report."
+  pl: "Przeczesuje witrynę własnym słownikiem i zapisuje samodzielny raport."
+risk_level: medium
+requires_scope: true
+profiles:
+  report:
+    description: { en: "Crawl with the built-in dictionary, report directory.", pl: "Crawl z wbudowanym słownikiem, katalog raportu." }
+    args: ["-o", "{output}", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 3600

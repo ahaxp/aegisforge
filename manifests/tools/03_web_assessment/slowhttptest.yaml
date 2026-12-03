@@ -1,0 +1,19 @@
+id: slowhttptest
+binary: slowhttptest
+category: web
+phase: 3
+name:
+  en: "slowhttptest — slow HTTP denial-of-service probe"
+  pl: "slowhttptest — próba powolnego wyczerpania HTTP"
+description:
+  en: "Holds connections open slowly to check whether the server exhausts its workers."
+  pl: "Trzyma połączenia otwarte powoli, by sprawdzić, czy serwer wyczerpuje wątki."
+risk_level: high
+requires_scope: true
+profiles:
+  slowloris:
+    description: { en: "Slowloris mode with fifty connections.", pl: "Tryb slowloris z pięćdziesięcioma połączeniami." }
+    args: ["-u", "{target}", "-c", "50"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

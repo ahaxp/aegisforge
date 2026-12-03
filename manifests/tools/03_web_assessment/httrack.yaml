@@ -1,0 +1,21 @@
+id: httrack
+binary: httrack
+category: web
+phase: 2
+name:
+  en: "HTTrack — offline mirror of a site"
+  pl: "HTTrack — offline kopia witryny"
+description:
+  en: "Copies a site for offline review, so evidence stays available after the test."
+  pl: "Kopiuje witrynę do przeglądu offline, by dowody były dostępne po teście."
+risk_level: low
+requires_scope: true
+profiles:
+  mirror:
+    description: { en: "Mirror the site into the run directory.", pl: "Skopiuj witrynę do katalogu uruchomienia." }
+    args: ["{target}", "-O", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 1800

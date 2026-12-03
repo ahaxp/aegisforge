@@ -1,0 +1,19 @@
+id: xsser
+binary: xsser
+category: web
+phase: 3
+name:
+  en: "XSSer — cross-site scripting scanner"
+  pl: "XSSer — skaner cross-site scripting"
+description:
+  en: "Tests one URL for XSS with the automatic payload set."
+  pl: "Testuje jeden adres pod kątem XSS automatycznym zestawem payloadów."
+risk_level: medium
+requires_scope: true
+profiles:
+  auto:
+    description: { en: "Automatic payload and injection point selection.", pl: "Automatyczny wybór payloadu i punktu wstrzyknięcia." }
+    args: ["--url", "{target}", "--auto"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

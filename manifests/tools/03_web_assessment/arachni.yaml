@@ -1,0 +1,21 @@
+id: arachni
+binary: arachni
+category: web
+phase: 3
+name:
+  en: "Arachni — web application security scanner"
+  pl: "Arachni — skaner bezpieczeństwa aplikacji web"
+description:
+  en: "Scans one URL for injection, XSS, path traversal and misconfiguration."
+  pl: "Skanuje jeden adres pod kątem wstrzyknięć, XSS, przejść ścieżek i błędów konfiguracji."
+risk_level: medium
+requires_scope: true
+profiles:
+  report:
+    description: { en: "Default audit with a saved report.", pl: "Domyślny audyt z zapisanym raportem." }
+    args: ["{target}", "--report-save-path", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 3600

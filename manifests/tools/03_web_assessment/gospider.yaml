@@ -1,0 +1,19 @@
+id: gospider
+binary: gospider
+category: web
+phase: 2
+name:
+  en: "gospider — fast web spider"
+  pl: "gospider — szybki spider stron"
+description:
+  en: "Crawls a site in parallel and prints links, JavaScript files and forms."
+  pl: "Przeczesuje stronę równolegle i wypisuje linki, pliki JavaScript i formularze."
+risk_level: low
+requires_scope: true
+profiles:
+  crawl:
+    description: { en: "Depth two, five concurrent workers.", pl: "Głębokość dwa, pięć równoległych wątków." }
+    args: ["-s", "{target}", "-c", "5", "-d", "2"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

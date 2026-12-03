@@ -1,0 +1,23 @@
+id: droopescan
+binary: droopescan
+category: web
+phase: 2
+name:
+  en: "droopescan — Drupal, Joomla and SilverStripe scanner"
+  pl: "droopescan — skaner Drupala, Joomli i SilverStripe"
+description:
+  en: "Enumerates Drupal core versions, modules and themes on one site."
+  pl: "Enumeruje wersje rdzenia Drupala, moduły i motywy jednej witryny."
+risk_level: low
+requires_scope: true
+default_profile: drupal
+profiles:
+  drupal:
+    description: { en: "Drupal plugin and version enumeration.", pl: "Enumeracja wtyczek i wersji Drupala." }
+    args: ["scan", "drupal", "-u", "{target}"]
+  joomla:
+    description: { en: "The same scan for Joomla.", pl: "Ten sam skan dla Joomli." }
+    args: ["scan", "joomla", "-u", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

@@ -1,0 +1,21 @@
+id: zap-baseline
+binary: zap-baseline.py
+category: web
+phase: 2
+name:
+  en: "ZAP baseline scan — passive rules only"
+  pl: "ZAP baseline — tylko reguły pasywne"
+description:
+  en: "Runs ZAP's passive baseline rules without an attack, a safe first look."
+  pl: "Uruchamia pasywne reguły bazowe ZAP bez ataku, bezpieczny pierwszy rzut oka."
+risk_level: low
+requires_scope: true
+profiles:
+  passive:
+    description: { en: "Passive scan with an HTML report.", pl: "Skan pasywny z raportem HTML." }
+    args: ["-t", "{target}", "-r", "{output}", "-I"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 1800

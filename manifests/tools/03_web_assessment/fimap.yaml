@@ -1,0 +1,19 @@
+id: fimap
+binary: fimap
+category: web
+phase: 3
+name:
+  en: "fimap — local file inclusion scanner"
+  pl: "fimap — skaner lokalnego dołączania plików"
+description:
+  en: "Probes parameters for local file inclusion and reports the files it can read."
+  pl: "Bada parametry pod kątem lokalnego dołączania plików i raportuje czytelne pliki."
+risk_level: high
+requires_scope: true
+profiles:
+  url:
+    description: { en: "Test the parameters of one URL.", pl: "Przetestuj parametry jednego adresu." }
+    args: ["-u", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

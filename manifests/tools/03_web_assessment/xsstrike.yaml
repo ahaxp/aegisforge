@@ -1,0 +1,19 @@
+id: xsstrike
+binary: xsstrike
+category: web
+phase: 3
+name:
+  en: "XSStrike — XSS detection and payload generation"
+  pl: "XSStrike — detekcja XSS i generowanie payloadów"
+description:
+  en: "Crawls and fuzzes parameters for reflected and DOM cross-site scripting."
+  pl: "Przeczesuje i fuzzuje parametry pod kątem refleksyjnego i DOM-owego XSS."
+risk_level: medium
+requires_scope: true
+profiles:
+  crawl:
+    description: { en: "Crawl the URL and test every parameter.", pl: "Przeczesz adres i przetestuj każdy parametr." }
+    args: ["-u", "{target}", "--crawl"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

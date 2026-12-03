@@ -1,0 +1,19 @@
+id: eyewitness
+binary: EyeWitness.py
+category: web
+phase: 2
+name:
+  en: "EyeWitness — screenshots and server headers"
+  pl: "EyeWitness — zrzuty ekranu i nagłówki serwera"
+description:
+  en: "Captures a screenshot plus server headers for one URL, without prompting."
+  pl: "Zapisuje zrzut ekranu i nagłówki serwera dla jednego adresu, bez pytań."
+risk_level: low
+requires_scope: true
+profiles:
+  web:
+    description: { en: "Single URL, non-interactive.", pl: "Pojedynczy adres, bez interakcji." }
+    args: ["--web", "--single", "{target}", "--no-prompt"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

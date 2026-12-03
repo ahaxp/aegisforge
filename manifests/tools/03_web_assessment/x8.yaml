@@ -1,0 +1,20 @@
+id: x8
+binary: x8
+category: web
+phase: 2
+name:
+  en: "x8 — hidden parameter discovery"
+  pl: "x8 — odkrywanie ukrytych parametrów"
+description:
+  en: "Rust parameter discovery that compares responses to find reflected inputs."
+  pl: "Odkrywanie parametrów w Ruście, które porównuje odpowiedzi, by znaleźć odbijane wejścia."
+risk_level: low
+requires_scope: true
+profiles:
+  parameters:
+    description: { en: "Parameter names from a wordlist.", pl: "Nazwy parametrów z listy słów." }
+    args: ["-u", "{target}", "-w", "{wordlist}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 900

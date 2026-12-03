@@ -1,0 +1,21 @@
+id: arjun
+binary: arjun
+category: web
+phase: 2
+name:
+  en: "Arjun — HTTP parameter discovery"
+  pl: "Arjun — odkrywanie parametrów HTTP"
+description:
+  en: "Finds hidden query and body parameters by comparing responses to a baseline."
+  pl: "Znajduje ukryte parametry zapytań i ciała, porównując odpowiedzi z bazą odniesienia."
+risk_level: low
+requires_scope: true
+profiles:
+  get:
+    description: { en: "GET parameters, results written as text.", pl: "Parametry GET, wyniki zapisane jako tekst." }
+    args: ["-u", "{target}", "-oT", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 900

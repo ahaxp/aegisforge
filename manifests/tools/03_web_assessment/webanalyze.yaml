@@ -1,0 +1,19 @@
+id: webanalyze
+binary: webanalyze
+category: web
+phase: 2
+name:
+  en: "webanalyze — technology fingerprinting"
+  pl: "webanalyze — odcisk technologii"
+description:
+  en: "Matches a host against the Wappalyzer rules and reports the technologies found."
+  pl: "Porównuje host z regułami Wappalyzera i raportuje znalezione technologie."
+risk_level: low
+requires_scope: true
+profiles:
+  json:
+    description: { en: "One crawl level, JSON output.", pl: "Jeden poziom crawl, wyjście JSON." }
+    args: ["-host", "{target}", "-crawl", "1", "-output", "json"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300

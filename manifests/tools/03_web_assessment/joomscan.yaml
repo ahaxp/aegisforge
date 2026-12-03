@@ -1,0 +1,19 @@
+id: joomscan
+binary: joomscan
+category: web
+phase: 2
+name:
+  en: "JoomScan — Joomla vulnerability scanner"
+  pl: "JoomScan — skaner podatności Joomla"
+description:
+  en: "Fingerprints a Joomla site and lists components, versions and known issues."
+  pl: "Odciska witrynę Joomla i listuje komponenty, wersje oraz znane problemy."
+risk_level: medium
+requires_scope: true
+profiles:
+  enumerate:
+    description: { en: "Full enumeration of the site.", pl: "Pełna enumeracja witryny." }
+    args: ["-u", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

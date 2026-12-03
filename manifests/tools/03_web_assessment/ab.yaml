@@ -1,0 +1,19 @@
+id: ab
+binary: ab
+category: web
+phase: 3
+name:
+  en: "ab — ApacheBench load probe"
+  pl: "ab — próba obciążenia ApacheBench"
+description:
+  en: "Sends a fixed number of requests and reports latency and error counts."
+  pl: "Wysyła ustaloną liczbę żądań i raportuje opóźnienia oraz liczbę błędów."
+risk_level: medium
+requires_scope: true
+profiles:
+  light:
+    description: { en: "Fifty requests, five concurrent.", pl: "Pięćdziesiąt żądań, pięć równoległych." }
+    args: ["-n", "50", "-c", "5", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

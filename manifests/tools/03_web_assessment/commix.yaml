@@ -1,0 +1,19 @@
+id: commix
+binary: commix
+category: web
+phase: 3
+name:
+  en: "commix — command injection exploitation"
+  pl: "commix — wykorzystanie wstrzyknięcia poleceń"
+description:
+  en: "Tests parameters for OS command injection and, when found, offers a shell."
+  pl: "Testuje parametry pod kątem wstrzyknięcia poleceń systemowych i po trafieniu daje powłokę."
+risk_level: high
+requires_scope: true
+profiles:
+  scan:
+    description: { en: "Batch mode against one URL, no prompts.", pl: "Tryb wsadowy na jednym adresie, bez pytań." }
+    args: ["--url", "{target}", "--batch"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

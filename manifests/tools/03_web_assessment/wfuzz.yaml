@@ -1,0 +1,20 @@
+id: wfuzz
+binary: wfuzz
+category: web
+phase: 2
+name:
+  en: "Wfuzz — fuzzer for any HTTP position"
+  pl: "Wfuzz — fuzzer dowolnego miejsca w HTTP"
+description:
+  en: "Substitutes FUZZ with a wordlist in the URL and hides 404 responses."
+  pl: "Podstawia FUZZ z listy słów w adresie URL i ukrywa odpowiedzi 404."
+risk_level: low
+requires_scope: true
+profiles:
+  paths:
+    description: { en: "Path fuzzing, 404 responses hidden.", pl: "Fuzzowanie ścieżek, odpowiedzi 404 ukryte." }
+    args: ["-w", "{wordlist}", "--hc", "404", "{target}/FUZZ"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 1800

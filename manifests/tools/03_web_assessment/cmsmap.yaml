@@ -1,0 +1,19 @@
+id: cmsmap
+binary: cmsmap
+category: web
+phase: 2
+name:
+  en: "CMSmap — CMS fingerprint and plugin check"
+  pl: "CMSmap — odcisk CMS i kontrola wtyczek"
+description:
+  en: "Detects WordPress, Joomla or Drupal and lists versions and plugins."
+  pl: "Wykrywa WordPressa, Joomlę lub Drupala i listuje wersje oraz wtyczki."
+risk_level: low
+requires_scope: true
+profiles:
+  url:
+    description: { en: "Detect the CMS behind one URL.", pl: "Rozpoznaj CMS za jednym adresem." }
+    args: ["{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 900

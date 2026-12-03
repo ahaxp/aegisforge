@@ -1,0 +1,19 @@
+id: dirhunt
+binary: dirhunt
+category: web
+phase: 2
+name:
+  en: "dirhunt — directory discovery with soft-404 handling"
+  pl: "dirhunt — odkrywanie katalogów z obsługą soft-404"
+description:
+  en: "Finds directories and files, and recognises soft-404 pages that fool naive scanners."
+  pl: "Znajduje katalogi i pliki oraz rozpoznaje strony soft-404, które mylą proste skanery."
+risk_level: low
+requires_scope: true
+profiles:
+  process:
+    description: { en: "Crawl the URL and process found links.", pl: "Przeczesz adres i przetwórz znalezione linki." }
+    args: ["{target}", "--process"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

@@ -1,0 +1,19 @@
+id: jaeles
+binary: jaeles
+category: web
+phase: 3
+name:
+  en: "Jaeles — signature-based web scanner"
+  pl: "Jaeles — skaner web oparty na sygnaturach"
+description:
+  en: "Runs YAML signatures against one URL and reports matched evidence."
+  pl: "Uruchamia sygnatury YAML na jednym adresie i raportuje dopasowane dowody."
+risk_level: medium
+requires_scope: true
+profiles:
+  cves:
+    description: { en: "CVE signature set against the URL.", pl: "Zbiór sygnatur CVE na adres." }
+    args: ["scan", "-u", "{target}", "-s", "cves"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

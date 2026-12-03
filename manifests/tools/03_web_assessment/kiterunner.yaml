@@ -1,0 +1,20 @@
+id: kiterunner
+binary: kr
+category: web
+phase: 2
+name:
+  en: "kiterunner — API route brute force"
+  pl: "kiterunner — brute force tras API"
+description:
+  en: "Discovers API routes and hidden endpoints from a wordlist of route shapes."
+  pl: "Odkrywa trasy API i ukryte endpointy z listy kształtów tras."
+risk_level: low
+requires_scope: true
+profiles:
+  scan:
+    description: { en: "Route scan with quiet output.", pl: "Skan tras z cichym wyjściem." }
+    args: ["scan", "{target}", "-w", "{wordlist}", "-q"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  wordlist: { kind: wordlist, required: true }
+timeout_secs: 1800

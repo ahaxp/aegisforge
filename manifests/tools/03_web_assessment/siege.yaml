@@ -1,0 +1,19 @@
+id: siege
+binary: siege
+category: web
+phase: 3
+name:
+  en: "siege — HTTP regression load test"
+  pl: "siege — test obciążenia regresyjnego HTTP"
+description:
+  en: "Repeats requests to a URL and prints availability and response time."
+  pl: "Powtarza żądania do adresu i wypisuje dostępność oraz czas odpowiedzi."
+risk_level: medium
+requires_scope: true
+profiles:
+  repeat:
+    description: { en: "Five clients, two rounds.", pl: "Pięciu klientów, dwie rundy." }
+    args: ["-c", "5", "-r", "2", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

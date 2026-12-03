@@ -1,0 +1,21 @@
+id: zap-full-scan
+binary: zap-full-scan.py
+category: web
+phase: 3
+name:
+  en: "ZAP full scan — active rules on one URL"
+  pl: "ZAP full scan — aktywne reguły na jednym adresie"
+description:
+  en: "Runs ZAP's active scan, which attacks the target, and writes a report."
+  pl: "Uruchamia aktywny skan ZAP, który atakuje cel, i zapisuje raport."
+risk_level: high
+requires_scope: true
+profiles:
+  active:
+    description: { en: "Active scan with a report file.", pl: "Aktywny skan z plikiem raportu." }
+    args: ["-t", "{target}", "-r", "{output}", "-I"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 7200

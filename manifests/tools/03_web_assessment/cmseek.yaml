@@ -1,0 +1,19 @@
+id: cmseek
+binary: cmseek
+category: web
+phase: 2
+name:
+  en: "CMSeeK — CMS detection and enumeration"
+  pl: "CMSeeK — detekcja i enumeracja CMS"
+description:
+  en: "Identifies the CMS, its version and installed components, and suggests next steps."
+  pl: "Rozpoznaje CMS, jego wersję i zainstalowane komponenty oraz sugeruje kolejne kroki."
+risk_level: low
+requires_scope: true
+profiles:
+  detect:
+    description: { en: "Detect the CMS of one URL.", pl: "Rozpoznaj CMS jednego adresu." }
+    args: ["-u", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

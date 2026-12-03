@@ -1,0 +1,21 @@
+id: wapiti
+binary: wapiti
+category: web
+phase: 3
+name:
+  en: "Wapiti — black-box web vulnerability scanner"
+  pl: "Wapiti — czarnoskrzynkowy skaner podatności web"
+description:
+  en: "Crawls a site and probes it for injections, XSS and file disclosure."
+  pl: "Przeczesuje witrynę i bada ją pod kątem wstrzyknięć, XSS i ujawniania plików."
+risk_level: medium
+requires_scope: true
+profiles:
+  text:
+    description: { en: "Crawl and audit, text report.", pl: "Crawl i audyt, raport tekstowy." }
+    args: ["-u", "{target}", "-f", "txt", "-o", "{output}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+  output: { kind: output_path, required: true }
+output: { format: text }
+timeout_secs: 3600

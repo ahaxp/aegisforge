@@ -1,0 +1,19 @@
+id: davtest
+binary: davtest
+category: web
+phase: 2
+name:
+  en: "DAVTest — WebDAV method testing"
+  pl: "DAVTest — test metod WebDAV"
+description:
+  en: "Tries DAV methods and uploads a harmless file to prove write access."
+  pl: "Próbuje metod DAV i wysyła nieszkodliwy plik, aby dowieść zapisu."
+risk_level: medium
+requires_scope: true
+profiles:
+  url:
+    description: { en: "Every DAV method against one URL.", pl: "Wszystkie metody DAV na jednym adresie." }
+    args: ["-url", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 600

@@ -1,0 +1,19 @@
+id: sn1per
+binary: sn1per
+category: web
+phase: 2
+name:
+  en: "Sn1per — recon wrapper for one target"
+  pl: "Sn1per — nakładka rekonesansu na jeden cel"
+description:
+  en: "Chains several recon tools for one target and stores the evidence together."
+  pl: "Łączy kilka narzędzi rekonesansu dla jednego celu i przechowuje dowody razem."
+risk_level: medium
+requires_scope: true
+profiles:
+  web:
+    description: { en: "Web mode against one target.", pl: "Tryb web na jeden cel." }
+    args: ["-t", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 3600

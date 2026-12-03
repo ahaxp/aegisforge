@@ -1,0 +1,19 @@
+id: uniscan
+binary: uniscan
+category: web
+phase: 2
+name:
+  en: "Uniscan — combined web audit"
+  pl: "Uniscan — łączony audyt web"
+description:
+  en: "Runs several small checks in one pass: robots, directories, files and SQL hints."
+  pl: "Wykonuje kilka drobnych kontroli naraz: robots, katalogi, pliki i wskazania SQL."
+risk_level: medium
+requires_scope: true
+profiles:
+  full:
+    description: { en: "Quiet mode with the full check set.", pl: "Tryb cichy z pełnym zestawem kontroli." }
+    args: ["-u", "{target}", "-qweds"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 1800

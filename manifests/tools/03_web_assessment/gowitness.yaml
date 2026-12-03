@@ -1,0 +1,19 @@
+id: gowitness
+binary: gowitness
+category: web
+phase: 2
+name:
+  en: "gowitness — screenshot every endpoint"
+  pl: "gowitness — zrzut ekranu każdego endpointu"
+description:
+  en: "Takes headless browser screenshots so a reviewer can triage hosts by eye."
+  pl: "Robi zrzuty ekranu w przeglądarce headless, aby recenzent mógł obejrzeć hosty."
+risk_level: low
+requires_scope: true
+profiles:
+  single:
+    description: { en: "One URL, screenshot stored under data/", pl: "Jeden adres, zrzut zapisany w data/" }
+    args: ["scan", "single", "--url", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+timeout_secs: 300
