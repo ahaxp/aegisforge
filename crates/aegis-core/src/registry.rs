@@ -178,6 +178,8 @@ pub struct OutputSpec {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RiskLevel {
+    /// No traffic at all: parsing, formatting or a local lookup.
+    Info,
     /// Passive or read-only lookups.
     Low,
     /// Active scanning that is normally safe on a lab target.
@@ -191,10 +193,16 @@ impl RiskLevel {
     /// Stable name used in manifests, listings and reports.
     pub fn as_str(self) -> &'static str {
         match self {
+            RiskLevel::Info => "info",
             RiskLevel::Low => "low",
             RiskLevel::Medium => "medium",
             RiskLevel::High => "high",
         }
+    }
+
+    /// Whether this profile needs an explicit `--confirm`.
+    pub fn needs_confirmation(self) -> bool {
+        self >= RiskLevel::Medium
     }
 }
 
@@ -288,6 +296,14 @@ pub struct ToolManifest {
     /// `["--resolve", "{target_host}:{target_port}:{target_ip}"]`.
     #[serde(default)]
     pub resolve_args: Vec<String>,
+    /// Whether the tool may follow HTTP redirects. False by default: a
+    /// redirect can leave the authorized scope after the guard has passed.
+    #[serde(default)]
+    pub follow_redirects: bool,
+    /// Arguments that explicitly disable redirect-following, appended when
+    /// `follow_redirects` is false. Optional, because not every tool has one.
+    #[serde(default)]
+    pub no_redirect_args: Vec<String>,
     /// Named argument templates, keyed by profile name.
     pub profiles: BTreeMap<String, ToolProfile>,
     /// Profile used by `aegis run` when `--profile` is omitted.
@@ -426,7 +442,55 @@ impl ToolManifest {
                 "requires_scope is false but a scope_target placeholder is declared",
             ));
         }
-        self.validate_binding()
+        self.validate_binding()?;
+        self.validate_redirects()
+    }
+
+    /// Rejects redirect-following flags unless the manifest opted in.
+    fn validate_redirects(&self) -> Result<(), ManifestError> {
+        if self.follow_redirects {
+            if !self.no_redirect_args.is_empty() {
+                return Err(invalid(
+                    &self.id,
+                    "no_redirect_args is set but follow_redirects is true",
+                ));
+            }
+            return Ok(());
+        }
+        for (name, profile) in &self.profiles {
+            for arg in &profile.args {
+                if is_redirect_flag(arg) {
+                    return Err(invalid(
+                        &self.id,
+                        &format!(
+                            "profile {name:?} follows redirects with {arg:?}; set follow_redirects: true to allow it"
+                        ),
+                    ));
+                }
+            }
+        }
+        for arg in &self.no_redirect_args {
+            if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
+                return Err(invalid(
+                    &self.id,
+                    &format!(
+                        "no_redirect_args entry {arg:?} contains the shell metacharacter {bad:?}"
+                    ),
+                ));
+            }
+            if is_redirect_flag(arg) {
+                return Err(invalid(
+                    &self.id,
+                    &format!("no_redirect_args entry {arg:?} enables redirects"),
+                ));
+            }
+            for placeholder in placeholder_names(arg).map_err(|error| attach_id(error, &self.id))? {
+                if !self.placeholders.contains_key(&placeholder) {
+                    return Err(ManifestError::UndeclaredPlaceholder(placeholder));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Validates the target binding and its resolve-style mapping arguments.
@@ -641,9 +705,12 @@ impl ToolManifest {
                 return Err(ManifestError::MissingValue(name.clone()));
             }
         }
-        let mut args = Vec::with_capacity(profile.args.len());
+        let mut args = Vec::with_capacity(profile.args.len() + self.no_redirect_args.len());
         for arg in &profile.args {
             args.push(self.render_arg(arg, values, reserved)?);
+        }
+        for arg in &self.no_redirect_args {
+            args.push(self.render_arg(arg, values, &BTreeSet::new())?);
         }
         Ok(CommandPlan::new(self.binary.clone(), args))
     }
@@ -883,6 +950,20 @@ fn is_placeholder_name(value: &str) -> bool {
         && value
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Unambiguous flags that make a tool follow HTTP redirects. Short flags with
+/// other meanings (`-r` is recursion in some tools) are deliberately absent.
+fn is_redirect_flag(arg: &str) -> bool {
+    matches!(
+        arg,
+        "--location"
+            | "-fr"
+            | "-follow-redirects"
+            | "--follow-redirects"
+            | "--follow-redirects=true"
+            | "--follow-redirects=1"
+    )
 }
 
 fn is_shell_metacharacter(c: char) -> bool {
@@ -1221,6 +1302,39 @@ timeout_secs: 600
             "https://example.com:8443/login",
         )
         .expect("valid URL");
+    }
+
+    #[test]
+    fn redirect_following_flags_are_refused_by_default() {
+        let text = NMAP.replace(
+            r#"args: ["-sT", "-sV", "--top-ports", "1000", "-oX", "{output}", "{target}"]"#,
+            r#"args: ["-sT", "--follow-redirects", "-oX", "{output}", "{target}"]"#,
+        );
+        let error = manifest(&text).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(message.contains("follow_redirects"), "{message}")
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        let text = text.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\nfollow_redirects: true\n",
+        );
+        manifest(&text).validate().expect("explicit opt-in");
+    }
+
+    #[test]
+    fn no_redirect_args_are_appended_when_redirects_are_off() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\nno_redirect_args: [\"--max-redirs\", \"0\"]\n",
+        );
+        let tool = manifest(&text);
+        tool.validate().expect("valid");
+        let plan = tool.render(None, &values()).expect("render");
+        assert_eq!(plan.args[plan.args.len() - 2], "--max-redirs");
+        assert_eq!(plan.args[plan.args.len() - 1], "0");
     }
 
     #[test]
