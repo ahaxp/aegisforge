@@ -18,7 +18,7 @@ use aegis_core::model::{
 use aegis_core::registry::{OutputFormat, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, DenialReason, ScopeDecision, ScopeGuard};
-use aegis_core::{Config, Lang, TargetScope, Workflow};
+use aegis_core::{Config, Lang, StepState, TargetScope, Workflow, WorkflowState};
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
 use chrono::Utc;
@@ -40,6 +40,7 @@ const EXIT_OK: u8 = 0;
 const EXIT_CONFIG: u8 = 2;
 const EXIT_SCOPE: u8 = 3;
 const EXIT_RUN: u8 = 4;
+const EXIT_INTERRUPTED: u8 = 130;
 
 /// A manifest shipped as a starting point by `aegis init`.
 const DEMO_MANIFEST: &str = include_str!("../../../manifests/tools/02_network_discovery/nmap.yaml");
@@ -1159,6 +1160,7 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
             parallel,
             dry_run,
             keep_going,
+            resume,
         } => run_workflow(
             app,
             WorkflowRun {
@@ -1169,6 +1171,7 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
                 parallel,
                 dry_run,
                 keep_going,
+                resume,
             },
         ),
     }
@@ -1183,6 +1186,7 @@ struct WorkflowRun<'a> {
     parallel: bool,
     dry_run: bool,
     keep_going: bool,
+    resume: bool,
 }
 
 fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
@@ -1197,7 +1201,29 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
     let store = app.store()?;
     sync_scope(app, &store, &scope)?;
     let audit = app.audit();
-    let base = app.runs_dir().join(new_id("workflow"));
+    let (base, mut state) = if options.resume {
+        find_interrupted_run(app, options.name, flow)?
+    } else {
+        (
+            app.runs_dir().join(new_id("workflow")),
+            WorkflowState::new(
+                options.name,
+                options.target.map(str::to_string),
+                options.from_store,
+            ),
+        )
+    };
+    let state_path = base.join("workflow.json");
+    create_dir(&base)?;
+    let target = options
+        .target
+        .map(str::to_string)
+        .or_else(|| state.target.clone());
+    let from_store = state.from_store || options.from_store;
+    state.target = target.clone();
+    state.from_store = from_store;
+    state.finished_at = None;
+    state.save(&state_path)?;
     let execution = Execution {
         config: &app.config,
         scope: Some(&scope),
@@ -1222,9 +1248,17 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
         let mut jobs = Vec::with_capacity(wave.len());
         for index in wave {
             let step = &flow.steps[index];
+            if options.resume && state.succeeded(&step.id) {
+                println!(
+                    "{} step {} already succeeded, skipping",
+                    style::info(),
+                    step.id
+                );
+                continue;
+            }
             let manifest = registry.require(&step.tool)?;
             let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
-            let targets = if options.from_store {
+            let targets = if from_store {
                 let endpoints = in_scope_endpoints(&scope, &store)?;
                 if endpoints.is_empty() {
                     return Err(CliError::Message(format!(
@@ -1234,7 +1268,7 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
                 }
                 endpoints
             } else {
-                let target = options.target.ok_or_else(|| {
+                let target = target.as_deref().ok_or_else(|| {
                     CliError::Message(
                         "workflow steps need --target unless --from-store is passed".to_string(),
                     )
@@ -1327,23 +1361,97 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
                 manifest.id,
                 profile_name
             );
+            let mut statuses = Vec::with_capacity(runs.len());
             for result in runs {
                 let executed = result?;
                 print_execution(app, &executed);
-                match executed.run.status {
-                    RunStatus::Blocked => return Ok(EXIT_SCOPE),
-                    RunStatus::Failed | RunStatus::TimedOut => {
-                        failed += 1;
-                        if !options.keep_going {
-                            return Ok(EXIT_RUN);
-                        }
+                statuses.push(executed.run.status);
+            }
+            let step_state = step_state_for(&statuses);
+            state.mark(&step.id, step_state);
+            state.save(&state_path)?;
+            match step_state {
+                StepState::Interrupted => return Ok(EXIT_INTERRUPTED),
+                StepState::Blocked => return Ok(EXIT_SCOPE),
+                StepState::Failed => {
+                    failed += 1;
+                    if !options.keep_going {
+                        return Ok(EXIT_RUN);
                     }
-                    _ => {}
                 }
+                _ => {}
             }
         }
     }
+    state.finished_at = Some(Utc::now());
+    state.save(&state_path)?;
     Ok(if failed == 0 { EXIT_OK } else { EXIT_RUN })
+}
+
+/// Finds the newest run of a workflow that did not finish, for `--resume`.
+fn find_interrupted_run(
+    app: &App,
+    name: &str,
+    flow: &Workflow,
+) -> Result<(PathBuf, WorkflowState), CliError> {
+    let mut latest: Option<(PathBuf, WorkflowState)> = None;
+    if let Ok(entries) = std::fs::read_dir(app.runs_dir()) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let state_path = path.join("workflow.json");
+            if !path.is_dir() || !state_path.is_file() {
+                continue;
+            }
+            let Ok(state) = WorkflowState::load(&state_path) else {
+                continue;
+            };
+            if state.name != name {
+                continue;
+            }
+            let newer = latest
+                .as_ref()
+                .map(|(_, current)| state.started_at > current.started_at)
+                .unwrap_or(true);
+            if newer {
+                latest = Some((path, state));
+            }
+        }
+    }
+    let (path, state) = latest.ok_or_else(|| {
+        CliError::Message(format!(
+            "no interrupted run of workflow {name:?}; run it without --resume"
+        ))
+    })?;
+    if state.all_succeeded(flow) {
+        return Err(CliError::Message(format!(
+            "workflow {name:?} is already complete at {}; run it without --resume",
+            path.display()
+        )));
+    }
+    Ok((path, state))
+}
+
+/// Collapses the runs of one step into the state resume looks at.
+fn step_state_for(statuses: &[RunStatus]) -> StepState {
+    if statuses.is_empty() {
+        StepState::Pending
+    } else if statuses
+        .iter()
+        .all(|status| *status == RunStatus::Succeeded)
+    {
+        StepState::Succeeded
+    } else if statuses.contains(&RunStatus::Interrupted) {
+        StepState::Interrupted
+    } else if statuses.contains(&RunStatus::Blocked) {
+        StepState::Blocked
+    } else if statuses
+        .iter()
+        .any(|status| matches!(status, RunStatus::Failed | RunStatus::TimedOut))
+    {
+        StepState::Failed
+    } else {
+        StepState::Planned
+    }
 }
 
 /// Splits a validated topological order into waves: every step in a wave
@@ -1725,6 +1833,7 @@ fn exit_for(status: RunStatus) -> u8 {
     match status {
         RunStatus::Blocked => EXIT_SCOPE,
         RunStatus::Failed | RunStatus::TimedOut => EXIT_RUN,
+        RunStatus::Interrupted => EXIT_INTERRUPTED,
         _ => EXIT_OK,
     }
 }
@@ -1780,6 +1889,36 @@ mod tests {
         assert_eq!(exit_for(RunStatus::Blocked), 3);
         assert_eq!(exit_for(RunStatus::Failed), 4);
         assert_eq!(exit_for(RunStatus::TimedOut), 4);
+        assert_eq!(exit_for(RunStatus::Interrupted), 130);
+    }
+
+    #[test]
+    fn step_states_collapse_to_the_first_reason_to_stop() {
+        assert_eq!(step_state_for(&[]), StepState::Pending);
+        assert_eq!(
+            step_state_for(&[RunStatus::Succeeded, RunStatus::Succeeded]),
+            StepState::Succeeded
+        );
+        assert_eq!(
+            step_state_for(&[RunStatus::Succeeded, RunStatus::Interrupted]),
+            StepState::Interrupted
+        );
+        assert_eq!(
+            step_state_for(&[RunStatus::Interrupted, RunStatus::Blocked]),
+            StepState::Interrupted
+        );
+        assert_eq!(
+            step_state_for(&[RunStatus::Blocked, RunStatus::Failed]),
+            StepState::Blocked
+        );
+        assert_eq!(
+            step_state_for(&[RunStatus::Failed, RunStatus::TimedOut]),
+            StepState::Failed
+        );
+        assert_eq!(
+            step_state_for(&[RunStatus::Planned, RunStatus::Planned]),
+            StepState::Planned
+        );
     }
 
     #[test]

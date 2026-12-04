@@ -9,6 +9,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 use std::path::Path;
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, WorkflowError};
@@ -213,6 +214,116 @@ impl Workflow {
     }
 }
 
+/// Progress of one workflow run, persisted as `workflow.json` next to the
+/// step evidence so `--resume` can start after the last successful step.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowState {
+    /// Workflow name this run belongs to.
+    pub name: String,
+    /// Target the run was started with; reused by `--resume`.
+    pub target: Option<String>,
+    /// Whether the steps took their targets from the store.
+    pub from_store: bool,
+    /// When the run started; `--resume` picks the newest unfinished one.
+    pub started_at: DateTime<Utc>,
+    /// Set once every step ended without an interrupt.
+    pub finished_at: Option<DateTime<Utc>>,
+    /// State of each step, keyed by step id; a missing step is pending.
+    pub steps: BTreeMap<String, StepState>,
+}
+
+impl WorkflowState {
+    /// Creates a state with every step still pending.
+    pub fn new(name: &str, target: Option<String>, from_store: bool) -> Self {
+        WorkflowState {
+            name: name.to_string(),
+            target,
+            from_store,
+            started_at: Utc::now(),
+            finished_at: None,
+            steps: BTreeMap::new(),
+        }
+    }
+
+    /// State recorded for one step; a missing step is [`StepState::Pending`].
+    pub fn step(&self, id: &str) -> StepState {
+        self.steps.get(id).copied().unwrap_or_default()
+    }
+
+    /// Whether the step already finished successfully.
+    pub fn succeeded(&self, id: &str) -> bool {
+        self.step(id) == StepState::Succeeded
+    }
+
+    /// Records the state of one step.
+    pub fn mark(&mut self, id: &str, state: StepState) {
+        self.steps.insert(id.to_string(), state);
+    }
+
+    /// Whether every step of the workflow finished successfully.
+    pub fn all_succeeded(&self, flow: &Workflow) -> bool {
+        flow.steps.iter().all(|step| self.succeeded(&step.id))
+    }
+
+    /// Writes the state as pretty JSON.
+    pub fn save(&self, path: &Path) -> Result<(), CoreError> {
+        let text = serde_json::to_string_pretty(self).map_err(|source| CoreError::Json {
+            context: format!("workflow state {}", path.display()),
+            source,
+        })?;
+        std::fs::write(path, format!("{text}\n")).map_err(|source| CoreError::Write {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+
+    /// Reads a state file written by [`WorkflowState::save`].
+    pub fn load(path: &Path) -> Result<Self, CoreError> {
+        let text = std::fs::read_to_string(path).map_err(|source| CoreError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        serde_json::from_str(&text).map_err(|source| CoreError::Json {
+            context: path.display().to_string(),
+            source,
+        })
+    }
+}
+
+/// State of one workflow step; `pending` until a run records an outcome.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepState {
+    /// Nothing ran yet.
+    #[default]
+    Pending,
+    /// Rendered and recorded, but deliberately not executed (dry run).
+    Planned,
+    /// Every target finished with exit code 0.
+    Succeeded,
+    /// At least one target failed or timed out.
+    Failed,
+    /// The scope guard refused the target.
+    Blocked,
+    /// Ctrl+C stopped the step.
+    Interrupted,
+}
+
+impl StepState {
+    /// Stable name used in `workflow.json`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StepState::Pending => "pending",
+            StepState::Planned => "planned",
+            StepState::Succeeded => "succeeded",
+            StepState::Failed => "failed",
+            StepState::Blocked => "blocked",
+            StepState::Interrupted => "interrupted",
+        }
+    }
+}
+
 fn invalid(name: &str, message: &str) -> WorkflowError {
     WorkflowError::Invalid {
         name: name.to_string(),
@@ -317,6 +428,60 @@ steps:
 "#,
         );
         assert!(flow.validate(&registry).is_err());
+    }
+
+    #[test]
+    fn a_state_round_trips_and_remembers_finished_steps() {
+        let flow = workflow(
+            r#"  - id: resolve
+    tool: nmap
+  - id: enumerate
+    tool: nmap
+    needs: [resolve]
+"#,
+        );
+        let mut state = WorkflowState::new("web-recon", Some("127.0.0.1".to_string()), false);
+        assert_eq!(state.step("resolve"), StepState::Pending);
+        assert!(!state.all_succeeded(&flow));
+
+        state.mark("resolve", StepState::Succeeded);
+        assert!(state.succeeded("resolve"));
+        assert!(!state.all_succeeded(&flow));
+
+        let encoded = serde_json::to_string(&state).expect("encode");
+        let decoded: WorkflowState = serde_json::from_str(&encoded).expect("decode");
+        assert!(decoded.succeeded("resolve"));
+        assert_eq!(decoded.step("enumerate"), StepState::Pending);
+        assert_eq!(decoded.target.as_deref(), Some("127.0.0.1"));
+
+        state.mark("enumerate", StepState::Succeeded);
+        assert!(state.all_succeeded(&flow));
+    }
+
+    #[test]
+    fn step_states_serialize_as_snake_case() {
+        assert_eq!(StepState::Interrupted.as_str(), "interrupted");
+        assert_eq!(
+            serde_json::to_string(&StepState::Pending).expect("encode"),
+            "\"pending\""
+        );
+    }
+
+    #[test]
+    fn state_files_round_trip_on_disk() {
+        let dir = std::env::temp_dir().join(format!(
+            "aegis-workflow-state-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("workflow.json");
+        let state = WorkflowState::new("web-recon", None, true);
+        state.save(&path).expect("save");
+        let loaded = WorkflowState::load(&path).expect("load");
+        assert_eq!(loaded.name, "web-recon");
+        assert!(loaded.from_store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

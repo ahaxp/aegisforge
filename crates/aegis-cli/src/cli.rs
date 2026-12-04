@@ -203,7 +203,7 @@ pub enum WorkflowCommand {
         /// Workflow name from manifests/workflows.
         name: String,
         /// Authorized target passed to every step.
-        #[arg(long, required_unless_present = "from_store")]
+        #[arg(long, required_unless_present_any = ["from_store", "resume"])]
         target: Option<String>,
         /// Wordlist passed to steps that declare {wordlist}.
         #[arg(long)]
@@ -220,6 +220,10 @@ pub enum WorkflowCommand {
         /// Continue with independent steps after a failure.
         #[arg(long)]
         keep_going: bool,
+        /// Resume the newest unfinished run of this workflow, skipping the
+        /// steps already recorded as succeeded.
+        #[arg(long)]
+        resume: bool,
     },
 }
 
