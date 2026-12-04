@@ -19,6 +19,7 @@ aegis-parsers.workspace = true
 aegis-report.workspace = true
 
 clap.workspace = true
+ipnet.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true

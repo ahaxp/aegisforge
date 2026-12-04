@@ -59,42 +59,73 @@ narzędzia, a raport trafia do `labs/reports/` (poza repozytorium).
 `nuclei` installed. Without the flag the real tools run and the report lands
 in `labs/reports/` (outside version control).
 
-W stosunku do podręcznika / Compared to the handbook:
+Polecenia z podręcznika działają wprost / The handbook commands work directly:
 
-- `aegis scope add` nie istnieje — zakres edytuje się w `labs/scope.json`
-  (`cidrs`, `domains`, `verify_dns`). / `aegis scope add` does not exist —
-  edit `labs/scope.json` instead.
-- `web-surface-map` zastępuje `quick-web-check` (szybki przegląd) lub
-  `web-recon` (pełny łańcuch z `--target`). / `web-surface-map` is
-  `quick-web-check` (quick pass) or `web-recon` (full chain with `--target`).
-- `aegis report generate` to `aegis report --format ... --out ...`; język
-  dokumentu ustawia globalna flaga `--lang`. / `aegis report generate` is
-  `aegis report --format ... --out ...`; the document language is the global
-  `--lang` flag.
+- `aegis engagement create --name ... --platform local|thm|htb --lang pl-en`
+  tworzy `aegis.toml` (z `platform` i `language`), `scope.json` i katalogi;
+  demo `nmap.yaml` powstaje tylko przy pustym katalogu manifestów, więc nie
+  duplikuje zatwierdzonego `nmap`. / `aegis engagement create` writes
+  `aegis.toml` (with `platform` and `language`), `scope.json` and the
+  directories; the demo `nmap.yaml` appears only for an empty catalog, so it
+  never duplicates the reviewed `nmap`.
+- `aegis scope add <CIDR|IP|domena>` i `aegis scope deny <...>` dopisują
+  regułę do `scope.json` (`cidrs`/`ips`/`domains` albo `deny_cidrs`/...);
+  nieczytelny cel kończy się kodem `2`. / `scope add` and `scope deny`
+  rewrite `scope.json`; an unreadable target exits `2`.
+- `aegis report generate ...` jest równoważne `aegis report ...`, a
+  `aegis results summary` — `aegis stats`. / `report generate` is
+  `report`, and `results summary` is `stats`.
+- `aegis pcap <FILE>` oraz `aegis pcap inspect <FILE>` czytają zrzut
+  wbudowanym parserem; `--use-tshark` wymaga `tshark` w `PATH`. /
+  `pcap inspect` reads the capture with the built-in parser; `--use-tshark`
+  requires `tshark` on `PATH`.
+- workflow `web-surface-map` (httpx, whatweb, testssl, nikto) i
+  `full-network-audit` (nmap, snmpwalk, nbtscan) są w katalogu; `web-recon`
+  wymaga `--wordlist` dla profilu `ffuf`. / the workflows exist;
+  `web-recon` needs `--wordlist` for the `ffuf` profile.
 
 ## Poziom 3 — THM / HTB / Tier 3 — THM / HTB
 
-1. Dopisz wyłącznie adres pokoju do `labs/scope.json` (albo do własnego
-   `scope.json` w katalogu zaangażowania): `"cidrs": ["10.10.11.24/32"]`,
-   `"verify_dns": false` dla celu po IP.
-   Add only the room address to `labs/scope.json` (or your engagement
-   `scope.json`): `"cidrs": ["10.10.11.24/32"]`, `"verify_dns": false` for an
-   IP-only target.
-2. Sprawdź odmowę **przed** jakimkolwiek ruchem:
-   `aegis --config labs/aegis.toml scope check 10.10.11.24` musi zwrócić
-   `0`, a `scope check 10.10.0.1` — `3`.
-   Verify the refusal **before** any traffic: the first check must return `0`
-   and `scope check 10.10.0.1` must return `3`.
-3. Dopiero potem uruchamiaj narzędzia i raportuj:
-   `aegis run nmap --target <IP>`, `aegis targets`,
-   `aegis run httpx --from-store --dry-run`, `... --from-store`.
-   Only then run tools and report: `aegis run nmap --target <IP>`,
-   `aegis targets`, `aegis run httpx --from-store --dry-run`, then
-   `--from-store`.
+```bash
+aegis engagement create --name thm-network-services --platform thm --lang pl-en
+
+aegis scope add 10.10.145.82/32     # tylko adres pokoju / the room address only
+aegis scope deny 10.10.0.1/32        # brama VPN / the VPN gateway
+
+# Test negatywny — musi zwrócić 3, zanim powstanie proces:
+aegis scope check 10.10.0.1
+aegis run nmap --profile safe_discovery --target 10.10.0.1 --dry-run
+
+# Pozytywny przebieg na maszynie labowej:
+aegis scope check 10.10.145.82
+aegis workflow run full-network-audit --target 10.10.145.82 --dry-run
+
+# Przechwycenie na Linuxie (tun0) i analiza zrzutu:
+sudo tcpdump -i tun0 host 10.10.145.82 -w capture_thm.pcap -G 60 -W 1
+aegis pcap capture_thm.pcap
+aegis pcap inspect capture_thm.pcap --use-tshark   # opcjonalnie / optional
+
+# Pipeline na danych z bazy i raport:
+aegis run nmap --profile safe_discovery --target 10.10.145.82
+aegis run httpx --from-store --dry-run
+aegis results summary
+aegis report generate --format html --lang pl-en --out thm_10.10.145.82_report.html
+```
+
+Dla celu po samym IP `verify_dns` nie ma znaczenia; dla nazw domenowych
+zostaw `"verify_dns": true`, bo wtedy każda odpowiedź DNS musi mieścić się
+w dozwolonych sieciach. / For an IP-only target `verify_dns` does not
+matter; for domain names keep `"verify_dns": true`, so every DNS answer
+must stay inside the allowed networks.
+
+`--use-tshark` bez zainstalowanego `tshark` kończy się czytelnym błędem;
+bez flagi działa wbudowany parser. / `--use-tshark` without `tshark`
+reports a clear error; without the flag the built-in reader works.
 
 Bez weryfikacji zakresu nie uruchamiaj niczego na THM/HTB. Adresy spoza
 `scope.json` są odrzucane lokalnie, przed utworzeniem procesu — testy
-`scope_guard.rs` i `scope_refusal.rs` są tego dowodem.
+`scope_guard.rs`, `scope_refusal.rs` i `handbook_commands.rs` są dowodem.
 Never run anything against THM/HTB before the scope is verified. Addresses
 outside `scope.json` are refused locally, before a process exists — the
-`scope_guard.rs` and `scope_refusal.rs` tests are the proof.
+`scope_guard.rs`, `scope_refusal.rs` and `handbook_commands.rs` tests are
+the proof.

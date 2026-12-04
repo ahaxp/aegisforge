@@ -1,0 +1,20 @@
+name: web-surface-map
+description:
+  en: HTTP probe, fingerprint, server checks and a TLS audit for one web target.
+  pl: Sondowanie HTTP, fingerprint, testy serwera i audyt TLS dla jednego celu WWW.
+steps:
+  - id: probe
+    tool: httpx
+    profile: probe
+  - id: fingerprint
+    tool: whatweb
+    profile: fingerprint
+    needs: [probe]
+  - id: tls
+    tool: testssl
+    profile: audit
+    needs: [probe]
+  - id: server
+    tool: nikto
+    profile: scan
+    needs: [probe]

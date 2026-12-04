@@ -1,0 +1,183 @@
+//! Tier 1: the commands the handbook uses to drive a lab engagement.
+//!
+//! Everything runs in a throw-away directory against the reviewed catalog;
+//! `--dry-run` stands in for tools that are not installed.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+}
+
+fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn lab_dir(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("aegis-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("lab directory");
+    let repo = workspace_root();
+    let config = format!(
+        "language = \"en\"\n\
+         db_path = \"data/aegis.redb\"\n\
+         manifests_dir = \"{}\"\n\
+         workflows_dir = \"{}\"\n\
+         scope_path = \"scope.json\"\n\
+         data_dir = \"data\"\n\
+         reports_dir = \"reports\"\n\
+         default_timeout_secs = 60\n",
+        slashes(&repo.join("manifests/tools")),
+        slashes(&repo.join("manifests/workflows")),
+    );
+    std::fs::write(root.join("aegis.toml"), config).expect("aegis.toml");
+    let scope = r#"{
+  "engagement": "LAB-2026-001",
+  "authorized_by": "local lab rules of engagement",
+  "cidrs": ["192.0.2.0/24"],
+  "verify_dns": false
+}
+"#;
+    std::fs::write(root.join("scope.json"), scope).expect("scope.json");
+    root
+}
+
+fn aegis(lab: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_aegis"))
+        .arg("--config")
+        .arg(lab.join("aegis.toml"))
+        .args(args)
+        .current_dir(lab)
+        .output()
+        .expect("aegis should start")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn exit_code(output: &Output) -> i32 {
+    output
+        .status
+        .code()
+        .unwrap_or_else(|| panic!("aegis was killed by a signal: {output:?}"))
+}
+
+fn text(lab: &Path, name: &str) -> String {
+    let path = lab.join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+#[test]
+fn engagement_create_writes_aewla_platform_and_language() {
+    let lab = lab_dir("engagement-create");
+    std::fs::remove_file(lab.join("scope.json")).expect("fresh scope");
+    let output = aegis(
+        &lab,
+        &[
+            "engagement",
+            "create",
+            "--name",
+            "thm-network-services",
+            "--platform",
+            "thm",
+            "--lang",
+            "pl-en",
+            "--force",
+        ],
+    );
+    assert_eq!(exit_code(&output), 0, "{}", stdout(&output));
+
+    let config = text(&lab, "aegis.toml");
+    assert!(config.contains("platform = \"thm\""), "{config}");
+    assert!(config.contains("language = \"pl-en\""), "{config}");
+    assert!(text(&lab, "scope.json").contains("thm-network-services"));
+    assert!(
+        !workspace_root().join("manifests/tools/nmap.yaml").exists(),
+        "engagement create must not duplicate the reviewed nmap manifest"
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+#[test]
+fn scope_add_and_deny_rewrite_the_engagement_file() {
+    let lab = lab_dir("scope-update");
+    let added = aegis(&lab, &["scope", "add", "10.10.11.24/32"]);
+    assert_eq!(exit_code(&added), 0, "{}", stdout(&added));
+
+    let allowed = aegis(&lab, &["scope", "check", "10.10.11.24"]);
+    assert_eq!(exit_code(&allowed), 0, "{}", stdout(&allowed));
+
+    let denied = aegis(&lab, &["scope", "deny", "10.10.0.1/32"]);
+    assert_eq!(exit_code(&denied), 0, "{}", stdout(&denied));
+    let refused = aegis(&lab, &["scope", "check", "10.10.0.1"]);
+    assert_eq!(exit_code(&refused), 3, "{}", stdout(&refused));
+
+    let domain = aegis(&lab, &["scope", "add", "shop.lab.example"]);
+    assert_eq!(exit_code(&domain), 0, "{}", stdout(&domain));
+    let scope = text(&lab, "scope.json");
+    assert!(scope.contains("10.10.11.24/32"), "{scope}");
+    assert!(scope.contains("deny_cidrs"), "{scope}");
+
+    let invalid = aegis(&lab, &["scope", "add", "not a host"]);
+    assert_eq!(exit_code(&invalid), 2, "{}", stdout(&invalid));
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+#[test]
+fn report_generate_results_summary_and_pcap_inspect_work() {
+    let lab = lab_dir("report");
+    let report = aegis(
+        &lab,
+        &[
+            "report", "generate", "--format", "markdown", "--out", "r.md",
+        ],
+    );
+    assert_eq!(exit_code(&report), 0, "{}", stdout(&report));
+    assert!(text(&lab, "r.md").contains("engagement report"));
+
+    let results = aegis(&lab, &["results", "summary"]);
+    assert_eq!(exit_code(&results), 0, "{}", stdout(&results));
+    assert!(stdout(&results).contains("Engagement counters"));
+
+    let capture = workspace_root().join("labs/sample_pcaps/http_dns.pcap");
+    let inspect = aegis(&lab, &["pcap", "inspect", &capture.display().to_string()]);
+    assert_eq!(exit_code(&inspect), 0, "{}", stdout(&inspect));
+    assert!(
+        stdout(&inspect).contains("packets 2"),
+        "{}",
+        stdout(&inspect)
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+#[test]
+fn the_handbook_workflows_render_for_a_lab_target() {
+    let lab = lab_dir("workflows");
+    let add = aegis(&lab, &["scope", "add", "127.0.0.1/32"]);
+    assert_eq!(exit_code(&add), 0, "{}", stdout(&add));
+
+    for workflow in ["web-surface-map", "full-network-audit"] {
+        let output = aegis(
+            &lab,
+            &[
+                "workflow",
+                "run",
+                workflow,
+                "--target",
+                "127.0.0.1",
+                "--dry-run",
+            ],
+        );
+        assert_eq!(exit_code(&output), 0, "{workflow}: {}", stdout(&output));
+        assert!(
+            stdout(&output).contains("dry run"),
+            "{workflow}: {}",
+            stdout(&output)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&lab);
+}

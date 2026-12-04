@@ -6,6 +6,7 @@
 //! print a summary and choose an exit code.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -16,7 +17,7 @@ use aegis_core::model::{
 };
 use aegis_core::registry::{OutputFormat, ToolManifest};
 use aegis_core::runner;
-use aegis_core::scope::{DenialReason, ScopeDecision, ScopeGuard};
+use aegis_core::scope::{normalize_domain, DenialReason, ScopeDecision, ScopeGuard};
 use aegis_core::{Config, TargetScope, Workflow};
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
@@ -24,8 +25,8 @@ use chrono::Utc;
 
 use crate::app::App;
 use crate::cli::{
-    Cli, Command, InitArgs, PcapArgs, ReportArgs, ReportFormat, RunArgs, ScopeCommand, TargetsArgs,
-    ToolsCommand, WorkflowCommand,
+    Cli, Command, EngagementCommand, InitArgs, PcapArgs, PcapCommand, ReportArgs, ReportFormat,
+    ResultsCommand, RunArgs, ScopeCommand, TargetsArgs, ToolsCommand, WorkflowCommand,
 };
 use crate::error::CliError;
 use crate::style;
@@ -48,6 +49,7 @@ pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
     let app = App::load(cli.config, cli.lang)?;
     let code = match cli.command {
         Command::Init(args) => init(&app, args)?,
+        Command::Engagement { command } => engagement(&app, command)?,
         Command::Doctor => doctor(&app)?,
         Command::Scope { command } => scope(&app, command)?,
         Command::Tools { command } => tools(&app, command)?,
@@ -57,14 +59,39 @@ pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
         Command::Pcap(args) => pcap(&app, args)?,
         Command::Report(args) => report(&app, args)?,
         Command::Stats => stats(&app)?,
+        Command::Results { command } => results(&app, command)?,
         Command::Tui => tui::run(&app)?,
     };
     Ok(ExitCode::from(code))
 }
 
 fn init(app: &App, args: InitArgs) -> Result<u8, CliError> {
-    let config = app.config.clone();
-    if app.config_path.is_file() && !args.force {
+    create_engagement(app, &args.engagement, None, args.force)
+}
+
+fn engagement(app: &App, command: EngagementCommand) -> Result<u8, CliError> {
+    match command {
+        EngagementCommand::Create(args) => {
+            create_engagement(app, &args.name, Some(&args.platform), args.force)
+        }
+    }
+}
+
+/// Shared implementation of `init` and `engagement create`.
+fn create_engagement(
+    app: &App,
+    engagement: &str,
+    platform: Option<&str>,
+    force: bool,
+) -> Result<u8, CliError> {
+    let mut config = app.config.clone();
+    // `--lang` is global; persist the active language so later runs and
+    // reports keep it without repeating the flag.
+    config.language = app.lang;
+    if let Some(platform) = platform {
+        config.platform = Some(platform.to_string());
+    }
+    if app.config_path.is_file() && !force {
         println!("{} {}", style::warn(), app.t("config.exists"));
     } else {
         config.save(&app.config_path)?;
@@ -78,7 +105,7 @@ fn init(app: &App, args: InitArgs) -> Result<u8, CliError> {
 
     let scope_path = app.resolve(&config.scope_path);
     let mut scope = TargetScope::new(
-        args.engagement.clone(),
+        engagement,
         "replace with the person who signed the rules of engagement",
     );
     scope.allow_cidr("192.0.2.0/24")?;
@@ -94,15 +121,21 @@ fn init(app: &App, args: InitArgs) -> Result<u8, CliError> {
     }
     create_dir(&app.runs_dir())?;
 
-    if !scope_path.is_file() || args.force {
+    if !scope_path.is_file() || force {
         let json = serde_json::to_string_pretty(&scope)
             .map_err(|error| CliError::Message(format!("cannot serialize scope: {error}")))?;
         write_file(&scope_path, format!("{json}\n").as_bytes())?;
         println!("{} {}", style::info(), scope_path.display());
     }
 
+    // The demo manifest exists for an empty catalog only. Writing it next to a
+    // reviewed `nmap` manifest would duplicate the tool id.
     let demo_tool = app.resolve(&config.manifests_dir).join("nmap.yaml");
-    if !demo_tool.is_file() {
+    let catalog_has_nmap = app
+        .registry()
+        .map(|registry| registry.get("nmap").is_some())
+        .unwrap_or(true);
+    if !catalog_has_nmap && !demo_tool.is_file() {
         write_file(&demo_tool, DEMO_MANIFEST.as_bytes())?;
         println!("{} {}", style::info(), demo_tool.display());
     }
@@ -256,6 +289,15 @@ fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
             for domain in &scope.domains {
                 println!("    domain  {domain}");
             }
+            for cidr in &scope.deny_cidrs {
+                println!("    deny-cidr    {cidr}");
+            }
+            for ip in &scope.deny_ips {
+                println!("    deny-ip      {ip}");
+            }
+            for domain in &scope.deny_domains {
+                println!("    deny-domain  {domain}");
+            }
             if guard.rule_count() == 0 {
                 println!("  {}", app.t("scope.no_rules"));
             }
@@ -292,7 +334,118 @@ fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
                 }
             }
         }
+        ScopeCommand::Add { target } => update_scope(app, &target, true),
+        ScopeCommand::Deny { target } => update_scope(app, &target, false),
     }
+}
+
+/// One rule accepted by `aegis scope add` and `aegis scope deny`.
+enum ScopeRule {
+    Cidr(ipnet::IpNet),
+    Ip(IpAddr),
+    Domain(String),
+}
+
+impl ScopeRule {
+    fn parse(raw: &str) -> Result<ScopeRule, String> {
+        let trimmed = raw.trim();
+        if let Ok(net) = trimmed.parse::<ipnet::IpNet>() {
+            return Ok(ScopeRule::Cidr(net));
+        }
+        if let Ok(ip) = trimmed.parse::<IpAddr>() {
+            return Ok(ScopeRule::Ip(ip));
+        }
+        normalize_domain(trimmed)
+            .map(ScopeRule::Domain)
+            .map_err(|error| format!("{raw:?} is not an address, network or domain: {error}"))
+    }
+
+    fn label(&self) -> String {
+        match self {
+            ScopeRule::Cidr(net) => format!("cidr:{net}"),
+            ScopeRule::Ip(ip) => format!("ip:{ip}"),
+            ScopeRule::Domain(domain) => format!("domain:{domain}"),
+        }
+    }
+
+    /// Adds the rule on the allow or deny side; false when already present.
+    fn apply(&self, scope: &mut TargetScope, allow: bool) -> bool {
+        match self {
+            ScopeRule::Cidr(net) => push_unique(
+                if allow {
+                    &mut scope.cidrs
+                } else {
+                    &mut scope.deny_cidrs
+                },
+                *net,
+            ),
+            ScopeRule::Ip(ip) => push_unique(
+                if allow {
+                    &mut scope.ips
+                } else {
+                    &mut scope.deny_ips
+                },
+                *ip,
+            ),
+            ScopeRule::Domain(domain) => push_unique(
+                if allow {
+                    &mut scope.domains
+                } else {
+                    &mut scope.deny_domains
+                },
+                domain.clone(),
+            ),
+        }
+    }
+}
+
+fn push_unique<T: PartialEq>(rules: &mut Vec<T>, rule: T) -> bool {
+    if rules.contains(&rule) {
+        return false;
+    }
+    rules.push(rule);
+    true
+}
+
+/// Applies one allow or deny rule and rewrites the engagement file.
+fn update_scope(app: &App, raw: &str, allow: bool) -> Result<u8, CliError> {
+    let rule = match ScopeRule::parse(raw) {
+        Ok(rule) => rule,
+        Err(message) => {
+            println!("{} {message}", style::deny());
+            return Ok(EXIT_CONFIG);
+        }
+    };
+    let path = app.resolve(&app.config.scope_path);
+    let text = std::fs::read_to_string(&path).map_err(|source| CliError::Io {
+        path: path.clone(),
+        source,
+    })?;
+    let mut scope: TargetScope = serde_json::from_str(&text).map_err(|source| CliError::Json {
+        path: path.clone(),
+        source,
+    })?;
+    let added = rule.apply(&mut scope, allow);
+    let encoded = serde_json::to_string_pretty(&scope)
+        .map_err(|error| CliError::Message(format!("cannot serialize scope: {error}")))?;
+    write_file(&path, format!("{encoded}\n").as_bytes())?;
+    app.audit().record(
+        if allow { "scope.allow" } else { "scope.deny" },
+        &rule.label(),
+        if added { "added" } else { "present" },
+    )?;
+    println!(
+        "{} {} — {} {}",
+        if allow { style::allow() } else { style::deny() },
+        rule.label(),
+        if added {
+            "added to"
+        } else {
+            "already listed in"
+        },
+        path.display()
+    );
+    Ok(EXIT_OK)
 }
 
 fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
@@ -1061,14 +1214,38 @@ fn in_scope_endpoints(guard: &ScopeGuard, store: &Store) -> Result<Vec<String>, 
 }
 
 fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {
-    let summary = aegis_parsers::summarize_pcap_file(&args.file)?;
-    if args.json {
+    match args.command {
+        Some(PcapCommand::Inspect {
+            file,
+            json,
+            save,
+            use_tshark,
+            profile,
+        }) => {
+            if use_tshark {
+                return pcap_through_tshark(app, &file, &profile, json, save);
+            }
+            summarize_capture(app, &file, json, save)
+        }
+        None => match args.file {
+            Some(file) => summarize_capture(app, &file, args.json, args.save),
+            None => Err(CliError::Message(
+                "pass a capture file: `aegis pcap <FILE>` or `aegis pcap inspect <FILE>`"
+                    .to_string(),
+            )),
+        },
+    }
+}
+
+fn summarize_capture(app: &App, file: &Path, json: bool, save: bool) -> Result<u8, CliError> {
+    let summary = aegis_parsers::summarize_pcap_file(file)?;
+    if json {
         let encoded = serde_json::to_string_pretty(&summary)
             .map_err(|error| CliError::Message(format!("cannot encode summary: {error}")))?;
         println!("{encoded}");
         return Ok(EXIT_OK);
     }
-    println!("{} {}", style::heading("capture"), args.file.display());
+    println!("{} {}", style::heading("capture"), file.display());
     println!(
         "format {} · link type {} · packets {} · bytes {}",
         summary.format, summary.link_type, summary.packets, summary.bytes
@@ -1133,12 +1310,12 @@ fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {
             );
         }
     }
-    if args.save {
+    if save {
         let guard = app.scope()?;
         let store = app.store()?;
         sync_scope(app, &store, &guard)?;
         let engagement = guard.scope().engagement.clone();
-        let pcap_file = args.file.display().to_string();
+        let pcap_file = file.display().to_string();
         let mut flows = 0usize;
         for flow in &summary.flows {
             store.save_flow(&PacketFlow::new(
@@ -1164,6 +1341,98 @@ fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {
             flows,
             hosts,
             engagement
+        );
+    }
+    Ok(EXIT_OK)
+}
+
+/// `aegis pcap inspect --use-tshark`: normalizes through the tshark manifest.
+fn pcap_through_tshark(
+    app: &App,
+    file: &Path,
+    profile: &str,
+    json: bool,
+    save: bool,
+) -> Result<u8, CliError> {
+    let registry = app.registry()?;
+    let manifest = registry.require("tshark")?;
+    let (profile_name, tool_profile) = manifest.profile(Some(profile))?;
+    let profile_name = profile_name.to_string();
+    if runner::find_in_path(&manifest.binary).is_none() {
+        return Err(CliError::Message(format!(
+            "{} is not installed; install it for --use-tshark or drop the flag to use the built-in reader",
+            manifest.binary
+        )));
+    }
+    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    if !absolute.is_file() {
+        return Err(CliError::Message(format!(
+            "capture file {} does not exist",
+            absolute.display()
+        )));
+    }
+    let mut values = BTreeMap::new();
+    values.insert(
+        "input_pcap".to_string(),
+        absolute.to_string_lossy().into_owned(),
+    );
+    let plan = manifest.render(Some(&profile_name), &values)?;
+    let timeout = Duration::from_secs(manifest.timeout_for(tool_profile));
+    let outcome = runner::run(&plan, timeout)?;
+    let parsed = parse_output(
+        OutputFormat::TsharkJson,
+        &outcome.stdout_text(),
+        &ParseContext::new(manifest.id.clone(), absolute.display().to_string()),
+    )?;
+    let (assets, services, findings) = parsed.counts();
+
+    if json {
+        let encoded = serde_json::to_string_pretty(&serde_json::json!({
+            "tool": manifest.id.clone(),
+            "profile": profile_name,
+            "assets": assets,
+            "services": services,
+            "findings": findings,
+        }))
+        .map_err(|error| CliError::Message(format!("cannot encode summary: {error}")))?;
+        println!("{encoded}");
+    } else {
+        println!(
+            "{} {} via {}",
+            style::heading("capture"),
+            absolute.display(),
+            manifest.id
+        );
+        println!(
+            "profile {profile_name} · assets {assets} · services {services} · findings {findings}"
+        );
+        for asset in parsed.assets.iter().take(20) {
+            println!("  {:<8} {}", asset.kind.as_str(), asset.value);
+        }
+    }
+
+    if save {
+        let scope = app.scope().ok();
+        let engagement = scope
+            .as_ref()
+            .map(|guard| guard.scope().engagement.clone())
+            .unwrap_or_else(|| "local".to_string());
+        let store = app.store()?;
+        if let Some(guard) = &scope {
+            sync_scope(app, &store, guard)?;
+        }
+        for asset in &parsed.assets {
+            store.upsert_asset(asset)?;
+        }
+        for service in &parsed.services {
+            store.record_service(&engagement, service)?;
+        }
+        for finding in &parsed.findings {
+            store.save_finding(finding)?;
+        }
+        println!(
+            "{} saved {assets} asset(s) and {services} service(s) of engagement {engagement}",
+            style::info()
         );
     }
     Ok(EXIT_OK)
@@ -1205,6 +1474,12 @@ fn report(app: &App, args: ReportArgs) -> Result<u8, CliError> {
         body.len()
     );
     Ok(EXIT_OK)
+}
+
+fn results(app: &App, command: ResultsCommand) -> Result<u8, CliError> {
+    match command {
+        ResultsCommand::Summary => stats(app),
+    }
 }
 
 fn stats(app: &App) -> Result<u8, CliError> {
@@ -1350,6 +1625,19 @@ mod tests {
         assert!(!manifest.requires_scope);
         assert!(manifest.placeholders.contains_key("input_pcap"));
         assert_eq!(output_filename(&manifest), "tshark.jsonl");
+    }
+
+    #[test]
+    fn scope_rules_classify_networks_addresses_and_domains() {
+        let label = |raw: &str| match ScopeRule::parse(raw) {
+            Ok(rule) => rule.label(),
+            Err(error) => panic!("{raw}: {error}"),
+        };
+        assert_eq!(label("10.10.11.24/32"), "cidr:10.10.11.24/32");
+        assert_eq!(label("10.10.0.1"), "ip:10.10.0.1");
+        assert_eq!(label("*.lab.example"), "domain:*.lab.example");
+        assert!(ScopeRule::parse("not a host").is_err());
+        assert!(ScopeRule::parse("").is_err());
     }
 
     #[test]

@@ -13,6 +13,7 @@ dependencies = [
  "chrono",
  "clap",
  "crossterm",
+ "ipnet",
  "ratatui",
  "serde",
  "serde_json",

@@ -194,6 +194,12 @@ steps:
   `inputs` can supply additional literals.
 - A denial stops the workflow (`exit 3`). A failure stops the workflow unless
   `--keep-going` is passed (`exit 4`).
+- `aegis workflow run <name> --from-store` runs the workflow once per
+  in-scope HTTP endpoint already in the store. The endpoints are recomputed at
+  the start of every wave, so a later step sees the hosts an earlier step
+  discovered.
+- `--parallel` runs independent steps of the same wave concurrently; a step
+  only starts after every step listed in its `needs`.
 
 The catalog ships five pipelines: `network-triage` (TCP/UDP inventory),
 `quick-web-check` (probe, server checks, CVE templates), `web-recon`

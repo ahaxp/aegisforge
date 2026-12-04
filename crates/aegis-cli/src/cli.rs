@@ -30,6 +30,11 @@ pub struct Cli {
 pub enum Command {
     /// Creates aegis.toml, an example scope file and the data directories.
     Init(InitArgs),
+    /// Creates and inspects an engagement (the handbook's `engagement create`).
+    Engagement {
+        #[command(subcommand)]
+        command: EngagementCommand,
+    },
     /// Checks manifests, tools on PATH, the scope file and the store.
     Doctor,
     /// Inspects the engagement scope.
@@ -57,8 +62,41 @@ pub enum Command {
     Report(ReportArgs),
     /// Prints engagement counters from the store.
     Stats,
+    /// Prints engagement counters (the handbook's `results summary`).
+    Results {
+        #[command(subcommand)]
+        command: ResultsCommand,
+    },
     /// Opens the interactive terminal dashboard.
     Tui,
+}
+
+/// Subcommands of `aegis engagement`.
+#[derive(Debug, Subcommand)]
+pub enum EngagementCommand {
+    /// Creates aegis.toml, the scope file and the data directories.
+    Create(EngagementArgs),
+}
+
+/// Options for `aegis engagement create`.
+#[derive(Debug, clap::Args)]
+pub struct EngagementArgs {
+    /// Engagement name written into the example scope file.
+    #[arg(long, value_name = "NAME", default_value = "LAB-2026-001")]
+    pub name: String,
+    /// Lab platform recorded in aegis.toml: local, thm or htb.
+    #[arg(long, value_name = "PLATFORM", default_value = "local")]
+    pub platform: String,
+    /// Overwrite an existing aegis.toml.
+    #[arg(long)]
+    pub force: bool,
+}
+
+/// Subcommands of `aegis results`.
+#[derive(Debug, Subcommand)]
+pub enum ResultsCommand {
+    /// Prints engagement counters from the store.
+    Summary,
 }
 
 /// Options for `aegis init`.
@@ -80,6 +118,16 @@ pub enum ScopeCommand {
     /// Checks one target and exits 3 when it is out of scope.
     Check {
         /// Address, network, domain or URL to check.
+        target: String,
+    },
+    /// Adds an authorized address, network or domain to the scope file.
+    Add {
+        /// Address, network or domain to authorize.
+        target: String,
+    },
+    /// Adds an explicit deny rule for an address, network or domain.
+    Deny {
+        /// Address, network or domain to refuse.
         target: String,
     },
 }
@@ -177,15 +225,42 @@ pub enum WorkflowCommand {
 
 /// Options for `aegis pcap`.
 #[derive(Debug, clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct PcapArgs {
+    /// Subcommand form: `aegis pcap inspect <FILE>`.
+    #[command(subcommand)]
+    pub command: Option<PcapCommand>,
     /// Capture file to summarize (traffic, DNS and cleartext HTTP).
-    pub file: PathBuf,
+    pub file: Option<PathBuf>,
     /// Print the summary as JSON.
     #[arg(long)]
     pub json: bool,
     /// Persist the flows and hosts into the store of the engagement.
     #[arg(long)]
     pub save: bool,
+}
+
+/// Subcommands of `aegis pcap`.
+#[derive(Debug, Subcommand)]
+pub enum PcapCommand {
+    /// Inspects a capture, optionally through the tshark manifest.
+    Inspect {
+        /// Capture file to inspect.
+        file: PathBuf,
+        /// Print the summary as JSON.
+        #[arg(long)]
+        json: bool,
+        /// Persist the flows and hosts into the store of the engagement.
+        #[arg(long)]
+        save: bool,
+        /// Normalize through the tshark manifest instead of the built-in
+        /// reader; requires tshark on PATH.
+        #[arg(long)]
+        use_tshark: bool,
+        /// tshark manifest profile used with --use-tshark.
+        #[arg(long, default_value = "dns_summary")]
+        profile: String,
+    },
 }
 
 /// Available report renderers.
@@ -202,6 +277,9 @@ pub enum ReportFormat {
 /// Options for `aegis report`.
 #[derive(Debug, clap::Args)]
 pub struct ReportArgs {
+    /// Compatibility word for the handbook's `aegis report generate`.
+    #[arg(value_name = "ACTION", hide = true, value_parser = ["generate"])]
+    pub action: Option<String>,
     /// Output format.
     #[arg(long, value_enum, default_value_t = ReportFormat::Markdown)]
     pub format: ReportFormat,

@@ -89,7 +89,8 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
 4. `Execution::execute` checks the target, refuses denials (the run is stored
    with status `blocked`), renders the argv template, and writes
    `command.txt`. Manifests marked `requires_scope: false` read a local file
-   (`--pcap`) instead, so no target is checked.
+   (`--pcap`) instead, so no target is checked. `--from-store` uses every
+   in-scope HTTP endpoint in the store as the target, recomputed per wave.
 5. With `--dry-run` the run is stored as `planned` and nothing is spawned.
 6. Otherwise the process runs with its manifest timeout. Output is captured,
    hashed and recorded.

@@ -1,0 +1,16 @@
+name: full-network-audit
+description:
+  en: Port and service discovery, SNMP inventory and NetBIOS names for one network target.
+  pl: Odkrywanie portów i usług, inwentarz SNMP i nazwy NetBIOS dla jednego celu sieciowego.
+steps:
+  - id: ports
+    tool: nmap
+    profile: top1000
+  - id: snmp
+    tool: snmpwalk
+    profile: public_v2c
+    needs: [ports]
+  - id: netbios
+    tool: nbtscan
+    profile: names
+    needs: [ports]
