@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, ManifestError};
 use crate::i18n::Lang;
 use crate::runner::CommandPlan;
-use crate::scope::{AuthorizedTarget, TargetBinding};
+use crate::scope::{normalize_domain, validate_target_syntax, AuthorizedTarget, TargetBinding};
 
 /// Default per-tool timeout when neither the tool nor the profile sets one.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 600;
@@ -82,6 +82,18 @@ impl LocalizedText {
 pub enum PlaceholderKind {
     /// A target checked by the scope guard; may not look like a flag.
     ScopeTarget,
+    /// A single IPv4 or IPv6 address.
+    Ip,
+    /// A network in CIDR notation.
+    Cidr,
+    /// A domain name without a scheme.
+    Domain,
+    /// An absolute URL with a scheme and a host.
+    Url,
+    /// A filesystem path; may not look like a flag.
+    Path,
+    /// A signed decimal integer.
+    Int,
     /// A path under the run directory, chosen by the engine.
     OutputPath,
     /// A path to a wordlist or other input file.
@@ -90,6 +102,25 @@ pub enum PlaceholderKind {
     InputPcap,
     /// Any other literal value supplied by the operator.
     Value,
+}
+
+impl PlaceholderKind {
+    /// Stable name used in documentation and diagnostics.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PlaceholderKind::ScopeTarget => "scope_target",
+            PlaceholderKind::Ip => "ip",
+            PlaceholderKind::Cidr => "cidr",
+            PlaceholderKind::Domain => "domain",
+            PlaceholderKind::Url => "url",
+            PlaceholderKind::Path => "path",
+            PlaceholderKind::Int => "int",
+            PlaceholderKind::OutputPath => "output_path",
+            PlaceholderKind::Wordlist => "wordlist",
+            PlaceholderKind::InputPcap => "input_pcap",
+            PlaceholderKind::Value => "value",
+        }
+    }
 }
 
 /// Declaration of one placeholder used in `args`.
@@ -891,13 +922,62 @@ fn validate_value(name: &str, kind: PlaceholderKind, value: &str) -> Result<(), 
     if value.chars().any(char::is_control) {
         return reject("control characters are not allowed");
     }
+    if value.starts_with('-')
+        && matches!(
+            kind,
+            PlaceholderKind::ScopeTarget
+                | PlaceholderKind::Ip
+                | PlaceholderKind::Cidr
+                | PlaceholderKind::Domain
+                | PlaceholderKind::Url
+                | PlaceholderKind::Path
+                | PlaceholderKind::Int
+                | PlaceholderKind::InputPcap
+        )
+    {
+        return reject("a value of this kind cannot start with '-' (argument injection)");
+    }
     match kind {
         PlaceholderKind::ScopeTarget => {
-            if value.starts_with('-') {
-                return reject("a target cannot start with '-' (argument injection)");
-            }
             if value.chars().any(char::is_whitespace) {
                 return reject("a target cannot contain whitespace");
+            }
+            validate_target_syntax(value).map_err(|error| ManifestError::UnsafeValue {
+                name: name.to_string(),
+                reason: error.to_string(),
+            })?;
+        }
+        PlaceholderKind::Ip => {
+            if value.parse::<std::net::IpAddr>().is_err() {
+                return reject("expected a single IPv4 or IPv6 address");
+            }
+        }
+        PlaceholderKind::Cidr => {
+            if value.parse::<ipnet::IpNet>().is_err() {
+                return reject("expected a network in CIDR notation");
+            }
+        }
+        PlaceholderKind::Domain => {
+            let domain = normalize_domain(value).map_err(|error| ManifestError::UnsafeValue {
+                name: name.to_string(),
+                reason: error.to_string(),
+            })?;
+            if domain.starts_with("*.") {
+                return reject("a domain parameter cannot be a wildcard rule");
+            }
+            if domain.contains('/') {
+                return reject("a domain parameter cannot contain a path");
+            }
+        }
+        PlaceholderKind::Url => validate_url_param(name, value)?,
+        PlaceholderKind::Path => {
+            if value.trim().is_empty() {
+                return reject("a path cannot be empty");
+            }
+        }
+        PlaceholderKind::Int => {
+            if value.parse::<i64>().is_err() {
+                return reject("expected a signed decimal integer");
             }
         }
         PlaceholderKind::InputPcap => {
@@ -906,6 +986,35 @@ fn validate_value(name: &str, kind: PlaceholderKind, value: &str) -> Result<(), 
             }
         }
         PlaceholderKind::OutputPath | PlaceholderKind::Wordlist | PlaceholderKind::Value => {}
+    }
+    Ok(())
+}
+
+/// Validates an absolute URL used as an argument: a scheme, a host and no
+/// embedded credentials (a secret in argv would land in `command.txt`).
+fn validate_url_param(name: &str, value: &str) -> Result<(), ManifestError> {
+    let reject = |reason: &str| {
+        Err(ManifestError::UnsafeValue {
+            name: name.to_string(),
+            reason: reason.to_string(),
+        })
+    };
+    validate_target_syntax(value).map_err(|error| ManifestError::UnsafeValue {
+        name: name.to_string(),
+        reason: error.to_string(),
+    })?;
+    let Some((scheme, rest)) = value.split_once("://") else {
+        return reject("a URL parameter needs a scheme such as https://");
+    };
+    if !matches!(scheme, "http" | "https") {
+        return reject("only http and https URLs are accepted");
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() {
+        return reject("a URL parameter needs a host");
+    }
+    if authority.contains('@') {
+        return reject("URL credentials are not allowed in an argument");
     }
     Ok(())
 }
@@ -1060,6 +1169,58 @@ timeout_secs: 600
         values.insert("target".to_string(), "--script=exploit".to_string());
         let error = tool.render(None, &values).expect_err("must fail");
         assert!(matches!(error, ManifestError::UnsafeValue { .. }));
+    }
+
+    #[test]
+    fn typed_placeholders_reject_a_mismatched_value() {
+        let cases = [
+            (PlaceholderKind::Ip, "10.20.0.7", "10.20.0.0/24"),
+            (PlaceholderKind::Cidr, "10.20.0.0/24", "10.20.0.7"),
+            (
+                PlaceholderKind::Domain,
+                "app.example.com",
+                "https://app.example.com",
+            ),
+            (
+                PlaceholderKind::Url,
+                "https://app.example.com/login",
+                "app.example.com",
+            ),
+            (PlaceholderKind::Int, "443", "https"),
+            (
+                PlaceholderKind::Path,
+                "wordlists/common.txt",
+                "--read-filter",
+            ),
+        ];
+        for (kind, good, bad) in cases {
+            validate_value("value", kind, good)
+                .unwrap_or_else(|error| panic!("{kind:?} rejected {good:?}: {error}"));
+            assert!(
+                matches!(
+                    validate_value("value", kind, bad),
+                    Err(ManifestError::UnsafeValue { .. })
+                ),
+                "{kind:?} accepted {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_parameters_never_carry_credentials() {
+        let error = validate_value(
+            "url",
+            PlaceholderKind::Url,
+            "https://user:secret@example.com/login",
+        )
+        .expect_err("must fail");
+        assert!(matches!(error, ManifestError::UnsafeValue { .. }));
+        validate_value(
+            "url",
+            PlaceholderKind::Url,
+            "https://example.com:8443/login",
+        )
+        .expect("valid URL");
     }
 
     #[test]
