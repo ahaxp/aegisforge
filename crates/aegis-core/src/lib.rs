@@ -49,5 +49,8 @@ pub use registry::{
     ToolManifest, ToolProfile, ToolRegistry,
 };
 pub use runner::{CommandPlan, RunOutcome};
-pub use scope::{DenialReason, ScopeDecision, ScopeGuard, TargetScope};
+pub use scope::{
+    normalize_domain, validate_target_syntax, AuthorizedTarget, DenialReason, ScopeDecision,
+    ScopeGuard, TargetBinding, TargetKind, TargetScope, MAX_TARGET_LEN,
+};
 pub use workflow::{StepState, Workflow, WorkflowState, WorkflowStep};

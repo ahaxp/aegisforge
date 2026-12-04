@@ -73,6 +73,12 @@ pub enum ManifestError {
     },
     #[error("tool {0} declares several profiles but no default_profile")]
     NoDefaultProfile(String),
+    #[error("tool {id}: cannot bind the target ({binding}): {reason}")]
+    BindingUnavailable {
+        id: String,
+        binding: String,
+        reason: String,
+    },
 }
 
 /// Problems while compiling or checking a target scope file.
@@ -84,6 +90,8 @@ pub enum ScopeError {
     InvalidAddress { value: String, reason: String },
     #[error("invalid domain {value}: {reason}")]
     InvalidDomain { value: String, reason: String },
+    #[error("invalid target {value}: {reason}")]
+    InvalidTarget { value: String, reason: String },
 }
 
 /// Problems while validating or executing a command plan.

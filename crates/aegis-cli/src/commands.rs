@@ -17,7 +17,7 @@ use aegis_core::model::{
 };
 use aegis_core::registry::{OutputFormat, ToolManifest};
 use aegis_core::runner;
-use aegis_core::scope::{normalize_domain, DenialReason, ScopeDecision, ScopeGuard};
+use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
 use aegis_core::{Config, Lang, Redactor, StepState, TargetScope, Workflow, WorkflowState};
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
@@ -478,37 +478,44 @@ fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
             }
             Ok(EXIT_OK)
         }
-        ScopeCommand::Check { target } => {
-            let decision = guard.check(&target);
-            let outcome = match decision.reason() {
-                Some(reason) => reason.as_str(),
-                None => "allowed",
-            };
-            app.audit().record("scope.check", &target, outcome)?;
-            match decision {
-                ScopeDecision::Allowed { rule, target } => {
-                    println!(
-                        "{} {target} — {} ({rule})",
-                        style::allow(),
-                        app.t("scope.allowed")
-                    );
-                    Ok(EXIT_OK)
-                }
-                ScopeDecision::Denied { reason, target } => {
-                    let key = match reason {
-                        DenialReason::Empty => "scope.denied.empty",
-                        DenialReason::Expired => "scope.denied.expired",
-                        DenialReason::Invalid => "scope.denied.invalid",
-                        DenialReason::NotListed => "scope.denied.not_listed",
-                        DenialReason::DeniedByRule => "scope.denied.denied_by_rule",
-                        DenialReason::Unresolved => "scope.denied.unresolved",
-                        DenialReason::ResolvedOutsideScope => "scope.denied.resolved_outside_scope",
-                    };
-                    println!("{} {target} — {}", style::deny(), app.t(key));
-                    Ok(EXIT_SCOPE)
-                }
+        ScopeCommand::Check { target } => match guard.authorize(&target) {
+            Ok(authorized) => {
+                let pinned = pinned_summary(&authorized);
+                app.audit().record(
+                    "scope.allow",
+                    &target,
+                    &format!("rule={} pinned={pinned}", authorized.rule()),
+                )?;
+                println!(
+                    "{} {} — {} ({}){}",
+                    style::allow(),
+                    authorized.decision_target(),
+                    app.t("scope.allowed"),
+                    authorized.rule(),
+                    if pinned.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · pinned {pinned}")
+                    }
+                );
+                Ok(EXIT_OK)
             }
-        }
+            Err(denied) => {
+                let reason = denied.reason().unwrap_or(DenialReason::Invalid);
+                app.audit().record("scope.deny", &target, reason.as_str())?;
+                let key = match reason {
+                    DenialReason::Empty => "scope.denied.empty",
+                    DenialReason::Expired => "scope.denied.expired",
+                    DenialReason::Invalid => "scope.denied.invalid",
+                    DenialReason::NotListed => "scope.denied.not_listed",
+                    DenialReason::DeniedByRule => "scope.denied.denied_by_rule",
+                    DenialReason::Unresolved => "scope.denied.unresolved",
+                    DenialReason::ResolvedOutsideScope => "scope.denied.resolved_outside_scope",
+                };
+                println!("{} {} — {}", style::deny(), denied.target(), app.t(key));
+                Ok(EXIT_SCOPE)
+            }
+        },
         ScopeCommand::Add { target } => update_scope(app, &target, true),
         ScopeCommand::Deny { target } => update_scope(app, &target, false),
     }
@@ -737,10 +744,100 @@ struct Executed {
 }
 
 impl Execution<'_> {
+    /// Authorizes a requested target and executes the profile.
     fn execute(
         &self,
         manifest: &ToolManifest,
         profile_name: &str,
+        target: &str,
+        base_dir: &Path,
+        overrides: &BTreeMap<String, String>,
+    ) -> Result<Executed, CliError> {
+        if !manifest.requires_scope {
+            // Local evidence analysis: nothing leaves the machine, so there is
+            // no network target for the scope guard to authorize.
+            return self.execute_inner(manifest, profile_name, None, target, base_dir, overrides);
+        }
+        let guard = self.scope.ok_or_else(|| {
+            CliError::Message(format!(
+                "{} needs an engagement scope; run `aegis init` first",
+                manifest.id
+            ))
+        })?;
+        let detail = format!("{}:{} -> {target}", manifest.id, profile_name);
+        match guard.authorize(target) {
+            Ok(authorized) => {
+                self.audit.record(
+                    "scope.allow",
+                    &detail,
+                    &format!(
+                        "rule={} pinned={}",
+                        authorized.rule(),
+                        pinned_summary(&authorized)
+                    ),
+                )?;
+                self.execute_authorized(manifest, profile_name, &authorized, base_dir, overrides)
+            }
+            Err(denied) => {
+                let reason = denied.reason().unwrap_or(DenialReason::Invalid);
+                self.audit.record("scope.deny", &detail, reason.as_str())?;
+                self.blocked_run(
+                    manifest,
+                    target,
+                    reason.as_str(),
+                    &format!("{detail} ({})", reason.as_str()),
+                )
+            }
+        }
+    }
+
+    /// Executes a profile whose target already passed the scope guard.
+    ///
+    /// This is the only path that renders `{target}`: it substitutes the
+    /// verified address (or appends the declared resolve mapping), so the
+    /// tool never performs a second, independent DNS lookup.
+    fn execute_authorized(
+        &self,
+        manifest: &ToolManifest,
+        profile_name: &str,
+        authorized: &AuthorizedTarget,
+        base_dir: &Path,
+        overrides: &BTreeMap<String, String>,
+    ) -> Result<Executed, CliError> {
+        self.execute_inner(
+            manifest,
+            profile_name,
+            Some(authorized),
+            authorized.original(),
+            base_dir,
+            overrides,
+        )
+    }
+
+    /// Records a refusal without spawning anything.
+    fn blocked_run(
+        &self,
+        manifest: &ToolManifest,
+        target: &str,
+        reason: &str,
+        detail: &str,
+    ) -> Result<Executed, CliError> {
+        let mut run = ToolRun::planned(manifest.id.clone(), target);
+        run.finish(RunStatus::Blocked, None, Some(reason.to_string()));
+        self.store.save_run(&run)?;
+        self.audit.record("run.blocked", detail, reason)?;
+        Ok(Executed {
+            run,
+            parsed: ParseOutput::default(),
+            output_path: None,
+        })
+    }
+
+    fn execute_inner(
+        &self,
+        manifest: &ToolManifest,
+        profile_name: &str,
+        authorized: Option<&AuthorizedTarget>,
         target: &str,
         base_dir: &Path,
         overrides: &BTreeMap<String, String>,
@@ -768,40 +865,16 @@ impl Execution<'_> {
             });
         }
 
-        let normalized = if manifest.requires_scope {
-            let guard = self.scope.ok_or_else(|| {
-                CliError::Message(format!(
-                    "{} needs an engagement scope; run `aegis init` first",
-                    manifest.id
-                ))
-            })?;
-            let decision = guard.check(target);
-            if !decision.is_allowed() {
-                let reason = decision
-                    .reason()
-                    .map(|reason| reason.as_str())
-                    .unwrap_or("denied");
-                run.finish(RunStatus::Blocked, None, Some(reason.to_string()));
-                self.store.save_run(&run)?;
-                self.audit.record("run.blocked", &detail, reason)?;
-                return Ok(Executed {
-                    run,
-                    parsed: ParseOutput::default(),
-                    output_path: None,
-                });
-            }
-            tool_target(target, decision.target())
-        } else {
-            // Local evidence analysis: nothing leaves the machine, so there is
-            // no network target for the scope guard to authorize.
-            target.to_string()
-        };
-        run.target = normalized.clone();
+        run.target = authorized
+            .map(|target| target.original().to_string())
+            .unwrap_or_else(|| target.to_string());
         let run_dir = base_dir.join(&run.id);
         create_dir(&run_dir)?;
 
         let mut values: BTreeMap<String, String> = BTreeMap::new();
-        values.insert("target".to_string(), normalized.clone());
+        if authorized.is_none() {
+            values.insert("target".to_string(), target.to_string());
+        }
         let output_path = manifest
             .placeholders
             .contains_key("output")
@@ -841,7 +914,27 @@ impl Execution<'_> {
             );
         }
 
-        let plan = manifest.render(Some(profile_name), &values)?;
+        let plan = match authorized {
+            Some(authorized) => manifest.render_authorized(Some(profile_name), authorized, &values),
+            None => manifest.render(Some(profile_name), &values),
+        };
+        let plan = match plan {
+            Ok(plan) => plan,
+            Err(aegis_core::ManifestError::BindingUnavailable {
+                binding, reason, ..
+            }) => {
+                let reason = format!("target binding ({binding}): {reason}");
+                run.finish(RunStatus::Blocked, None, Some(reason.clone()));
+                self.store.save_run(&run)?;
+                self.audit.record("run.blocked", &detail, &reason)?;
+                return Ok(Executed {
+                    run,
+                    parsed: ParseOutput::default(),
+                    output_path,
+                });
+            }
+            Err(error) => return Err(error.into()),
+        };
         run.command = plan.display();
         write_file(
             &run_dir.join("command.txt"),
@@ -923,7 +1016,7 @@ impl Execution<'_> {
                 match parse_output(
                     spec.format,
                     &text,
-                    &ParseContext::new(manifest.id.clone(), normalized.clone()),
+                    &ParseContext::new(manifest.id.clone(), run.target.clone()),
                 ) {
                     Ok(result) => parsed = result,
                     Err(parse_error) => {
@@ -1045,10 +1138,10 @@ fn run_from_store(
     let guard = app.scope()?;
     let store = app.store()?;
     sync_scope(app, &store, &guard)?;
-    let endpoints: Vec<String> = store
+    let endpoints: Vec<AuthorizedTarget> = store
         .http_endpoints()?
         .into_iter()
-        .filter(|endpoint| guard.check(endpoint).is_allowed())
+        .filter_map(|endpoint| guard.authorize(&endpoint).ok())
         .collect();
     if endpoints.is_empty() {
         return Err(CliError::Message(format!(
@@ -1073,8 +1166,8 @@ fn run_from_store(
     };
     let mut failed = 0usize;
     for endpoint in &endpoints {
-        println!("{} {endpoint}", style::heading(&manifest.id));
-        let executed = execution.execute(
+        println!("{} {}", style::heading(&manifest.id), endpoint.original());
+        let executed = execution.execute_authorized(
             manifest,
             profile_name,
             endpoint,
@@ -1191,6 +1284,31 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
     }
 }
 
+/// One workflow target: a requested string, or an endpoint authorized once
+/// when the wave was built.
+enum JobTarget {
+    Requested(String),
+    Authorized(AuthorizedTarget),
+}
+
+fn execute_job(
+    execution: &Execution<'_>,
+    manifest: &ToolManifest,
+    profile: &str,
+    target: &JobTarget,
+    base_dir: &Path,
+    inputs: &BTreeMap<String, String>,
+) -> Result<Executed, CliError> {
+    match target {
+        JobTarget::Requested(target) => {
+            execution.execute(manifest, profile, target, base_dir, inputs)
+        }
+        JobTarget::Authorized(target) => {
+            execution.execute_authorized(manifest, profile, target, base_dir, inputs)
+        }
+    }
+}
+
 /// How `aegis workflow run` was invoked.
 struct WorkflowRun<'a> {
     name: &'a str,
@@ -1252,7 +1370,7 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
         index: usize,
         manifest: &'a ToolManifest,
         profile: String,
-        targets: Vec<String>,
+        targets: Vec<JobTarget>,
     }
 
     // Targets are resolved when the wave starts, so a step sees the endpoints
@@ -1280,14 +1398,14 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
                         manifest.id
                     )));
                 }
-                endpoints
+                endpoints.into_iter().map(JobTarget::Authorized).collect()
             } else {
                 let target = target.as_deref().ok_or_else(|| {
                     CliError::Message(
                         "workflow steps need --target unless --from-store is passed".to_string(),
                     )
                 })?;
-                vec![target.to_string()]
+                vec![JobTarget::Requested(target.to_string())]
             };
             jobs.push(Job {
                 index,
@@ -1316,7 +1434,8 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
                                 job.targets
                                     .iter()
                                     .map(|target| {
-                                        execution.execute(
+                                        execute_job(
+                                            execution,
                                             job.manifest,
                                             &job.profile,
                                             target,
@@ -1351,7 +1470,8 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
                     .targets
                     .iter()
                     .map(|target| {
-                        execution.execute(
+                        execute_job(
+                            &execution,
                             job.manifest,
                             &job.profile,
                             target,
@@ -1500,12 +1620,15 @@ fn step_waves(flow: &Workflow, order: &[usize]) -> Vec<Vec<usize>> {
     waves
 }
 
-/// Every in-scope HTTP endpoint discovered so far.
-fn in_scope_endpoints(guard: &ScopeGuard, store: &Store) -> Result<Vec<String>, CliError> {
+/// Every in-scope HTTP endpoint discovered so far, authorized exactly once.
+fn in_scope_endpoints(
+    guard: &ScopeGuard,
+    store: &Store,
+) -> Result<Vec<AuthorizedTarget>, CliError> {
     Ok(store
         .http_endpoints()?
         .into_iter()
-        .filter(|endpoint| guard.check(endpoint).is_allowed())
+        .filter_map(|endpoint| guard.authorize(&endpoint).ok())
         .collect())
 }
 
@@ -1890,25 +2013,14 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     })
 }
 
-/// The target a tool runs against after the scope check.
-///
-/// The guard normalizes a target to the address or name it matched, which
-/// drops the scheme and port a web tool needs: `httpx` given `127.0.0.1`
-/// probes port 80 instead of the discovered `127.0.0.1:8080`. A target
-/// written as a URL therefore keeps its scheme, host, port, path and query,
-/// with any `user:password@` removed so a password never lands in
-/// `command.txt`; anything else uses the normalized value.
-fn tool_target(requested: &str, normalized: &str) -> String {
-    let Some((scheme, rest)) = requested.split_once("://") else {
-        return normalized.to_string();
-    };
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..end];
-    let authority = authority
-        .rsplit_once('@')
-        .map(|(_, host)| host)
-        .unwrap_or(authority);
-    format!("{scheme}://{authority}{}", &rest[end..])
+/// Comma-separated verified addresses, for the audit trail and scope output.
+fn pinned_summary(target: &AuthorizedTarget) -> String {
+    target
+        .ips()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[cfg(test)]
@@ -1918,20 +2030,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls_keep_their_port_for_the_tool_and_lose_their_password() {
-        assert_eq!(
-            tool_target("http://127.0.0.1:8080", "127.0.0.1"),
-            "http://127.0.0.1:8080"
-        );
-        assert_eq!(
-            tool_target(
-                "https://user:secret@example.com:8443/login?x=1",
-                "example.com"
-            ),
-            "https://example.com:8443/login?x=1"
-        );
-        assert_eq!(tool_target("10.20.0.55", "10.20.0.55"), "10.20.0.55");
-        assert_eq!(tool_target("Example.COM", "example.com"), "example.com");
+    fn authorized_urls_keep_their_port_for_the_tool_and_lose_their_password() {
+        let mut scope = aegis_core::TargetScope::new("ENG-2026-042", "client");
+        scope.allow_ip("192.0.2.10").expect("ip");
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let target = guard
+            .authorize("https://user:secret@192.0.2.10:8443/login?x=1")
+            .expect("authorized");
+        assert_eq!(target.original(), "https://192.0.2.10:8443/login?x=1");
+        assert_eq!(pinned_summary(&target), "192.0.2.10");
     }
 
     #[test]

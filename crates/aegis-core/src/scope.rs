@@ -1,13 +1,18 @@
 //! Deny-by-default target scope guard.
 //!
-//! Every tool invocation resolves its target through [`ScopeGuard::check`].
+//! Every tool invocation resolves its target through [`ScopeGuard::authorize`].
 //! Targets are addresses, networks, domain names or URLs; anything that
 //! cannot be normalized is denied rather than guessed. An expired engagement
 //! denies *everything*, because an expired authorization is no authorization.
-//! An allowed domain is resolved before it is accepted: every answer must stay
-//! inside the allowed networks and outside the deny rules, so a typo or a
-//! hijacked DNS answer cannot point a scan at a VPN gateway.
+//!
+//! A domain is resolved exactly once. Every returned A/AAAA answer must stay
+//! inside the allowed networks and outside the deny rules, and the verified
+//! addresses are carried in [`AuthorizedTarget`] so the runner can substitute
+//! a pinned address into the tool arguments instead of letting the tool make
+//! its own, independent DNS lookup. A typo or a hijacked DNS answer therefore
+//! cannot point a scan at a VPN gateway after the check passed.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -16,6 +21,10 @@ use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ScopeError;
+
+/// Longest target accepted before parsing; a URL or name longer than this is
+/// a mistake or an attempt to exhaust the parser.
+pub const MAX_TARGET_LEN: usize = 4_096;
 
 /// Engagement file: the written authorization that drives the guard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,7 +133,8 @@ pub enum DenialReason {
     DeniedByRule,
     /// The allowed domain did not resolve, so no address was confirmed.
     Unresolved,
-    /// The domain resolves, but no answer is inside the allowed networks.
+    /// The domain resolves, but at least one answer is outside the allowed
+    /// networks.
     ResolvedOutsideScope,
 }
 
@@ -182,6 +192,234 @@ impl ScopeDecision {
         match self {
             ScopeDecision::Allowed { target, .. } | ScopeDecision::Denied { target, .. } => target,
         }
+    }
+}
+
+/// What kind of target the engagement authorized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKind {
+    /// A single IPv4 or IPv6 address.
+    Ip,
+    /// A network in CIDR notation.
+    Network,
+    /// A domain name without a scheme.
+    Domain,
+    /// A URL with a scheme, host and optional path.
+    Url,
+}
+
+/// How a tool receives its target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetBinding {
+    /// Substitute the verified address (or network) into the argument vector.
+    /// The tool cannot perform a second DNS lookup because it never sees the
+    /// name.
+    #[default]
+    Pinned,
+    /// Keep the host name for TLS/SNI and add a resolve-style mapping such as
+    /// `--resolve host:port:ip`. The manifest declares the mapping arguments.
+    Resolve,
+}
+
+impl TargetBinding {
+    /// Stable name used in manifests and audit records.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TargetBinding::Pinned => "pinned",
+            TargetBinding::Resolve => "resolve",
+        }
+    }
+}
+
+/// A target that passed the scope guard, with the verified addresses pinned.
+///
+/// The fields are private: only [`ScopeGuard::authorize`] can build one, so a
+/// caller cannot skip the check and hand the runner an unchecked target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AuthorizedTarget {
+    /// Sanitized value the operator typed (credentials removed from URLs).
+    original: String,
+    /// What kind of target this is.
+    kind: TargetKind,
+    /// Normalized host: an address, a network or a lower-case domain.
+    host: String,
+    /// URL scheme, if the target was written as a URL.
+    scheme: Option<String>,
+    /// Explicit port, if the target carried one.
+    port: Option<u16>,
+    /// URL path, query and fragment, including the leading `/`.
+    path: String,
+    /// Every verified A/AAAA answer, sorted and deduplicated. Empty for an
+    /// IP/network target or an offline name check.
+    ips: Vec<IpAddr>,
+    /// The authorized network, when the target is a CIDR.
+    network: Option<IpNet>,
+    /// The scope rule that matched, for the audit trail.
+    rule: String,
+}
+
+impl AuthorizedTarget {
+    /// Sanitized value the operator typed.
+    pub fn original(&self) -> &str {
+        &self.original
+    }
+
+    /// What kind of target was authorized.
+    pub fn kind(&self) -> TargetKind {
+        self.kind
+    }
+
+    /// Normalized host or network.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// Every verified address, sorted and deduplicated.
+    pub fn ips(&self) -> &[IpAddr] {
+        &self.ips
+    }
+
+    /// The first pinned address, if any.
+    pub fn pinned_ip(&self) -> Option<IpAddr> {
+        self.ips.first().copied()
+    }
+
+    /// The authorized network, when the target is a CIDR.
+    pub fn network(&self) -> Option<IpNet> {
+        self.network
+    }
+
+    /// The matching scope rule.
+    pub fn rule(&self) -> &str {
+        &self.rule
+    }
+
+    /// Explicit port, or the scheme default (80/443).
+    pub fn port(&self) -> Option<u16> {
+        self.port.or_else(|| default_port(self.scheme.as_deref()))
+    }
+
+    /// The value the guard itself matched: an address, a network or a name.
+    pub fn decision_target(&self) -> &str {
+        &self.host
+    }
+
+    /// Whether this target was pinned to at least one verified address.
+    pub fn is_pinned(&self) -> bool {
+        !self.ips.is_empty() || self.kind == TargetKind::Ip || self.kind == TargetKind::Network
+    }
+
+    /// The sanitized URL (credentials removed), for evidence and reports.
+    pub fn url(&self) -> String {
+        match self.kind {
+            TargetKind::Url => self.render_url(&self.host),
+            _ => self.host.clone(),
+        }
+    }
+
+    /// The value to substitute into `{target}` for the selected binding.
+    pub fn tool_target(&self, binding: TargetBinding) -> String {
+        match binding {
+            TargetBinding::Pinned => self.pinned_value(),
+            TargetBinding::Resolve => self.host_value(),
+        }
+    }
+
+    /// Reserved placeholders available to a resolve-style mapping.
+    ///
+    /// `target_ip` is empty when the engagement has no DNS (offline lab) or
+    /// the target is a network; a manifest that requires a mapping is then
+    /// rejected before spawning.
+    pub fn reserved_values(&self) -> BTreeMap<String, String> {
+        let mut values = BTreeMap::new();
+        values.insert("target_ip".to_string(), self.target_ip());
+        values.insert("target_host".to_string(), self.host.clone());
+        values.insert(
+            "target_hostport".to_string(),
+            match self.port() {
+                Some(port) => format!("{}:{port}", self.host),
+                None => self.host.clone(),
+            },
+        );
+        values.insert(
+            "target_port".to_string(),
+            self.port().map(|port| port.to_string()).unwrap_or_default(),
+        );
+        values.insert("target_url".to_string(), self.url());
+        values.insert("target_rule".to_string(), self.rule.clone());
+        values
+    }
+
+    /// The first pinned address as text, or an empty string.
+    pub fn target_ip(&self) -> String {
+        self.pinned_ip()
+            .map(|ip| ip.to_string())
+            .unwrap_or_default()
+    }
+
+    /// Host and port in `host:port` form, for resolve-style mappings.
+    pub fn target_hostport(&self) -> String {
+        match self.port() {
+            Some(port) => format!("{}:{port}", self.host),
+            None => self.host.clone(),
+        }
+    }
+
+    fn pinned_value(&self) -> String {
+        match self.kind {
+            TargetKind::Ip => self.host.clone(),
+            TargetKind::Network => self
+                .network
+                .map(|net| net.to_string())
+                .unwrap_or_else(|| self.host.clone()),
+            TargetKind::Domain => self
+                .pinned_ip()
+                .map(|ip| ip.to_string())
+                .unwrap_or_else(|| self.host.clone()),
+            TargetKind::Url => match self.pinned_ip() {
+                Some(ip) => self.render_url(&bracket(ip)),
+                None => self.render_url(&self.host),
+            },
+        }
+    }
+
+    fn host_value(&self) -> String {
+        match self.kind {
+            TargetKind::Url => self.render_url(&self.host),
+            TargetKind::Domain => match self.port {
+                Some(port) => format!("{}:{port}", self.host),
+                None => self.host.clone(),
+            },
+            _ => self.host.clone(),
+        }
+    }
+
+    fn render_url(&self, host: &str) -> String {
+        let scheme = self.scheme.as_deref().unwrap_or("http");
+        let mut rendered = format!("{scheme}://{host}");
+        if let Some(port) = self.port {
+            rendered.push(':');
+            rendered.push_str(&port.to_string());
+        }
+        rendered.push_str(&self.path);
+        rendered
+    }
+}
+
+fn default_port(scheme: Option<&str>) -> Option<u16> {
+    match scheme {
+        Some("http") => Some(80),
+        Some("https") => Some(443),
+        _ => None,
+    }
+}
+
+fn bracket(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => format!("[{ip}]"),
     }
 }
 
@@ -263,69 +501,49 @@ impl ScopeGuard {
             + self.denied_domains.len()
     }
 
-    /// Checks a target; denial is the default outcome.
-    pub fn check(&self, raw: &str) -> ScopeDecision {
-        let target = raw.trim();
-        if target.is_empty() {
-            return ScopeDecision::Denied {
-                reason: DenialReason::Empty,
-                target: String::new(),
-            };
-        }
+    /// Authorizes a target, resolving an allowed name exactly once.
+    ///
+    /// On success the returned [`AuthorizedTarget`] carries every verified
+    /// address; on failure the [`ScopeDecision`] explains the refusal. No
+    /// process may be spawned for an `Err` value.
+    pub fn authorize(&self, raw: &str) -> Result<AuthorizedTarget, ScopeDecision> {
+        let parsed = match parse_target(raw) {
+            Ok(parsed) => parsed,
+            Err(denial) => return Err(denial),
+        };
         if let Some(expires) = self.scope.expires_at {
             if Utc::now() > expires {
-                return ScopeDecision::Denied {
+                return Err(ScopeDecision::Denied {
                     reason: DenialReason::Expired,
-                    target: target.to_string(),
-                };
+                    target: parsed.original.clone(),
+                });
             }
         }
-        let has_scheme = target.contains("://");
-        let stripped = match strip_scheme(target) {
-            Some(value) => value,
-            None => {
-                return ScopeDecision::Denied {
-                    reason: DenialReason::Invalid,
-                    target: target.to_string(),
-                }
-            }
-        };
-        if !has_scheme {
-            // Check the whole value first so `10.20.0.0/16` is a network,
-            // not the address `10.20.0.0` followed by a path.
-            if let Ok(ip) = stripped.parse::<IpAddr>() {
-                return self.check_ip(ip, target);
-            }
-            if let Ok(net) = stripped.parse::<IpNet>() {
-                return self.check_net(net, target);
-            }
+        // A URL whose host is an address is an address target with a path;
+        // only a URL with a name needs the domain rules and one DNS lookup.
+        if parsed.ip.is_some() {
+            return self.authorize_ip(&parsed);
         }
-        let authority = stripped.split(['/', '?', '#']).next().unwrap_or_default();
-        if authority.is_empty() {
-            return ScopeDecision::Denied {
-                reason: DenialReason::Invalid,
-                target: target.to_string(),
-            };
+        match parsed.kind {
+            TargetKind::Ip => self.authorize_ip(&parsed),
+            TargetKind::Network => self.authorize_net(&parsed),
+            TargetKind::Domain | TargetKind::Url => self.authorize_domain(&parsed),
         }
-        if let Ok(ip) = authority.parse::<IpAddr>() {
-            return self.check_ip(ip, target);
+    }
+
+    /// Checks a target; denial is the default outcome.
+    ///
+    /// This is the compatibility wrapper around [`ScopeGuard::authorize`] for
+    /// callers that only need a verdict. The runner path uses `authorize` so
+    /// it can pin the verified addresses.
+    pub fn check(&self, raw: &str) -> ScopeDecision {
+        match self.authorize(raw) {
+            Ok(target) => ScopeDecision::Allowed {
+                rule: target.rule.clone(),
+                target: target.decision_target().to_string(),
+            },
+            Err(denial) => denial,
         }
-        if let Ok(net) = authority.parse::<IpNet>() {
-            return self.check_net(net, target);
-        }
-        let host = match host_of(authority) {
-            Some(host) if !host.is_empty() => host,
-            _ => {
-                return ScopeDecision::Denied {
-                    reason: DenialReason::Invalid,
-                    target: target.to_string(),
-                }
-            }
-        };
-        if let Ok(ip) = host.parse::<IpAddr>() {
-            return self.check_ip(ip, target);
-        }
-        self.check_domain(&host, target)
     }
 
     fn denied_ip(&self, ip: IpAddr) -> bool {
@@ -333,135 +551,401 @@ impl ScopeGuard {
             || self.scope.deny_cidrs.iter().any(|net| net.contains(&ip))
     }
 
-    fn check_ip(&self, ip: IpAddr, original: &str) -> ScopeDecision {
+    fn authorize_ip(&self, parsed: &ParsedTarget) -> Result<AuthorizedTarget, ScopeDecision> {
+        let ip = parsed.ip.ok_or_else(|| ScopeDecision::Denied {
+            reason: DenialReason::Invalid,
+            target: parsed.original.clone(),
+        })?;
         if self.denied_ip(ip) {
-            return ScopeDecision::Denied {
+            return Err(ScopeDecision::Denied {
                 reason: DenialReason::DeniedByRule,
                 target: ip.to_string(),
-            };
+            });
         }
-        if self.scope.ips.contains(&ip) {
-            return ScopeDecision::Allowed {
-                rule: format!("ip:{ip}"),
+        let rule = if self.scope.ips.contains(&ip) {
+            format!("ip:{ip}")
+        } else if let Some(net) = self.scope.cidrs.iter().find(|net| net.contains(&ip)) {
+            format!("cidr:{net}")
+        } else {
+            return Err(ScopeDecision::Denied {
+                reason: DenialReason::NotListed,
                 target: ip.to_string(),
-            };
-        }
-        for net in &self.scope.cidrs {
-            if net.contains(&ip) {
-                return ScopeDecision::Allowed {
-                    rule: format!("cidr:{net}"),
-                    target: ip.to_string(),
-                };
-            }
-        }
-        ScopeDecision::Denied {
-            reason: DenialReason::NotListed,
-            target: if original.parse::<IpAddr>().is_ok() {
-                ip.to_string()
-            } else {
-                original.to_string()
-            },
-        }
+            });
+        };
+        Ok(AuthorizedTarget {
+            original: parsed.original.clone(),
+            kind: parsed.kind,
+            host: ip.to_string(),
+            scheme: parsed.scheme.clone(),
+            port: parsed.port,
+            path: parsed.path.clone(),
+            ips: vec![ip],
+            network: None,
+            rule,
+        })
     }
 
-    fn check_net(&self, net: IpNet, original: &str) -> ScopeDecision {
-        let denied = self.scope.deny_cidrs.iter().any(|deny| covers(deny, &net));
-        if denied {
-            return ScopeDecision::Denied {
+    fn authorize_net(&self, parsed: &ParsedTarget) -> Result<AuthorizedTarget, ScopeDecision> {
+        let net = parsed.network.ok_or_else(|| ScopeDecision::Denied {
+            reason: DenialReason::Invalid,
+            target: parsed.original.clone(),
+        })?;
+        if self.scope.deny_cidrs.iter().any(|deny| covers(deny, &net)) {
+            return Err(ScopeDecision::Denied {
                 reason: DenialReason::DeniedByRule,
                 target: net.to_string(),
-            };
+            });
         }
-        for allowed in &self.scope.cidrs {
-            if covers(allowed, &net) {
-                return ScopeDecision::Allowed {
-                    rule: format!("cidr:{allowed}"),
+        let rule = match self
+            .scope
+            .cidrs
+            .iter()
+            .find(|allowed| covers(allowed, &net))
+        {
+            Some(allowed) => format!("cidr:{allowed}"),
+            None => {
+                return Err(ScopeDecision::Denied {
+                    reason: DenialReason::NotListed,
                     target: net.to_string(),
-                };
+                })
             }
-        }
-        ScopeDecision::Denied {
-            reason: DenialReason::NotListed,
-            target: if original.parse::<IpNet>().is_ok() {
-                net.to_string()
-            } else {
-                original.to_string()
-            },
-        }
+        };
+        Ok(AuthorizedTarget {
+            original: parsed.original.clone(),
+            kind: TargetKind::Network,
+            host: net.to_string(),
+            scheme: None,
+            port: None,
+            path: String::new(),
+            ips: Vec::new(),
+            network: Some(net),
+            rule,
+        })
     }
 
-    fn check_domain(&self, raw: &str, original: &str) -> ScopeDecision {
-        let domain = match normalize_domain(raw) {
+    fn authorize_domain(&self, parsed: &ParsedTarget) -> Result<AuthorizedTarget, ScopeDecision> {
+        let domain = match normalize_domain(&parsed.host) {
             Ok(domain) => domain,
             Err(_) => {
-                return ScopeDecision::Denied {
+                return Err(ScopeDecision::Denied {
                     reason: DenialReason::Invalid,
-                    target: original.to_string(),
-                }
+                    target: parsed.original.clone(),
+                })
             }
         };
         if matching_domain(&self.denied_domains, &domain).is_some() {
-            return ScopeDecision::Denied {
+            return Err(ScopeDecision::Denied {
                 reason: DenialReason::DeniedByRule,
                 target: domain,
-            };
+            });
         }
-        if let Some(label) = matching_domain(&self.domains, &domain) {
-            return self.verified(label, &domain);
-        }
-        ScopeDecision::Denied {
-            reason: DenialReason::NotListed,
-            target: domain,
-        }
+        let rule = match matching_domain(&self.domains, &domain) {
+            Some(rule) => rule,
+            None => {
+                return Err(ScopeDecision::Denied {
+                    reason: DenialReason::NotListed,
+                    target: domain,
+                })
+            }
+        };
+        let ips = self.resolve_and_verify(&domain)?;
+        Ok(AuthorizedTarget {
+            original: parsed.original.clone(),
+            kind: parsed.kind,
+            host: domain,
+            scheme: parsed.scheme.clone(),
+            port: parsed.port,
+            path: parsed.path.clone(),
+            ips,
+            network: None,
+            rule,
+        })
     }
 
-    /// Accepts an allowed name only when every resolved address agrees.
+    /// Resolves an allowed name once and requires every answer to be in scope.
     ///
     /// A name rule alone cannot protect against a typo or a forged DNS answer
     /// when the engagement lists networks, so each answer must be allowed and
     /// none may match a deny rule. An engagement with name rules only has no
-    /// network to verify against and is accepted by name.
-    fn verified(&self, rule: String, domain: &str) -> ScopeDecision {
-        let allowed_by_name = ScopeDecision::Allowed {
-            rule,
-            target: domain.to_string(),
-        };
+    /// network to verify against; the answer is still pinned for the runner
+    /// when a resolver is available.
+    fn resolve_and_verify(&self, domain: &str) -> Result<Vec<IpAddr>, ScopeDecision> {
+        let must_verify = !self.scope.cidrs.is_empty() || !self.scope.ips.is_empty();
         let Some(resolver) = &self.resolver else {
-            return allowed_by_name;
+            // `verify_dns: false` is an explicit offline-lab switch. The name
+            // is accepted by rule, but there is no address to pin.
+            return Ok(Vec::new());
         };
-        if self.scope.cidrs.is_empty() && self.scope.ips.is_empty() {
-            return allowed_by_name;
-        }
         let Some(addresses) = resolver(domain).filter(|addresses| !addresses.is_empty()) else {
-            return ScopeDecision::Denied {
-                reason: DenialReason::Unresolved,
-                target: domain.to_string(),
-            };
+            if must_verify {
+                return Err(ScopeDecision::Denied {
+                    reason: DenialReason::Unresolved,
+                    target: domain.to_string(),
+                });
+            }
+            return Ok(Vec::new());
         };
-        let mut inside = false;
+        let mut unique: Vec<IpAddr> = Vec::with_capacity(addresses.len());
         for ip in addresses {
-            if self.denied_ip(ip) {
-                return ScopeDecision::Denied {
+            if !unique.contains(&ip) {
+                unique.push(ip);
+            }
+        }
+        unique.sort();
+        for ip in &unique {
+            if self.denied_ip(*ip) {
+                return Err(ScopeDecision::Denied {
                     reason: DenialReason::DeniedByRule,
                     target: domain.to_string(),
-                };
+                });
             }
-            if self.allows_ip(ip) {
-                inside = true;
-            }
-        }
-        if inside {
-            allowed_by_name
-        } else {
-            ScopeDecision::Denied {
-                reason: DenialReason::ResolvedOutsideScope,
-                target: domain.to_string(),
+            if must_verify && !self.allows_ip(*ip) {
+                return Err(ScopeDecision::Denied {
+                    reason: DenialReason::ResolvedOutsideScope,
+                    target: domain.to_string(),
+                });
             }
         }
+        Ok(unique)
     }
 
     fn allows_ip(&self, ip: IpAddr) -> bool {
         self.scope.ips.contains(&ip) || self.scope.cidrs.iter().any(|net| net.contains(&ip))
+    }
+}
+
+/// Parsed target before the scope rules are applied.
+#[derive(Debug, Clone)]
+struct ParsedTarget {
+    /// Sanitized target text; URL credentials are removed.
+    original: String,
+    kind: TargetKind,
+    /// Host as written, before domain normalization.
+    host: String,
+    scheme: Option<String>,
+    port: Option<u16>,
+    path: String,
+    ip: Option<IpAddr>,
+    network: Option<IpNet>,
+}
+
+/// Validates target syntax before any parsing or resolution happens.
+///
+/// The allowed character set is the RFC 3986 set plus the characters a bare
+/// host, CIDR or IPv6 literal needs. Whitespace, control characters, quotes,
+/// backslashes, `{}`, `|`, `^` and backticks are refused, and a target may
+/// never start with `-` (argument injection).
+pub fn validate_target_syntax(raw: &str) -> Result<(), ScopeError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ScopeError::InvalidTarget {
+            value: raw.to_string(),
+            reason: "target is empty".to_string(),
+        });
+    }
+    if trimmed.len() > MAX_TARGET_LEN {
+        return Err(ScopeError::InvalidTarget {
+            value: raw.to_string(),
+            reason: format!("target is longer than {MAX_TARGET_LEN} characters"),
+        });
+    }
+    if trimmed.starts_with('-') {
+        return Err(ScopeError::InvalidTarget {
+            value: raw.to_string(),
+            reason: "a target cannot start with '-' (argument injection)".to_string(),
+        });
+    }
+    if trimmed
+        .chars()
+        .any(|character| character.is_control() || character.is_whitespace())
+    {
+        return Err(ScopeError::InvalidTarget {
+            value: raw.to_string(),
+            reason: "a target cannot contain whitespace or control characters".to_string(),
+        });
+    }
+    if !trimmed
+        .chars()
+        .all(|character| is_target_character(character))
+    {
+        return Err(ScopeError::InvalidTarget {
+            value: raw.to_string(),
+            reason: "target contains a character outside the URL/host whitelist".to_string(),
+        });
+    }
+    if let Some((scheme, _)) = trimmed.split_once("://") {
+        let valid = !scheme.is_empty()
+            && scheme.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+            });
+        if !valid {
+            return Err(ScopeError::InvalidTarget {
+                value: raw.to_string(),
+                reason: format!("invalid URL scheme {scheme:?}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn is_target_character(character: char) -> bool {
+    character.is_ascii_alphanumeric()
+        || matches!(
+            character,
+            '-' | '.'
+                | '_'
+                | '~'
+                | ':'
+                | '/'
+                | '?'
+                | '#'
+                | '['
+                | ']'
+                | '@'
+                | '!'
+                | '$'
+                | '&'
+                | '\''
+                | '('
+                | ')'
+                | '*'
+                | '+'
+                | ','
+                | ';'
+                | '='
+                | '%'
+        )
+}
+
+fn parse_target(raw: &str) -> Result<ParsedTarget, ScopeDecision> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ScopeDecision::Denied {
+            reason: DenialReason::Empty,
+            target: String::new(),
+        });
+    }
+    if let Err(error) = validate_target_syntax(trimmed) {
+        return Err(ScopeDecision::Denied {
+            reason: DenialReason::Invalid,
+            target: error.to_string(),
+        });
+    }
+    let has_scheme = trimmed.contains("://");
+    let stripped = strip_scheme(trimmed).ok_or_else(|| ScopeDecision::Denied {
+        reason: DenialReason::Invalid,
+        target: trimmed.to_string(),
+    })?;
+    if !has_scheme {
+        // Check the whole value first so `10.20.0.0/16` is a network, not
+        // the address `10.20.0.0` followed by a path.
+        if let Ok(net) = stripped.parse::<IpNet>() {
+            return Ok(ParsedTarget {
+                original: trimmed.to_string(),
+                kind: TargetKind::Network,
+                host: net.to_string(),
+                scheme: None,
+                port: None,
+                path: String::new(),
+                ip: None,
+                network: Some(net),
+            });
+        }
+        if let Ok(ip) = stripped.parse::<IpAddr>() {
+            return Ok(ParsedTarget {
+                original: trimmed.to_string(),
+                kind: TargetKind::Ip,
+                host: ip.to_string(),
+                scheme: None,
+                port: None,
+                path: String::new(),
+                ip: Some(ip),
+                network: None,
+            });
+        }
+    }
+    let (authority, path) = split_path(stripped);
+    let (host_raw, port) = match split_authority(authority) {
+        Some(parts) => parts,
+        None => {
+            return Err(ScopeDecision::Denied {
+                reason: DenialReason::Invalid,
+                target: trimmed.to_string(),
+            })
+        }
+    };
+    if host_raw.is_empty() {
+        return Err(ScopeDecision::Denied {
+            reason: DenialReason::Invalid,
+            target: trimmed.to_string(),
+        });
+    }
+    let sanitized_authority = match port {
+        Some(port) => format!("{}:{port}", bracket_host(&host_raw)),
+        None => bracket_host(&host_raw),
+    };
+    let original = match &has_scheme {
+        true => {
+            let scheme = trimmed
+                .split_once("://")
+                .map(|(scheme, _)| scheme)
+                .unwrap_or("");
+            format!("{scheme}://{sanitized_authority}{path}")
+        }
+        false => format!("{sanitized_authority}{path}"),
+    };
+    if let Ok(ip) = host_raw.parse::<IpAddr>() {
+        return Ok(ParsedTarget {
+            original,
+            kind: if has_scheme {
+                TargetKind::Url
+            } else {
+                TargetKind::Ip
+            },
+            host: ip.to_string(),
+            scheme: has_scheme.then(|| {
+                trimmed
+                    .split_once("://")
+                    .map(|(scheme, _)| scheme.to_string())
+                    .unwrap_or_default()
+            }),
+            port,
+            path,
+            ip: Some(ip),
+            network: None,
+        });
+    }
+    match normalize_domain(&host_raw) {
+        Ok(host) => Ok(ParsedTarget {
+            original,
+            kind: if has_scheme {
+                TargetKind::Url
+            } else {
+                TargetKind::Domain
+            },
+            host,
+            scheme: has_scheme.then(|| {
+                trimmed
+                    .split_once("://")
+                    .map(|(scheme, _)| scheme.to_string())
+                    .unwrap_or_default()
+            }),
+            port,
+            path,
+            ip: None,
+            network: None,
+        }),
+        Err(_) => Err(ScopeDecision::Denied {
+            reason: DenialReason::Invalid,
+            target: original,
+        }),
+    }
+}
+
+fn bracket_host(host: &str) -> String {
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V6(ip)) => format!("[{ip}]"),
+        _ => host.to_string(),
     }
 }
 
@@ -519,7 +1003,9 @@ pub fn normalize_domain(raw: &str) -> Result<String, ScopeError> {
             || label.len() > 63
             || label.starts_with('-')
             || label.ends_with('-')
-            || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            || !label
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '-');
         if invalid {
             return Err(ScopeError::InvalidDomain {
                 value: raw.to_string(),
@@ -586,9 +1072,9 @@ fn strip_scheme(target: &str) -> Option<&str> {
     match target.split_once("://") {
         Some((scheme, rest)) => {
             let valid = !scheme.is_empty()
-                && scheme
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+                && scheme.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+                });
             if valid {
                 Some(rest)
             } else {
@@ -599,30 +1085,45 @@ fn strip_scheme(target: &str) -> Option<&str> {
     }
 }
 
-/// Extracts the host from `user@host:port`, `[::1]:443` or `2001:db8::1`.
-fn host_of(authority: &str) -> Option<String> {
+/// Splits `authority/path?query#fragment` into the authority and the rest.
+fn split_path(value: &str) -> (&str, String) {
+    match value.find(['/', '?', '#']) {
+        Some(index) => (&value[..index], value[index..].to_string()),
+        None => (value, String::new()),
+    }
+}
+
+/// Splits `user@host:port`, `[::1]:443` or `2001:db8::1` into host and port.
+fn split_authority(authority: &str) -> Option<(String, Option<u16>)> {
     let after_user = match authority.rsplit_once('@') {
         Some((_, rest)) => rest,
         None => authority,
     };
     if let Some(rest) = after_user.strip_prefix('[') {
         let (inside, tail) = rest.split_once(']')?;
-        if !tail.is_empty() && !tail.starts_with(':') {
-            return None;
+        if tail.is_empty() {
+            return Some((inside.to_string(), None));
         }
-        return Some(inside.to_string());
+        let port = tail.strip_prefix(':')?;
+        return parse_port(port).map(|port| (inside.to_string(), port));
     }
     if after_user.matches(':').count() > 1 {
-        return Some(after_user.to_string());
+        return Some((after_user.to_string(), None));
     }
     if let Some((host, port)) = after_user.rsplit_once(':') {
-        let numeric = !port.is_empty() && port.chars().all(|c| c.is_ascii_digit());
-        if numeric {
-            return Some(host.to_string());
-        }
+        return parse_port(port).map(|port| (host.to_string(), port));
+    }
+    Some((after_user.to_string(), None))
+}
+
+fn parse_port(raw: &str) -> Option<Option<u16>> {
+    if raw.is_empty() {
         return None;
     }
-    Some(after_user.to_string())
+    if !raw.chars().all(|character| character.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u16>().ok().map(Some)
 }
 
 #[cfg(test)]
@@ -750,6 +1251,25 @@ mod tests {
     }
 
     #[test]
+    fn every_resolved_address_must_be_inside_the_networks() {
+        let mut scope = TargetScope::new("ENG-2026-020", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+
+        let mixed = ScopeGuard::with_resolver(scope, |_| {
+            Some(vec![
+                "10.20.0.77".parse().expect("inside"),
+                "203.0.113.9".parse().expect("outside"),
+            ])
+        })
+        .expect("guard");
+        assert_eq!(
+            mixed.check("app.example.com").reason(),
+            Some(DenialReason::ResolvedOutsideScope)
+        );
+    }
+
+    #[test]
     fn a_denied_resolved_address_beats_the_name_rule() {
         let mut scope = TargetScope::new("ENG-2026-021", "client");
         scope.allow_cidr("10.20.0.0/24").expect("cidr");
@@ -814,5 +1334,90 @@ mod tests {
         assert!(guard.check("2001:db8::5").is_allowed());
         assert!(guard.check("http://[2001:db8::5]:8080/ui").is_allowed());
         assert!(!guard.check("2001:db9::5").is_allowed());
+    }
+
+    #[test]
+    fn authorize_resolves_a_name_exactly_once_and_pins_every_answer() {
+        let mut scope = TargetScope::new("ENG-2026-030", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = calls.clone();
+        let guard = ScopeGuard::with_resolver(scope, move |_| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(vec![
+                "10.20.0.77".parse().expect("ip"),
+                "10.20.0.76".parse().expect("ip"),
+                "10.20.0.77".parse().expect("ip"),
+            ])
+        })
+        .expect("guard");
+
+        let target = guard
+            .authorize("https://app.example.com:8443/login")
+            .expect("authorized");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(
+            target.ips(),
+            &[
+                "10.20.0.76".parse::<IpAddr>().expect("ip"),
+                "10.20.0.77".parse::<IpAddr>().expect("ip")
+            ]
+        );
+        assert_eq!(
+            target.tool_target(TargetBinding::Pinned),
+            "https://10.20.0.76:8443/login"
+        );
+        assert_eq!(
+            target.tool_target(TargetBinding::Resolve),
+            "https://app.example.com:8443/login"
+        );
+        assert_eq!(target.target_ip(), "10.20.0.76");
+        assert_eq!(target.target_hostport(), "app.example.com:8443");
+    }
+
+    #[test]
+    fn pinned_targets_drop_url_credentials() {
+        let mut scope = TargetScope::new("ENG-2026-031", "client");
+        scope.allow_ip("192.0.2.10").expect("ip");
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let target = guard
+            .authorize("https://user:secret@192.0.2.10:8443/login?q=1")
+            .expect("authorized");
+        assert_eq!(target.original(), "https://192.0.2.10:8443/login?q=1");
+        assert_eq!(target.url(), "https://192.0.2.10:8443/login?q=1");
+    }
+
+    #[test]
+    fn target_syntax_rejects_argument_injection_and_unsafe_characters() {
+        for raw in [
+            "--target=8.8.8.8",
+            "example.com;rm -rf /",
+            "example.com|cat",
+            "example.com`id`",
+            "example.com\\path",
+            "example.com/{x}",
+        ] {
+            assert!(
+                validate_target_syntax(raw).is_err(),
+                "{raw:?} should be rejected"
+            );
+        }
+        validate_target_syntax("https://user:secret@example.com:8443/a?b=c#d").expect("valid URL");
+    }
+
+    #[test]
+    fn a_domain_without_verified_addresses_is_not_pinned() {
+        let mut scope = TargetScope::new("ENG-2026-032", "client");
+        scope.allow_domain("offline.lab.example").expect("domain");
+        scope.verify_dns = false;
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let target = guard.authorize("offline.lab.example").expect("authorized");
+        assert!(target.ips().is_empty());
+        assert!(!target.is_pinned());
+        assert_eq!(
+            target.tool_target(TargetBinding::Pinned),
+            "offline.lab.example"
+        );
     }
 }

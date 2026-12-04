@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, ManifestError};
 use crate::i18n::Lang;
 use crate::runner::CommandPlan;
+use crate::scope::{AuthorizedTarget, TargetBinding};
 
 /// Default per-tool timeout when neither the tool nor the profile sets one.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 600;
@@ -29,6 +30,16 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 600;
 pub const MAX_TIMEOUT_SECS: u64 = 86_400;
 /// Argument used to ask a tool for its version when a manifest is silent.
 pub const DEFAULT_VERSION_ARG: &str = "--version";
+/// Placeholders the engine fills from an [`AuthorizedTarget`]. They are not
+/// declared in `placeholders`; a manifest may use them only in `resolve_args`.
+pub const RESERVED_PLACEHOLDERS: [&str; 6] = [
+    "target_ip",
+    "target_host",
+    "target_hostport",
+    "target_port",
+    "target_url",
+    "target_rule",
+];
 /// Upper bound for one rendered placeholder value.
 const MAX_VALUE_LEN: usize = 4_096;
 /// How deep category directories may nest below the manifest root.
@@ -235,6 +246,17 @@ pub struct ToolManifest {
     /// Whether every profile needs a scope-checked target.
     #[serde(default = "default_true")]
     pub requires_scope: bool,
+    /// How the verified target is passed to the tool.
+    ///
+    /// `pinned` substitutes the verified address so the tool cannot perform a
+    /// second DNS lookup. `resolve` keeps the host name for TLS/SNI and adds
+    /// the `resolve_args` mapping declared below.
+    #[serde(default)]
+    pub target_binding: TargetBinding,
+    /// Mapping arguments appended when `target_binding: resolve`, for example
+    /// `["--resolve", "{target_host}:{target_port}:{target_ip}"]`.
+    #[serde(default)]
+    pub resolve_args: Vec<String>,
     /// Named argument templates, keyed by profile name.
     pub profiles: BTreeMap<String, ToolProfile>,
     /// Profile used by `aegis run` when `--profile` is omitted.
@@ -312,6 +334,12 @@ impl ToolManifest {
                     &format!("placeholder name {name:?} must be [a-z0-9_]+"),
                 ));
             }
+            if RESERVED_PLACEHOLDERS.contains(&name.as_str()) {
+                return Err(invalid(
+                    &self.id,
+                    &format!("placeholder name {name:?} is reserved by the engine"),
+                ));
+            }
         }
 
         let required: BTreeSet<String> = self
@@ -366,6 +394,62 @@ impl ToolManifest {
                 &self.id,
                 "requires_scope is false but a scope_target placeholder is declared",
             ));
+        }
+        self.validate_binding()
+    }
+
+    /// Validates the target binding and its resolve-style mapping arguments.
+    fn validate_binding(&self) -> Result<(), ManifestError> {
+        match self.target_binding {
+            TargetBinding::Pinned => {
+                if !self.resolve_args.is_empty() {
+                    return Err(invalid(
+                        &self.id,
+                        "resolve_args is set but target_binding is pinned",
+                    ));
+                }
+            }
+            TargetBinding::Resolve => {
+                if !self.requires_scope {
+                    return Err(invalid(
+                        &self.id,
+                        "target_binding: resolve requires requires_scope: true",
+                    ));
+                }
+                if self.resolve_args.is_empty() {
+                    return Err(invalid(
+                        &self.id,
+                        "target_binding: resolve needs at least one resolve_args entry",
+                    ));
+                }
+                let reserved: BTreeSet<&str> = RESERVED_PLACEHOLDERS.iter().copied().collect();
+                let mut maps_address = false;
+                for arg in &self.resolve_args {
+                    if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
+                        return Err(invalid(
+                            &self.id,
+                            &format!(
+                                "resolve argument {arg:?} contains the shell metacharacter {bad:?}"
+                            ),
+                        ));
+                    }
+                    let names =
+                        placeholder_names(arg).map_err(|error| attach_id(error, &self.id))?;
+                    for name in &names {
+                        if reserved.contains(name.as_str()) {
+                            maps_address |= name == "target_ip";
+                        } else if !self.placeholders.contains_key(name) {
+                            return Err(ManifestError::UndeclaredPlaceholder(name.clone()));
+                        }
+                    }
+                }
+                if !maps_address {
+                    return Err(invalid(
+                        &self.id,
+                        "resolve_args must map the verified address with {target_ip}",
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -459,6 +543,67 @@ impl ToolManifest {
         requested: Option<&str>,
         values: &BTreeMap<String, String>,
     ) -> Result<CommandPlan, ManifestError> {
+        self.render_template_set(requested, values, &BTreeSet::new())
+    }
+
+    /// Renders the selected profile for a target that passed the scope guard.
+    ///
+    /// `{target}` is filled from the authorized target according to
+    /// `target_binding`; `resolve` mappings are appended after the profile
+    /// arguments. The caller's `values` cannot override `{target}` or any
+    /// reserved placeholder.
+    pub fn render_authorized(
+        &self,
+        requested: Option<&str>,
+        target: &AuthorizedTarget,
+        values: &BTreeMap<String, String>,
+    ) -> Result<CommandPlan, ManifestError> {
+        match self.target_binding {
+            TargetBinding::Pinned if !target.is_pinned() => {
+                return Err(ManifestError::BindingUnavailable {
+                    id: self.id.clone(),
+                    binding: self.target_binding.as_str().to_string(),
+                    reason: "the target has no verified address to pin; enable DNS verification or use a resolve-style manifest".to_string(),
+                });
+            }
+            TargetBinding::Resolve if target.target_ip().is_empty() => {
+                return Err(ManifestError::BindingUnavailable {
+                    id: self.id.clone(),
+                    binding: self.target_binding.as_str().to_string(),
+                    reason: "the resolve mapping needs {target_ip}, but the target has no verified address".to_string(),
+                });
+            }
+            _ => {}
+        }
+
+        let mut merged = target.reserved_values();
+        for (name, value) in values {
+            if name == "target" || merged.contains_key(name) {
+                continue;
+            }
+            merged.insert(name.clone(), value.clone());
+        }
+        merged.insert(
+            "target".to_string(),
+            target.tool_target(self.target_binding),
+        );
+
+        let reserved: BTreeSet<&str> = RESERVED_PLACEHOLDERS.iter().copied().collect();
+        let mut plan = self.render_template_set(requested, &merged, &reserved)?;
+        if self.target_binding == TargetBinding::Resolve {
+            for arg in &self.resolve_args {
+                plan.args.push(self.render_arg(arg, &merged, &reserved)?);
+            }
+        }
+        Ok(plan)
+    }
+
+    fn render_template_set(
+        &self,
+        requested: Option<&str>,
+        values: &BTreeMap<String, String>,
+        reserved: &BTreeSet<&str>,
+    ) -> Result<CommandPlan, ManifestError> {
         let (_, profile) = self.profile(requested)?;
         for (name, spec) in &self.placeholders {
             if spec.required && !values.contains_key(name) {
@@ -467,7 +612,7 @@ impl ToolManifest {
         }
         let mut args = Vec::with_capacity(profile.args.len());
         for arg in &profile.args {
-            args.push(self.render_arg(arg, values)?);
+            args.push(self.render_arg(arg, values, reserved)?);
         }
         Ok(CommandPlan::new(self.binary.clone(), args))
     }
@@ -476,6 +621,7 @@ impl ToolManifest {
         &self,
         arg: &str,
         values: &BTreeMap<String, String>,
+        reserved: &BTreeSet<&str>,
     ) -> Result<String, ManifestError> {
         let mut rendered = String::with_capacity(arg.len() + 32);
         let mut rest = arg;
@@ -486,14 +632,21 @@ impl ToolManifest {
                 .find('}')
                 .ok_or_else(|| ManifestError::UnclosedPlaceholder(arg.to_string()))?;
             let name = &tail[1..end];
-            let spec = self
-                .placeholders
-                .get(name)
-                .ok_or_else(|| ManifestError::UndeclaredPlaceholder(name.to_string()))?;
+            let kind = if reserved.contains(name) {
+                PlaceholderKind::Value
+            } else {
+                self.placeholders
+                    .get(name)
+                    .ok_or_else(|| ManifestError::UndeclaredPlaceholder(name.to_string()))?
+                    .kind
+            };
             let value = values
                 .get(name)
                 .ok_or_else(|| ManifestError::MissingValue(name.to_string()))?;
-            validate_value(name, spec.kind, value)?;
+            if reserved.contains(name) && value.is_empty() {
+                return Err(ManifestError::MissingValue(name.to_string()));
+            }
+            validate_value(name, kind, value)?;
             rendered.push_str(value);
             rest = &tail[end + 1..];
         }
@@ -995,6 +1148,93 @@ timeout_secs: 600
         let pacman: InstallHints = serde_yaml::from_str("{ pacman: zeek }").expect("hints");
         assert_eq!(pacman.hint().as_deref(), Some("sudo pacman -S zeek"));
         assert!(InstallHints::default().hint().is_none());
+    }
+
+    #[test]
+    fn resolve_binding_keeps_the_name_and_appends_the_verified_address() {
+        use crate::scope::{ScopeGuard, TargetScope};
+
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\n\
+             target_binding: resolve\n\
+             resolve_args: [\"--resolve\", \"{target_host}:{target_port}:{target_ip}\"]\n",
+        );
+        let tool = manifest(&text);
+        tool.validate().expect("valid resolve manifest");
+
+        let mut scope = TargetScope::new("ENG-2026-040", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+        let guard =
+            ScopeGuard::with_resolver(scope, |_| Some(vec!["10.20.0.77".parse().expect("ip")]))
+                .expect("guard");
+        let target = guard
+            .authorize("https://app.example.com:8443/login")
+            .expect("authorized");
+        let plan = tool
+            .render_authorized(None, &target, &values())
+            .expect("render");
+        assert!(plan
+            .args
+            .contains(&"https://app.example.com:8443/login".to_string()));
+        assert_eq!(plan.args[plan.args.len() - 2], "--resolve");
+        assert_eq!(
+            plan.args[plan.args.len() - 1],
+            "app.example.com:8443:10.20.0.77"
+        );
+    }
+
+    #[test]
+    fn pinned_binding_substitutes_the_verified_address() {
+        use crate::scope::{ScopeGuard, TargetScope};
+
+        let tool = manifest(NMAP);
+        tool.validate().expect("valid");
+        let mut scope = TargetScope::new("ENG-2026-041", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+        let guard =
+            ScopeGuard::with_resolver(scope, |_| Some(vec!["10.20.0.77".parse().expect("ip")]))
+                .expect("guard");
+        let target = guard.authorize("app.example.com").expect("authorized");
+        let plan = tool
+            .render_authorized(None, &target, &values())
+            .expect("render");
+        assert_eq!(plan.args.last().map(String::as_str), Some("10.20.0.77"));
+    }
+
+    #[test]
+    fn resolve_binding_requires_a_mapping_with_the_verified_address() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\n\
+             target_binding: resolve\n\
+             resolve_args: [\"--resolve\", \"{target_host}:443\"]\n",
+        );
+        let error = manifest(&text).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(message.contains("target_ip"), "{message}")
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pinned_binding_rejects_resolve_arguments() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\n\
+             resolve_args: [\"--resolve\", \"{target_host}:{target_ip}\"]\n",
+        );
+        let error = manifest(&text).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(message.contains("resolve_args"), "{message}")
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]
