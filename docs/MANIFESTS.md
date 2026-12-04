@@ -193,7 +193,11 @@ steps:
   supplies `{wordlist}`, `aegis run --pcap` supplies `{input_pcap}`; step
   `inputs` can supply additional literals.
 - A denial stops the workflow (`exit 3`). A failure stops the workflow unless
-  `--keep-going` is passed (`exit 4`).
+  `--keep-going` is passed (`exit 4`). `Ctrl+C` kills the running child,
+  records that step as `interrupted` and exits `130`.
+- `aegis workflow run <name> --resume` picks the newest unfinished run of that
+  workflow, reuses its target and skips the steps recorded as `succeeded`;
+  progress lives in `data/runs/workflow-*/workflow.json`.
 - `aegis workflow run <name> --from-store` runs the workflow once per
   in-scope HTTP endpoint already in the store. The endpoints are recomputed at
   the start of every wave, so a later step sees the hosts an earlier step
