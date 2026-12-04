@@ -136,6 +136,38 @@ fn every_declared_output_dialect_is_stable() {
     );
 }
 
+/// The runner must never elevate: a manifest cannot smuggle `sudo`, `doas`
+/// or `su` into its argv, and a workflow cannot name one as a tool.
+#[test]
+fn the_catalog_never_invokes_sudo() {
+    let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
+        .expect("tool manifests should load");
+    for tool in registry.iter() {
+        for (profile, spec) in &tool.profiles {
+            for arg in &spec.args {
+                let first = arg.split_whitespace().next().unwrap_or_default();
+                assert!(
+                    !matches!(first, "sudo" | "doas" | "su"),
+                    "{}/{profile}: {arg:?} asks the runner to elevate",
+                    tool.id
+                );
+            }
+        }
+    }
+    let workflows =
+        Workflow::load_dir(&manifests_root().join("workflows")).expect("workflows should load");
+    for workflow in workflows.values() {
+        for step in &workflow.steps {
+            assert!(
+                !matches!(step.tool.as_str(), "sudo" | "doas" | "su"),
+                "{}: step {} names an elevation binary",
+                workflow.name,
+                step.id
+            );
+        }
+    }
+}
+
 #[test]
 fn every_workflow_is_valid() {
     let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
