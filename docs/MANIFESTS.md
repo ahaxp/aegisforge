@@ -221,8 +221,11 @@ Rust code. There is no `run_nmap()`, `run_ffuf()` or match arm per tool:
    one pass (`aegis tools validate` prints how long it took).
 4. **Availability is discovered, not hard-coded.** `aegis doctor` resolves each
    binary through `PATH`, probes it with the declared `version_arg` and, when it
-   is missing, prints the manifest's package-manager hint. `aegis tools list
-   --installed` filters the catalog to what this host can actually run.
+   is missing, prints the manifest's package-manager hint as a paste-ready
+   command (`[MISS] zeek : Brak w PATH -> zainstaluj: sudo apt install zeek`).
+   Manifests without an `install` block say so instead of guessing.
+   `aegis tools list --installed` filters the catalog to what this host can
+   actually run.
 5. **Risk is visible.** `risk_level` is shown by `tools list` so a review can
    sort the catalog by blast radius instead of guessing.
 6. **One review gate for every entry.** `aegis tools validate` plus a dry run

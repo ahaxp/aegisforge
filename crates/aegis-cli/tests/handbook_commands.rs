@@ -181,3 +181,28 @@ fn the_handbook_workflows_render_for_a_lab_target() {
     }
     let _ = std::fs::remove_dir_all(&lab);
 }
+
+#[test]
+fn doctor_reports_the_handbook_checks_and_install_hints() {
+    let lab = lab_dir("doctor");
+    let output = aegis(&lab, &["doctor"]);
+    assert_eq!(exit_code(&output), 0, "{}", stdout(&output));
+    let report = stdout(&output);
+    assert!(report.starts_with("[AegisForge v"), "{report}");
+    assert!(report.contains("Environment Diagnostics"), "{report}");
+    assert!(report.contains("SQLite DB"), "{report}");
+    assert!(report.contains("Manifests"), "{report}");
+    assert!(report.contains("Native PCAP"), "{report}");
+    // nmap is either resolved with its version or flagged with a fix command.
+    assert!(
+        report
+            .lines()
+            .any(|line| line.contains(" nmap ") && line.contains(" : ")),
+        "{report}"
+    );
+    assert!(
+        !report.contains("Nie znaleziono w PATH"),
+        "missing tools must name the install command, not just an error: {report}"
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}

@@ -80,8 +80,13 @@ const CATALOG: &[Entry] = &[
     ("doctor.db", "Baza wyników", "Findings store"),
     (
         "doctor.missing",
-        "Nie znaleziono w PATH.",
-        "Not found in PATH.",
+        "Brak w PATH -> zainstaluj:",
+        "Not found in PATH -> install:",
+    ),
+    (
+        "doctor.missing_plain",
+        "Brak w PATH (manifest bez podpowiedzi instalacji)",
+        "Not found in PATH (the manifest has no install hints)",
     ),
     ("doctor.ready", "Narzędzie gotowe.", "Tool is ready."),
     ("error.generic", "Wystąpił błąd.", "Something went wrong."),

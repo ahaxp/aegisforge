@@ -173,10 +173,13 @@ pub struct InstallHints {
 
 impl InstallHints {
     /// One copy-paste hint, preferring the first package manager listed.
+    ///
+    /// The command is complete: `apt` and `pacman` need root, `brew` does
+    /// not, so the hint can be pasted as-is instead of being prefix-guessed.
     pub fn hint(&self) -> Option<String> {
         self.apt
             .as_ref()
-            .map(|package| format!("apt install {package}"))
+            .map(|package| format!("sudo apt install {package}"))
             .or_else(|| {
                 self.brew
                     .as_ref()
@@ -185,7 +188,7 @@ impl InstallHints {
             .or_else(|| {
                 self.pacman
                     .as_ref()
-                    .map(|package| format!("pacman -S {package}"))
+                    .map(|package| format!("sudo pacman -S {package}"))
             })
     }
 }
@@ -981,6 +984,17 @@ timeout_secs: 600
             elapsed < std::time::Duration::from_secs(5),
             "loading 300 manifests took {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn install_hints_are_paste_ready() {
+        let apt: InstallHints = serde_yaml::from_str("{ apt: zeek }").expect("hints");
+        assert_eq!(apt.hint().as_deref(), Some("sudo apt install zeek"));
+        let brew: InstallHints = serde_yaml::from_str("{ brew: zeek }").expect("hints");
+        assert_eq!(brew.hint().as_deref(), Some("brew install zeek"));
+        let pacman: InstallHints = serde_yaml::from_str("{ pacman: zeek }").expect("hints");
+        assert_eq!(pacman.hint().as_deref(), Some("sudo pacman -S zeek"));
+        assert!(InstallHints::default().hint().is_none());
     }
 
     #[test]

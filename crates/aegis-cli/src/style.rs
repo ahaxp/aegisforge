@@ -30,6 +30,21 @@ pub fn warn() -> String {
     paint("WARN", "1;33")
 }
 
+/// Green `[OK]` marker used by `aegis doctor`.
+pub fn ok() -> String {
+    paint("[OK]", "1;32")
+}
+
+/// Yellow `[MISS]` marker: a check ran, the tool is absent.
+pub fn miss() -> String {
+    paint("[MISS]", "1;33")
+}
+
+/// Red `[FAIL]` marker: the check itself could not run.
+pub fn fail() -> String {
+    paint("[FAIL]", "1;31")
+}
+
 /// Cyan `INFO`.
 pub fn info() -> String {
     paint("INFO", "1;36")

@@ -18,7 +18,7 @@ use aegis_core::model::{
 use aegis_core::registry::{OutputFormat, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, DenialReason, ScopeDecision, ScopeGuard};
-use aegis_core::{Config, TargetScope, Workflow};
+use aegis_core::{Config, Lang, TargetScope, Workflow};
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
 use chrono::Utc;
@@ -151,120 +151,294 @@ fn create_engagement(
     Ok(EXIT_OK)
 }
 
+/// The doctor report from the handbook: one marker column, one bilingual
+/// label per check and a detail that is either a path or a fix command.
 fn doctor(app: &App) -> Result<u8, CliError> {
-    println!("{}", style::heading("AegisForge doctor"));
     println!(
-        "  config    {} ({})",
-        app.config_path.display(),
-        if app.config_path.is_file() {
-            "loaded"
-        } else {
-            "defaults"
-        }
+        "{} {}",
+        style::heading(&format!("[AegisForge v{}]", env!("CARGO_PKG_VERSION"))),
+        bilingual(app, "Diagnostyka środowiska", "Environment Diagnostics")
     );
+    println!("{}", "-".repeat(78));
     let mut warnings = 0usize;
 
-    match app.registry() {
-        Ok(registry) => {
-            println!(
-                "  manifests {} tools in {}",
-                registry.len(),
-                app.resolve(&app.config.manifests_dir).display()
-            );
-            let mut binaries: BTreeMap<String, (usize, &ToolManifest)> = BTreeMap::new();
-            for tool in registry.iter() {
-                binaries
-                    .entry(tool.binary.clone())
-                    .and_modify(|entry| entry.0 += 1)
-                    .or_insert((1, tool));
-            }
-            for (binary, (count, manifest)) in binaries {
-                match runner::find_in_path(&binary) {
-                    Some(path) => match runner::version_line(&runner::version_plan_with(
-                        &binary,
-                        &manifest.version_arg,
-                    )) {
-                        Some(version) => println!(
-                            "  {} {binary} ({count} tools) {} — {version}",
-                            style::allow(),
-                            style::dim(&path.display().to_string())
-                        ),
-                        None => {
-                            warnings += 1;
-                            println!(
-                                "  {} {binary} ({count} tools) {} — {} failed; is this the right tool?",
-                                style::warn(),
-                                style::dim(&path.display().to_string()),
-                                manifest.version_arg
-                            );
-                        }
-                    },
-                    None => {
-                        warnings += 1;
-                        let hint = manifest
-                            .install
-                            .as_ref()
-                            .and_then(|hints| hints.hint())
-                            .unwrap_or_else(|| app.t("doctor.missing").to_string());
-                        println!("  {} {binary} ({count} tools) — {hint}", style::warn());
-                    }
-                }
-            }
-        }
+    let store_label = bilingual(app, "Baza danych SQLite", "SQLite DB");
+    match app.store() {
+        Ok(store) => doctor_ok(
+            &store_label,
+            &format!(
+                "{} (v{})",
+                display_path(&app.resolve(&app.config.db_path)),
+                store.schema_version()
+            ),
+        ),
         Err(error) => {
             warnings += 1;
-            println!("  {} manifests — {error}", style::deny());
+            doctor_fail(&store_label, &error.to_string());
         }
     }
 
-    if !app.config.allow_binaries.is_empty() {
+    let registry = app.registry();
+    match &registry {
+        Ok(registry) => {
+            let categories = registry.categories().len();
+            doctor_ok(
+                &bilingual(app, "Załadowane manifesty", "Manifests"),
+                &bilingual(
+                    app,
+                    &format!("{} narzędzi w {} kategoriach", registry.len(), categories),
+                    &format!("{} tools in {} categories", registry.len(), categories),
+                ),
+            );
+        }
+        Err(error) => {
+            warnings += 1;
+            doctor_fail(
+                &bilingual(app, "Załadowane manifesty", "Manifests"),
+                &error.to_string(),
+            );
+        }
+    }
+
+    // The built-in reader is compiled into the binary, so the engine is
+    // always there; `pcap inspect --use-tshark` is covered by the tshark
+    // tool check below.
+    doctor_ok(
+        &bilingual(app, "Silnik PCAP (natywny)", "Native PCAP"),
+        &bilingual(
+            app,
+            "Aktywny (silnik Rust zero-copy)",
+            "Active (Rust zero-copy engine)",
+        ),
+    );
+
+    if let Ok(registry) = &registry {
+        let mut binaries: BTreeMap<String, (usize, &ToolManifest)> = BTreeMap::new();
+        for tool in registry.iter() {
+            binaries
+                .entry(tool.binary.clone())
+                .and_modify(|entry| entry.0 += 1)
+                .or_insert((1, tool));
+        }
+        // Two passes: the heading needs the totals, and the rows put every
+        // installed binary before the missing ones so the fix list is last.
+        let mut found = Vec::new();
+        let mut absent = Vec::new();
+        for (binary, (count, manifest)) in binaries {
+            match runner::find_in_path(&binary) {
+                Some(path) => {
+                    let version = runner::version_line(&runner::version_plan_with(
+                        &binary,
+                        &manifest.version_arg,
+                    ));
+                    found.push((binary, count, path, version, manifest.version_arg.clone()));
+                }
+                None => absent.push((binary, count, manifest)),
+            }
+        }
+        let installed: usize = found.iter().map(|(_, count, ..)| count).sum();
+        let missing: usize = absent.iter().map(|(_, count, _)| count).sum();
+        println!();
         println!(
-            "  allow     {} binaries allow-listed; every other manifest is refused",
-            app.config.allow_binaries.len()
+            "{} {}",
+            style::heading(&bilingual(app, "Narzędzia", "Tools")),
+            style::dim(&bilingual(
+                app,
+                &format!("{installed} zainstalowanych, {missing} brakujących"),
+                &format!("{installed} installed, {missing} missing"),
+            ))
+        );
+        for (binary, count, path, version, version_arg) in found {
+            let label = tool_label(&binary, count);
+            match version {
+                Some(version) => doctor_ok(&label, &format!("{} ({version})", display_path(&path))),
+                None => {
+                    warnings += 1;
+                    doctor_miss(
+                        &label,
+                        &bilingual(
+                            app,
+                            &format!(
+                                "{} — `{version_arg}` nie odpowiada; czy to właściwe narzędzie?",
+                                display_path(&path)
+                            ),
+                            &format!(
+                                "{} — `{version_arg}` failed; is this the right tool?",
+                                display_path(&path)
+                            ),
+                        ),
+                    );
+                }
+            }
+        }
+        for (binary, count, manifest) in absent {
+            warnings += 1;
+            let label = tool_label(&binary, count);
+            let detail = match manifest.install.as_ref().and_then(|hints| hints.hint()) {
+                Some(hint) => format!("{} {hint}", app.t("doctor.missing")),
+                None => app.t("doctor.missing_plain").to_string(),
+            };
+            doctor_miss(&label, &detail);
+        }
+    }
+
+    println!();
+    doctor_ok(
+        &bilingual(app, "Konfiguracja", "Configuration"),
+        &format!(
+            "{} ({})",
+            display_path(&app.config_path),
+            if app.config_path.is_file() {
+                bilingual(app, "wczytana", "loaded")
+            } else {
+                bilingual(app, "wartości domyślne", "defaults")
+            }
+        ),
+    );
+
+    if !app.config.allow_binaries.is_empty() {
+        doctor_ok(
+            &bilingual(app, "Lista dozwolonych", "Binary allow-list"),
+            &bilingual(
+                app,
+                &format!(
+                    "{} binarek; pozostałe manifesty są odrzucane",
+                    app.config.allow_binaries.len()
+                ),
+                &format!(
+                    "{} binaries; every other manifest is refused",
+                    app.config.allow_binaries.len()
+                ),
+            ),
         );
     }
 
     match app.scope() {
-        Ok(guard) => println!(
-            "  scope     {} rules, engagement {}",
-            guard.rule_count(),
-            guard.scope().engagement
+        Ok(guard) => doctor_ok(
+            &bilingual(app, "Zakres zaangażowania", "Engagement scope"),
+            &bilingual(
+                app,
+                &format!(
+                    "{} reguł · {}",
+                    guard.rule_count(),
+                    guard.scope().engagement
+                ),
+                &format!(
+                    "{} rules · {}",
+                    guard.rule_count(),
+                    guard.scope().engagement
+                ),
+            ),
         ),
         Err(error) => {
             warnings += 1;
-            println!("  {} scope — {error}", style::warn());
-        }
-    }
-
-    match app.store() {
-        Ok(store) => println!(
-            "  store     {} (schema v{})",
-            app.resolve(&app.config.db_path).display(),
-            store.schema_version()
-        ),
-        Err(error) => {
-            warnings += 1;
-            println!("  {} store — {error}", style::deny());
+            doctor_fail(
+                &bilingual(app, "Zakres zaangażowania", "Engagement scope"),
+                &error.to_string(),
+            );
         }
     }
 
     match app.workflows() {
-        Ok(workflows) => println!("  workflows {} available", workflows.len()),
+        Ok(workflows) => doctor_ok(
+            &bilingual(app, "Workflowy", "Workflows"),
+            &bilingual(
+                app,
+                &format!("{} dostępnych", workflows.len()),
+                &format!("{} available", workflows.len()),
+            ),
+        ),
         Err(error) => {
             warnings += 1;
-            println!("  {} workflows — {error}", style::warn());
+            doctor_fail(
+                &bilingual(app, "Workflowy", "Workflows"),
+                &error.to_string(),
+            );
         }
     }
 
+    println!();
     if warnings == 0 {
-        println!("{} everything looks ready.", style::allow());
+        println!(
+            "{} {}",
+            style::ok(),
+            bilingual(app, "Wszystko gotowe.", "Everything looks ready.")
+        );
     } else {
         println!(
-            "{} {warnings} item(s) need attention (missing tools are not fatal).",
-            style::warn()
+            "{} {}",
+            style::miss(),
+            bilingual(
+                app,
+                &format!("{warnings} spraw(y) do przejrzenia — brakujące narzędzia nie są błędem."),
+                &format!("{warnings} item(s) need attention — missing tools are not fatal."),
+            )
         );
     }
     Ok(EXIT_OK)
+}
+
+/// Column width of the `[OK]`/`[MISS]`/`[FAIL]` marker.
+const DOCTOR_MARK_WIDTH: usize = 7;
+
+/// Column width of the doctor label, so every `:` lines up.
+const DOCTOR_LABEL_WIDTH: usize = 35;
+
+/// Renders one doctor row; the marker is padded by its plain width so the
+/// label column stays aligned even when the marker is coloured.
+fn doctor_row(plain: &str, marker: String, label: &str, detail: &str) -> String {
+    let padding = " ".repeat(DOCTOR_MARK_WIDTH.saturating_sub(plain.len()));
+    format!(
+        "{marker}{padding}{label:<width$} : {detail}",
+        width = DOCTOR_LABEL_WIDTH
+    )
+}
+
+fn doctor_ok(label: &str, detail: &str) {
+    println!("{}", doctor_row("[OK]", style::ok(), label, detail));
+}
+
+fn doctor_miss(label: &str, detail: &str) {
+    println!("{}", doctor_row("[MISS]", style::miss(), label, detail));
+}
+
+fn doctor_fail(label: &str, detail: &str) {
+    println!("{}", doctor_row("[FAIL]", style::fail(), label, detail));
+}
+
+/// A label in the active language; `pl-en` keeps both halves, like the
+/// handbook's `aegis doctor` sample.
+fn bilingual(app: &App, pl: &str, en: &str) -> String {
+    match app.lang {
+        Lang::Pl => pl.to_string(),
+        Lang::En => en.to_string(),
+        Lang::PlEn => format!("{pl} / {en}"),
+    }
+}
+
+/// Renders a path with the home directory shortened to `~`.
+fn display_path(path: &Path) -> String {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    if let Some(home) = home {
+        if let Ok(rest) = path.strip_prefix(&home) {
+            let rest = rest.display().to_string().replace('\\', "/");
+            return if rest.is_empty() {
+                "~".to_string()
+            } else {
+                format!("~/{rest}")
+            };
+        }
+    }
+    path.display().to_string()
+}
+
+/// Binary name plus the manifest count when one binary backs several tools.
+fn tool_label(binary: &str, count: usize) -> String {
+    if count > 1 {
+        format!("{binary} ({count} tools)")
+    } else {
+        binary.to_string()
+    }
 }
 
 fn scope(app: &App, command: ScopeCommand) -> Result<u8, CliError> {
@@ -1638,6 +1812,21 @@ mod tests {
         assert_eq!(label("*.lab.example"), "domain:*.lab.example");
         assert!(ScopeRule::parse("not a host").is_err());
         assert!(ScopeRule::parse("").is_err());
+    }
+
+    #[test]
+    fn doctor_rows_keep_the_colon_in_one_column() {
+        let ok = doctor_row("[OK]", "[OK]".to_string(), "nmap", "/usr/bin/nmap");
+        let miss = doctor_row("[MISS]", "[MISS]".to_string(), "zeek", "install");
+        assert_eq!(ok.find(" : "), miss.find(" : "));
+        assert!(ok.starts_with("[OK]   nmap "));
+        assert!(miss.starts_with("[MISS] zeek "));
+    }
+
+    #[test]
+    fn tool_labels_add_the_manifest_count_only_when_needed() {
+        assert_eq!(tool_label("nmap", 1), "nmap");
+        assert_eq!(tool_label("httpx", 3), "httpx (3 tools)");
     }
 
     #[test]
