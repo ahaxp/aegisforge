@@ -261,6 +261,7 @@ fn status_color(status: RunStatus) -> Color {
     match status {
         RunStatus::Succeeded => Color::Green,
         RunStatus::Failed | RunStatus::Blocked | RunStatus::TimedOut => Color::Red,
+        RunStatus::Interrupted => Color::Yellow,
         RunStatus::Planned | RunStatus::Running => Color::Cyan,
     }
 }

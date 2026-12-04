@@ -66,6 +66,7 @@ pub fn status(status: RunStatus) -> String {
         RunStatus::Succeeded => paint("succeeded", "32"),
         RunStatus::Failed => paint("failed", "31"),
         RunStatus::TimedOut => paint("timed-out", "33"),
+        RunStatus::Interrupted => paint("interrupted", "33"),
         RunStatus::Blocked => paint("blocked", "31"),
         RunStatus::Planned => paint("planned", "36"),
         RunStatus::Running => paint("running", "36"),
