@@ -28,6 +28,7 @@ chrono.workspace = true
 thiserror.workspace = true
 ratatui.workspace = true
 crossterm.workspace = true
+ctrlc = "3.5.3"
 
 [lints]
 workspace = true
