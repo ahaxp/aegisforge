@@ -15,7 +15,7 @@ use aegis_core::audit::AuditLog;
 use aegis_core::model::{
     new_id, Artifact, Host, PacketFlow, Platform, RunStatus, Severity, ToolRun,
 };
-use aegis_core::registry::{OutputFormat, ToolManifest};
+use aegis_core::registry::{OutputFormat, RiskLevel, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
 use aegis_core::{Config, Lang, Redactor, StepState, TargetScope, Workflow, WorkflowState};
@@ -35,6 +35,10 @@ use aegis_report::{render_html, render_markdown, ReportData};
 
 /// Prefix stored in `ToolRun::error` when `allow_binaries` refuses a tool.
 const ALLOW_LIST_REFUSAL: &str = "allow_binaries:";
+/// Prefix stored in `ToolRun::error` when the risk gate refuses a profile.
+const RISK_GATE_REFUSAL: &str = "risk_gate:";
+/// Prefix stored in `ToolRun::error` when `--lab-safe` refuses a profile.
+const LAB_SAFE_REFUSAL: &str = "lab_safe:";
 
 const EXIT_OK: u8 = 0;
 const EXIT_CONFIG: u8 = 2;
@@ -735,6 +739,8 @@ struct Execution<'a> {
     wordlist: Option<PathBuf>,
     pcap: Option<PathBuf>,
     dry_run: bool,
+    confirm: bool,
+    lab_safe: bool,
 }
 
 struct Executed {
@@ -845,6 +851,30 @@ impl Execution<'_> {
         let (_, profile) = manifest.profile(Some(profile_name))?;
         let mut run = ToolRun::planned(manifest.id.clone(), target);
         let detail = format!("{}:{} -> {}", manifest.id, profile_name, target);
+
+        if self.lab_safe && manifest.risk_level == RiskLevel::High {
+            return self.blocked_run(
+                manifest,
+                target,
+                &format!(
+                    "{LAB_SAFE_REFUSAL} {} is high risk; lab-safe mode refuses intrusive profiles",
+                    manifest.id
+                ),
+                &detail,
+            );
+        }
+        if !self.dry_run && !self.confirm && manifest.risk_level.needs_confirmation() {
+            return self.blocked_run(
+                manifest,
+                target,
+                &format!(
+                    "{RISK_GATE_REFUSAL} {} is {} risk; pass --confirm to run it",
+                    manifest.id,
+                    manifest.risk_level.as_str()
+                ),
+                &detail,
+            );
+        }
 
         if !self.config.binary_allowed(&manifest.binary) {
             run.finish(
@@ -1112,6 +1142,8 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
         wordlist: args.wordlist,
         pcap: args.pcap,
         dry_run: args.dry_run,
+        confirm: args.confirm,
+        lab_safe: args.lab_safe,
     };
     let executed = execution.execute(
         manifest,
@@ -1163,6 +1195,8 @@ fn run_from_store(
         wordlist: args.wordlist.clone(),
         pcap: args.pcap.clone(),
         dry_run: args.dry_run,
+        confirm: args.confirm,
+        lab_safe: args.lab_safe,
     };
     let mut failed = 0usize;
     for endpoint in &endpoints {
@@ -1268,6 +1302,8 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
             dry_run,
             keep_going,
             resume,
+            confirm,
+            lab_safe,
         } => run_workflow(
             app,
             WorkflowRun {
@@ -1279,6 +1315,8 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
                 dry_run,
                 keep_going,
                 resume,
+                confirm,
+                lab_safe,
             },
         ),
     }
@@ -1319,6 +1357,8 @@ struct WorkflowRun<'a> {
     dry_run: bool,
     keep_going: bool,
     resume: bool,
+    confirm: bool,
+    lab_safe: bool,
 }
 
 fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
@@ -1364,6 +1404,8 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
         wordlist: options.wordlist,
         pcap: None,
         dry_run: options.dry_run,
+        confirm: options.confirm,
+        lab_safe: options.lab_safe,
     };
 
     struct Job<'a> {
@@ -1935,6 +1977,8 @@ fn print_execution(app: &App, executed: &Executed) {
         RunStatus::Blocked => {
             let key = match executed.run.error.as_deref() {
                 Some(error) if error.starts_with(ALLOW_LIST_REFUSAL) => "run.not_allowed",
+                Some(error) if error.starts_with(RISK_GATE_REFUSAL) => "run.risk_blocked",
+                Some(error) if error.starts_with(LAB_SAFE_REFUSAL) => "run.lab_safe_blocked",
                 _ => "run.blocked",
             };
             println!(
@@ -1943,6 +1987,9 @@ fn print_execution(app: &App, executed: &Executed) {
                 executed.run.tool_id,
                 app.t(key)
             );
+            if let Some(error) = &executed.run.error {
+                println!("  {} {error}", style::warn());
+            }
         }
         RunStatus::Planned => {
             println!("  {} {}", style::info(), app.t("run.planned"));

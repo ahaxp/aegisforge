@@ -183,6 +183,12 @@ pub struct RunArgs {
     /// Render and record the plan without spawning the tool.
     #[arg(long)]
     pub dry_run: bool,
+    /// Confirm that a medium- or high-risk profile may run.
+    #[arg(long)]
+    pub confirm: bool,
+    /// Refuse intrusive high-risk profiles even with --confirm.
+    #[arg(long)]
+    pub lab_safe: bool,
 }
 
 /// Options for `aegis targets`.
@@ -224,6 +230,12 @@ pub enum WorkflowCommand {
         /// steps already recorded as succeeded.
         #[arg(long)]
         resume: bool,
+        /// Confirm that medium- or high-risk profiles may run.
+        #[arg(long)]
+        confirm: bool,
+        /// Refuse intrusive high-risk profiles even with --confirm.
+        #[arg(long)]
+        lab_safe: bool,
     },
 }
 

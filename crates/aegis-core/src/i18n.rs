@@ -116,6 +116,11 @@ const CATALOG: &[Entry] = &[
         "The tool exited with an error.",
     ),
     (
+        "run.lab_safe_blocked",
+        "Tryb --lab-safe blokuje profile wysokiego ryzyka.",
+        "Lab-safe mode refuses high-risk profiles.",
+    ),
+    (
         "run.not_allowed",
         "Program spoza listy allow_binaries — proces nie został uruchomiony.",
         "Binary not in allow_binaries — no process was started.",
@@ -124,6 +129,11 @@ const CATALOG: &[Entry] = &[
         "run.planned",
         "Plan gotowy (dry run), nic nie uruchomiono.",
         "Plan rendered (dry run); nothing was executed.",
+    ),
+    (
+        "run.risk_blocked",
+        "Profil wymaga potwierdzenia ryzyka — użyj --confirm.",
+        "The profile needs a risk confirmation — pass --confirm.",
     ),
     (
         "run.succeeded",

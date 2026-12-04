@@ -102,6 +102,41 @@ fn an_out_of_scope_target_exits_three_without_spawning_a_tool() {
 }
 
 #[test]
+fn medium_risk_needs_confirm_and_lab_safe_refuses_high_risk() {
+    let lab = lab_dir("risk-gate");
+    let unconfirmed = aegis(&lab, &["run", "nmap", "--target", "10.10.11.24"]);
+    assert_eq!(exit_code(&unconfirmed), 3, "{}", stdout(&unconfirmed));
+    assert!(
+        stdout(&unconfirmed).contains("pass --confirm"),
+        "{}",
+        stdout(&unconfirmed)
+    );
+
+    let high = aegis(&lab, &["run", "sqlmap", "--target", "10.10.11.24"]);
+    assert_eq!(exit_code(&high), 3, "{}", stdout(&high));
+    assert!(stdout(&high).contains("high risk"), "{}", stdout(&high));
+
+    let lab_safe = aegis(
+        &lab,
+        &[
+            "run",
+            "sqlmap",
+            "--target",
+            "10.10.11.24",
+            "--confirm",
+            "--lab-safe",
+        ],
+    );
+    assert_eq!(exit_code(&lab_safe), 3, "{}", stdout(&lab_safe));
+    assert!(
+        stdout(&lab_safe).contains("lab-safe"),
+        "{}",
+        stdout(&lab_safe)
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+#[test]
 fn scope_check_uses_the_same_verdict_and_exit_codes() {
     let lab = lab_dir("scope-check");
     let allowed = aegis(&lab, &["scope", "check", "10.10.11.24"]);
@@ -123,7 +158,10 @@ fn scope_check_uses_the_same_verdict_and_exit_codes() {
 #[test]
 fn an_authorized_target_can_reach_the_spawn_path() {
     let lab = lab_dir("scope-allowed");
-    let output = aegis(&lab, &["run", "nmap", "--target", "10.10.11.24"]);
+    let output = aegis(
+        &lab,
+        &["run", "nmap", "--target", "10.10.11.24", "--confirm"],
+    );
     let code = exit_code(&output);
     assert_ne!(
         code,
