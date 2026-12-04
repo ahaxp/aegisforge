@@ -18,7 +18,9 @@ use aegis_core::model::{
 use aegis_core::registry::{OutputFormat, RiskLevel, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
-use aegis_core::{Config, Lang, Redactor, StepState, TargetScope, Workflow, WorkflowState};
+use aegis_core::{
+    Config, Lang, Limiter, Redactor, StepState, TargetScope, Workflow, WorkflowState,
+};
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
 use chrono::Utc;
@@ -736,6 +738,7 @@ struct Execution<'a> {
     scope: Option<&'a ScopeGuard>,
     store: &'a Store,
     audit: &'a AuditLog,
+    limiter: &'a Limiter,
     wordlist: Option<PathBuf>,
     pcap: Option<PathBuf>,
     dry_run: bool,
@@ -905,6 +908,14 @@ impl Execution<'_> {
         if authorized.is_none() {
             values.insert("target".to_string(), target.to_string());
         }
+        let rate = manifest
+            .rate_limit
+            .as_ref()
+            .and_then(|limit| limit.requests_per_second)
+            .unwrap_or(self.config.requests_per_second);
+        if rate > 0 {
+            values.insert("rate".to_string(), rate.to_string());
+        }
         let output_path = manifest
             .placeholders
             .contains_key("output")
@@ -981,11 +992,18 @@ impl Execution<'_> {
             });
         }
 
+        let _permit = self
+            .limiter
+            .acquire(&manifest.id, manifest.rate_limit.as_ref());
         run.mark_running();
         self.store.save_run(&run)?;
         self.audit.record("run.start", &detail, "running")?;
 
-        let timeout = Duration::from_secs(manifest.timeout_for(profile));
+        let timeout = Duration::from_secs(
+            manifest
+                .timeout_for(profile)
+                .min(self.config.max_runtime_secs),
+        );
         let outcome = match runner::run(&plan, timeout) {
             Ok(outcome) => outcome,
             Err(error) => {
@@ -1134,11 +1152,13 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
         sync_scope(app, &store, guard)?;
     }
     let audit = app.audit();
+    let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
     let execution = Execution {
         config: &app.config,
         scope: scope.as_ref(),
         store: &store,
         audit: &audit,
+        limiter: &limiter,
         wordlist: args.wordlist,
         pcap: args.pcap,
         dry_run: args.dry_run,
@@ -1187,11 +1207,13 @@ fn run_from_store(
         endpoints.len()
     );
     let audit = app.audit();
+    let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
     let execution = Execution {
         config: &app.config,
         scope: Some(&guard),
         store: &store,
         audit: &audit,
+        limiter: &limiter,
         wordlist: args.wordlist.clone(),
         pcap: args.pcap.clone(),
         dry_run: args.dry_run,
@@ -1396,11 +1418,13 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
     state.from_store = from_store;
     state.finished_at = None;
     state.save(&state_path)?;
+    let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
     let execution = Execution {
         config: &app.config,
         scope: Some(&scope),
         store: &store,
         audit: &audit,
+        limiter: &limiter,
         wordlist: options.wordlist,
         pcap: None,
         dry_run: options.dry_run,

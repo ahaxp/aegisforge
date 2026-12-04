@@ -206,6 +206,19 @@ impl RiskLevel {
     }
 }
 
+/// Per-tool execution budget. Every field is optional; a missing value falls
+/// back to the workspace configuration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateLimit {
+    /// Process starts per second, and the value passed to `{rate}`.
+    #[serde(default)]
+    pub requests_per_second: Option<u32>,
+    /// Concurrent processes of this tool.
+    #[serde(default)]
+    pub max_concurrency: Option<usize>,
+}
+
 /// Package-manager hints shown by `aegis doctor` when a binary is missing.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -304,6 +317,14 @@ pub struct ToolManifest {
     /// `follow_redirects` is false. Optional, because not every tool has one.
     #[serde(default)]
     pub no_redirect_args: Vec<String>,
+    /// Per-tool concurrency and start-rate overrides.
+    #[serde(default)]
+    pub rate_limit: Option<RateLimit>,
+    /// Arguments that pass the configured request rate to the tool, for
+    /// example `["-rate-limit", "{rate}"]`. The engine appends them only when
+    /// a rate is configured.
+    #[serde(default)]
+    pub rate_args: Vec<String>,
     /// Named argument templates, keyed by profile name.
     pub profiles: BTreeMap<String, ToolProfile>,
     /// Profile used by `aegis run` when `--profile` is omitted.
@@ -443,7 +464,63 @@ impl ToolManifest {
             ));
         }
         self.validate_binding()?;
-        self.validate_redirects()
+        self.validate_redirects()?;
+        self.validate_rate_limit()
+    }
+
+    /// Validates per-tool limits and the `{rate}` argument template.
+    fn validate_rate_limit(&self) -> Result<(), ManifestError> {
+        if let Some(limit) = &self.rate_limit {
+            if limit.requests_per_second == Some(0) {
+                return Err(invalid(
+                    &self.id,
+                    "rate_limit.requests_per_second must be at least 1",
+                ));
+            }
+            if limit.max_concurrency == Some(0) {
+                return Err(invalid(
+                    &self.id,
+                    "rate_limit.max_concurrency must be at least 1",
+                ));
+            }
+        }
+        if self.rate_args.is_empty() {
+            return Ok(());
+        }
+        let configured = self
+            .rate_limit
+            .as_ref()
+            .and_then(|limit| limit.requests_per_second)
+            .is_some();
+        if !configured {
+            return Err(invalid(
+                &self.id,
+                "rate_args needs rate_limit.requests_per_second so {rate} has a value",
+            ));
+        }
+        let mut has_rate = false;
+        for arg in &self.rate_args {
+            if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
+                return Err(invalid(
+                    &self.id,
+                    &format!("rate argument {arg:?} contains the shell metacharacter {bad:?}"),
+                ));
+            }
+            for name in placeholder_names(arg).map_err(|error| attach_id(error, &self.id))? {
+                if name == "rate" {
+                    has_rate = true;
+                } else if !self.placeholders.contains_key(&name) {
+                    return Err(ManifestError::UndeclaredPlaceholder(name));
+                }
+            }
+        }
+        if !has_rate {
+            return Err(invalid(
+                &self.id,
+                "rate_args must use the {rate} placeholder at least once",
+            ));
+        }
+        Ok(())
     }
 
     /// Rejects redirect-following flags unless the manifest opted in.
@@ -705,12 +782,23 @@ impl ToolManifest {
                 return Err(ManifestError::MissingValue(name.clone()));
             }
         }
-        let mut args = Vec::with_capacity(profile.args.len() + self.no_redirect_args.len());
+        let mut args = Vec::with_capacity(
+            profile.args.len() + self.no_redirect_args.len() + self.rate_args.len(),
+        );
         for arg in &profile.args {
             args.push(self.render_arg(arg, values, reserved)?);
         }
         for arg in &self.no_redirect_args {
             args.push(self.render_arg(arg, values, &BTreeSet::new())?);
+        }
+        if !self.rate_args.is_empty() {
+            if !values.contains_key("rate") {
+                return Err(ManifestError::MissingValue("rate".to_string()));
+            }
+            let rate: BTreeSet<&str> = ["rate"].into_iter().collect();
+            for arg in &self.rate_args {
+                args.push(self.render_arg(arg, values, &rate)?);
+            }
         }
         Ok(CommandPlan::new(self.binary.clone(), args))
     }
@@ -1335,6 +1423,38 @@ timeout_secs: 600
         let plan = tool.render(None, &values()).expect("render");
         assert_eq!(plan.args[plan.args.len() - 2], "--max-redirs");
         assert_eq!(plan.args[plan.args.len() - 1], "0");
+    }
+
+    #[test]
+    fn rate_arguments_receive_the_configured_rate() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\n\
+             rate_limit: { requests_per_second: 5, max_concurrency: 2 }\n\
+             rate_args: [\"-rate-limit\", \"{rate}\"]\n",
+        );
+        let tool = manifest(&text);
+        tool.validate().expect("valid rate manifest");
+        let mut values = values();
+        values.insert("rate".to_string(), "5".to_string());
+        let plan = tool.render(None, &values).expect("render");
+        assert_eq!(plan.args[plan.args.len() - 2], "-rate-limit");
+        assert_eq!(plan.args[plan.args.len() - 1], "5");
+    }
+
+    #[test]
+    fn rate_arguments_without_a_rate_are_rejected() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\nrate_args: [\"-rate-limit\", \"{rate}\"]\n",
+        );
+        let error = manifest(&text).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(message.contains("rate_limit"), "{message}")
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]

@@ -32,6 +32,12 @@ pub struct Config {
     pub reports_dir: String,
     /// Default timeout for tools that do not set one.
     pub default_timeout_secs: u64,
+    /// Hard cap applied to every tool timeout.
+    pub max_runtime_secs: u64,
+    /// Maximum number of tool processes running at once.
+    pub max_concurrency: usize,
+    /// Global process starts per second; zero means unlimited.
+    pub requests_per_second: u32,
     /// Lab platform recorded with the engagement (`thm`, `htb`, `local`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
@@ -53,6 +59,9 @@ impl Default for Config {
             data_dir: "data".to_string(),
             reports_dir: "reports".to_string(),
             default_timeout_secs: 600,
+            max_runtime_secs: 86_400,
+            max_concurrency: 4,
+            requests_per_second: 0,
             platform: None,
             allow_binaries: Vec::new(),
         }
@@ -103,6 +112,16 @@ impl Config {
         if self.default_timeout_secs == 0 || self.default_timeout_secs > 86_400 {
             return Err(ConfigError::Invalid(
                 "default_timeout_secs must be between 1 and 86400".to_string(),
+            ));
+        }
+        if self.max_runtime_secs == 0 || self.max_runtime_secs > 86_400 {
+            return Err(ConfigError::Invalid(
+                "max_runtime_secs must be between 1 and 86400".to_string(),
+            ));
+        }
+        if self.max_concurrency == 0 {
+            return Err(ConfigError::Invalid(
+                "max_concurrency must be at least 1".to_string(),
             ));
         }
         for binary in &self.allow_binaries {
@@ -191,6 +210,20 @@ mod tests {
             ..Config::default()
         };
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn limits_must_be_usable() {
+        let mut config = Config::default();
+        assert_eq!(config.max_concurrency, 4);
+        config.max_concurrency = 0;
+        assert!(config.validate().is_err());
+        config.max_concurrency = 2;
+        config.max_runtime_secs = 0;
+        assert!(config.validate().is_err());
+        config.max_runtime_secs = 3600;
+        config.requests_per_second = 10;
+        config.validate().expect("valid limits");
     }
 
     #[test]

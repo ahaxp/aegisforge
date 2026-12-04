@@ -24,6 +24,7 @@ pub mod error;
 pub mod hash;
 pub mod i18n;
 pub mod interrupt;
+pub mod limits;
 pub mod model;
 pub mod redact;
 pub mod registry;
@@ -40,6 +41,7 @@ pub use error::{ConfigError, CoreError, ManifestError, RunnerError, ScopeError, 
 pub use hash::{sha256_file, sha256_hex};
 pub use i18n::{translate, Lang};
 pub use interrupt::Interrupt;
+pub use limits::Limiter;
 pub use model::{
     new_id, Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
 };
