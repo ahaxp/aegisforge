@@ -37,6 +37,11 @@ pub enum Command {
     },
     /// Checks manifests, tools on PATH, the scope file and the store.
     Doctor,
+    /// Inspects the append-only audit trail.
+    Audit {
+        #[command(subcommand)]
+        command: AuditCommand,
+    },
     /// Inspects the engagement scope.
     Scope {
         #[command(subcommand)]
@@ -90,6 +95,13 @@ pub struct EngagementArgs {
     /// Overwrite an existing aegis.toml.
     #[arg(long)]
     pub force: bool,
+}
+
+/// Subcommands of `aegis audit`.
+#[derive(Debug, Subcommand)]
+pub enum AuditCommand {
+    /// Recomputes the hash chain and reports the first broken record.
+    Verify,
 }
 
 /// Subcommands of `aegis results`.

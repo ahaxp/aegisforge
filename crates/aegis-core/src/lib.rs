@@ -35,7 +35,7 @@ pub mod workflow;
 /// Platform version, taken from the workspace manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub use audit::AuditLog;
+pub use audit::{AuditLog, AuditVerification};
 pub use config::Config;
 pub use error::{ConfigError, CoreError, ManifestError, RunnerError, ScopeError, WorkflowError};
 pub use hash::{sha256_file, sha256_hex};

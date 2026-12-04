@@ -27,8 +27,8 @@ use chrono::Utc;
 
 use crate::app::App;
 use crate::cli::{
-    Cli, Command, EngagementCommand, InitArgs, PcapArgs, PcapCommand, ReportArgs, ReportFormat,
-    ResultsCommand, RunArgs, ScopeCommand, TargetsArgs, ToolsCommand, WorkflowCommand,
+    AuditCommand, Cli, Command, EngagementCommand, InitArgs, PcapArgs, PcapCommand, ReportArgs,
+    ReportFormat, ResultsCommand, RunArgs, ScopeCommand, TargetsArgs, ToolsCommand, WorkflowCommand,
 };
 use crate::error::CliError;
 use crate::style;
@@ -58,6 +58,7 @@ pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
         Command::Init(args) => init(&app, args)?,
         Command::Engagement { command } => engagement(&app, command)?,
         Command::Doctor => doctor(&app)?,
+        Command::Audit { command } => audit(&app, command)?,
         Command::Scope { command } => scope(&app, command)?,
         Command::Tools { command } => tools(&app, command)?,
         Command::Run(args) => run(&app, args)?,
@@ -411,6 +412,44 @@ fn doctor_miss(label: &str, detail: &str) {
 
 fn doctor_fail(label: &str, detail: &str) {
     println!("{}", doctor_row("[FAIL]", style::fail(), label, detail));
+}
+
+/// Recomputes the audit hash chain and reports the first broken record.
+fn audit(app: &App, command: AuditCommand) -> Result<u8, CliError> {
+    match command {
+        AuditCommand::Verify => {
+            let log = app.audit();
+            let verified = log.verify()?;
+            println!(
+                "{} {}",
+                style::heading(app.t("audit.header")),
+                display_path(log.path())
+            );
+            if verified.records == 0 {
+                println!("{} {}", style::info(), app.t("audit.empty"));
+                return Ok(EXIT_OK);
+            }
+            println!("  {} {}", verified.records, app.t("audit.records"));
+            if verified.legacy > 0 {
+                println!("  {} {}", verified.legacy, app.t("audit.legacy"));
+            }
+            if verified.valid {
+                println!("{} {}", style::ok(), app.t("audit.ok"));
+                Ok(EXIT_OK)
+            } else {
+                println!(
+                    "{} {} (line {})",
+                    style::fail(),
+                    app.t("audit.broken"),
+                    verified.broken_at.unwrap_or_default()
+                );
+                if let Some(reason) = verified.reason {
+                    println!("  {reason}");
+                }
+                Ok(EXIT_CONFIG)
+            }
+        }
+    }
 }
 
 /// A label in the active language; `pl-en` keeps both halves, like the

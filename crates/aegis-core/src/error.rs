@@ -44,6 +44,8 @@ pub enum CoreError {
     Workflow(#[from] WorkflowError),
     #[error(transparent)]
     Config(#[from] ConfigError),
+    #[error("audit log error: {0}")]
+    Audit(String),
 }
 
 /// Problems with a tool manifest or with rendering one into an argv vector.

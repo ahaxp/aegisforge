@@ -68,6 +68,36 @@ const CATALOG: &[Entry] = &[
         "A scope-guarded security workbench.",
     ),
     (
+        "audit.broken",
+        "Łańcuch audytu jest przerwany.",
+        "The audit chain is broken.",
+    ),
+    (
+        "audit.empty",
+        "Dziennik audytu jest pusty.",
+        "The audit log is empty.",
+    ),
+    (
+        "audit.header",
+        "Weryfikacja dziennika audytu",
+        "Audit log verification",
+    ),
+    (
+        "audit.legacy",
+        "wpisów sprzed łańcucha",
+        "records before the chain",
+    ),
+    (
+        "audit.ok",
+        "Łańcuch audytu jest spójny.",
+        "The audit chain is intact.",
+    ),
+    (
+        "audit.records",
+        "wpisów",
+        "records",
+    ),
+    (
         "config.created",
         "Utworzono konfigurację.",
         "Configuration created.",
