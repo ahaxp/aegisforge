@@ -55,6 +55,11 @@ aegisforge/
 │   ├── tools/                  # one file per tool, grouped by category
 │   └── workflows/              # multi-step pipelines
 ├── config/                     # example configuration
+├── labs/                       # loopback-only lab: compose, scope, fixtures
+│   ├── docker-compose.yml      # pinned, 127.0.0.1-only targets
+│   ├── scope.json              # authorizes 127.0.0.1/32
+│   ├── sample_outputs/         # Nmap XML fixture for offline tests
+│   └── sample_pcaps/           # pcap fixture for the native reader
 └── docs/                       # architecture and manifest reference
 ```
 
