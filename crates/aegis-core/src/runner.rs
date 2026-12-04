@@ -10,10 +10,15 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+use nix::sys::signal::{killpg, Signal};
+#[cfg(unix)]
+use nix::unistd::Pid;
 
 use crate::error::RunnerError;
 use crate::interrupt::{self, Interrupt};
@@ -24,6 +29,11 @@ const MAX_ARGS_BYTES: usize = 30_000;
 /// Bytes kept from stdout and stderr; the rest is read and discarded so the
 /// child never blocks on a full pipe.
 const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
+/// Grace period between the polite termination request and a hard kill.
+#[cfg(unix)]
+const TERM_GRACE: Duration = Duration::from_secs(1);
+#[cfg(windows)]
+const TERM_GRACE: Duration = Duration::from_millis(750);
 
 /// A fully rendered command, ready for validation and execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,16 +160,23 @@ pub fn run_with(
             timed_out: false,
         });
     }
-    let mut child = Command::new(&plan.program)
+    let mut command = Command::new(&plan.program);
+    command
         .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|source| RunnerError::Spawn {
-            program: plan.program.clone(),
-            source,
-        })?;
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // The child leads its own process group, so a timeout can signal every
+        // descendant it started instead of only the direct child.
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|source| RunnerError::Spawn {
+        program: plan.program.clone(),
+        source,
+    })?;
 
     let stdout_capture = Capture::default();
     let stderr_capture = Capture::default();
@@ -179,8 +196,7 @@ pub fn run_with(
             Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(source) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                terminate_tree(&mut child);
                 return Err(RunnerError::Wait {
                     program: plan.program.clone(),
                     source,
@@ -189,14 +205,12 @@ pub fn run_with(
         }
         if interrupt.requested() {
             interrupted = true;
-            let _ = child.kill();
-            let _ = child.wait();
+            terminate_tree(&mut child);
             break None;
         }
         if !timeout.is_zero() && started.elapsed() >= timeout {
             timed_out = true;
-            let _ = child.kill();
-            let _ = child.wait();
+            terminate_tree(&mut child);
             break None;
         }
         thread::sleep(Duration::from_millis(20));
@@ -236,6 +250,71 @@ pub fn run_with(
         duration: started.elapsed(),
         timed_out,
     })
+}
+
+/// Stops the child and every process it started.
+///
+/// Unix children lead their own process group: SIGTERM is sent to the whole
+/// group, then SIGKILL after a short grace period. Windows uses `taskkill /T`
+/// (its console equivalent of a polite close), then `/T /F`. Both paths reap
+/// the direct child so no zombie survives the call.
+fn terminate_tree(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let group = Pid::from_raw(child.id() as i32);
+        let _ = killpg(group, Signal::SIGTERM);
+        if !wait_for_exit(child, TERM_GRACE) {
+            let _ = killpg(group, Signal::SIGKILL);
+        }
+        // Keep a direct kill as a fallback in case the group signal failed.
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    #[cfg(windows)]
+    {
+        let pid = child.id().to_string();
+        let _ = taskkill(&pid, false);
+        if !wait_for_exit(child, TERM_GRACE) {
+            let _ = taskkill(&pid, true);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[cfg(windows)]
+fn taskkill(pid: &str, force: bool) -> std::io::Result<std::process::ExitStatus> {
+    let mut command = Command::new("taskkill");
+    command.args(["/PID", pid, "/T"]);
+    if force {
+        command.arg("/F");
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+}
+
+/// Polls the child until it exits or the grace period runs out.
+fn wait_for_exit(child: &mut Child, grace: Duration) -> bool {
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) => {}
+            Err(_) => return false,
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Bytes captured so far by a drain thread; safe to snapshot before EOF.
@@ -425,6 +504,27 @@ mod tests {
         let outcome = run(&plan, Duration::from_millis(250)).expect("run");
         assert_eq!(outcome.status, RunStatus::TimedOut);
         assert!(outcome.timed_out);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_kills_the_whole_process_group() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-process-tree"));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let sentinel = dir.join("descendant-survived.txt");
+        let script = format!(
+            "(sleep 2; echo late > '{}') & sleep 30",
+            sentinel.display()
+        );
+        let plan = CommandPlan::new("/bin/sh", vec!["-c".to_string(), script]);
+        let outcome = run(&plan, Duration::from_millis(300)).expect("run");
+        assert_eq!(outcome.status, RunStatus::TimedOut);
+        thread::sleep(Duration::from_millis(2_500));
+        assert!(
+            !sentinel.exists(),
+            "a descendant outlived the killed process group"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
