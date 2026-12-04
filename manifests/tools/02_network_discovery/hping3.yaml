@@ -10,6 +10,7 @@ description:
   pl: "Wysyła sondy TCP SYN do jednego portu, aby sprawdzić filtrowanie i osiągalność."
 risk_level: medium
 requires_scope: true
+privileges: [net_raw]
 profiles:
   syn80:
     description: { en: "Three SYN probes to port 80.", pl: "Trzy sondy SYN do portu 80." }

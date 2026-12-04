@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, ManifestError};
 use crate::i18n::Lang;
+use crate::privilege::Privilege;
 use crate::runner::CommandPlan;
 use crate::scope::{normalize_domain, validate_target_syntax, AuthorizedTarget, TargetBinding};
 
@@ -295,6 +296,10 @@ pub struct ToolManifest {
     /// How careful the operator should be.
     #[serde(default)]
     pub risk_level: RiskLevel,
+    /// Capabilities the tool expects the runner to hold, for example
+    /// `net_raw`. `aegis doctor` reports whether this process has them.
+    #[serde(default)]
+    pub privileges: Vec<Privilege>,
     /// Whether every profile needs a scope-checked target.
     #[serde(default = "default_true")]
     pub requires_scope: bool,
@@ -377,6 +382,7 @@ impl ToolManifest {
         if self.category.trim().is_empty() {
             return Err(invalid(&self.id, "category must not be empty"));
         }
+        self.validate_privileges()?;
         if !(1..=5).contains(&self.phase) {
             return Err(invalid(&self.id, "phase must be between 1 and 5"));
         }
@@ -466,6 +472,20 @@ impl ToolManifest {
         self.validate_binding()?;
         self.validate_redirects()?;
         self.validate_rate_limit()
+    }
+
+    /// Rejects duplicate privilege declarations.
+    fn validate_privileges(&self) -> Result<(), ManifestError> {
+        let mut seen = BTreeSet::new();
+        for privilege in &self.privileges {
+            if !seen.insert(*privilege) {
+                return Err(invalid(
+                    &self.id,
+                    &format!("privilege {:?} is declared twice", privilege.as_str()),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Validates per-tool limits and the `{rate}` argument template.
@@ -1455,6 +1475,42 @@ timeout_secs: 600
             }
             other => panic!("unexpected error: {other:?}"),
         }
+    }
+
+    #[test]
+    fn declared_privileges_round_trip_and_duplicates_are_rejected() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\nprivileges: [net_raw, root]\n",
+        );
+        let tool = manifest(&text);
+        tool.validate().expect("valid privileges");
+        assert_eq!(
+            tool.privileges,
+            vec![Privilege::NetRaw, Privilege::Root]
+        );
+
+        let duplicate = text.replace("privileges: [net_raw, root]", "privileges: [net_raw, net_raw]");
+        let error = manifest(&duplicate).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(message.contains("declared twice"), "{message}")
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_privileges_are_rejected() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\nprivileges: [net_raw, time_travel]\n",
+        );
+        let error = serde_yaml::from_str::<ToolManifest>(&text).expect_err("must fail");
+        assert!(
+            error.to_string().contains("time_travel"),
+            "unexpected error: {error}"
+        );
     }
 
     #[test]

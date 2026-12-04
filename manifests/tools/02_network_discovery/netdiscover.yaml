@@ -10,6 +10,7 @@ description:
   pl: "Skanuje zakres hostów i wypisuje adres, MAC i producenta w trybie pasywnym."
 risk_level: low
 requires_scope: true
+privileges: [net_raw]
 profiles:
   passive:
     description: { en: "Passive mode with printing, a single range.", pl: "Tryb pasywny z drukowaniem, jeden zakres." }

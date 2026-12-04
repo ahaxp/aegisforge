@@ -285,6 +285,8 @@ fn doctor_reports_the_handbook_checks_and_install_hints() {
     assert!(report.contains("SQLite DB"), "{report}");
     assert!(report.contains("Manifests"), "{report}");
     assert!(report.contains("Native PCAP"), "{report}");
+    assert!(report.contains("Privileges"), "{report}");
+    assert!(report.contains("net_raw"), "{report}");
     // nmap is either resolved with its version or flagged with a fix command.
     assert!(
         report

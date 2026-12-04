@@ -10,6 +10,7 @@ description:
   pl: "Wysyła żądania ARP do sieci i wypisuje odpowiadające hosty wraz z producentem."
 risk_level: low
 requires_scope: true
+privileges: [net_raw]
 profiles:
   network:
     description: { en: "Quiet ARP sweep of one network.", pl: "Cichy przegląd ARP jednej sieci." }

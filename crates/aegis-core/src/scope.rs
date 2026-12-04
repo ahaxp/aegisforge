@@ -507,10 +507,7 @@ impl ScopeGuard {
     /// address; on failure the [`ScopeDecision`] explains the refusal. No
     /// process may be spawned for an `Err` value.
     pub fn authorize(&self, raw: &str) -> Result<AuthorizedTarget, ScopeDecision> {
-        let parsed = match parse_target(raw) {
-            Ok(parsed) => parsed,
-            Err(denial) => return Err(denial),
-        };
+        let parsed = parse_target(raw)?;
         if let Some(expires) = self.scope.expires_at {
             if Utc::now() > expires {
                 return Err(ScopeDecision::Denied {
@@ -764,10 +761,7 @@ pub fn validate_target_syntax(raw: &str) -> Result<(), ScopeError> {
             reason: "a target cannot contain whitespace or control characters".to_string(),
         });
     }
-    if !trimmed
-        .chars()
-        .all(|character| is_target_character(character))
-    {
+    if !trimmed.chars().all(is_target_character) {
         return Err(ScopeError::InvalidTarget {
             value: raw.to_string(),
             reason: "target contains a character outside the URL/host whitelist".to_string(),

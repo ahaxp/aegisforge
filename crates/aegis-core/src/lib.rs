@@ -11,6 +11,7 @@
 //! * [`interrupt`] — cooperative Ctrl+C flag read by the runner
 //! * [`model`] — shared domain types
 //! * [`audit`] — append-only JSONL audit trail
+//! * [`privilege`] — declared capabilities and a best-effort probe
 //! * [`config`] — `aegis.toml`
 //! * [`hash`] — SHA-256 fingerprints for evidence
 //!
@@ -26,6 +27,7 @@ pub mod i18n;
 pub mod interrupt;
 pub mod limits;
 pub mod model;
+pub mod privilege;
 pub mod redact;
 pub mod registry;
 pub mod runner;
@@ -45,6 +47,7 @@ pub use limits::Limiter;
 pub use model::{
     new_id, Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
 };
+pub use privilege::{Privilege, PrivilegeStatus};
 pub use redact::Redactor;
 pub use registry::{
     InstallHints, LocalizedText, OutputFormat, OutputSpec, Placeholder, PlaceholderKind, RiskLevel,

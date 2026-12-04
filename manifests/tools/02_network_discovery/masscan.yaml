@@ -11,6 +11,7 @@ description:
 install: { apt: masscan, brew: masscan, pacman: masscan }
 risk_level: high
 requires_scope: true
+privileges: [net_raw]
 default_profile: full_sweep
 profiles:
   full_sweep:

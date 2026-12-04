@@ -19,7 +19,8 @@ use aegis_core::registry::{OutputFormat, RiskLevel, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
 use aegis_core::{
-    Config, Lang, Limiter, Redactor, StepState, TargetScope, Workflow, WorkflowState,
+    Config, Lang, Limiter, Privilege, PrivilegeStatus, Redactor, StepState, TargetScope, Workflow,
+    WorkflowState,
 };
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
@@ -287,6 +288,65 @@ fn doctor(app: &App) -> Result<u8, CliError> {
                 None => app.t("doctor.missing_plain").to_string(),
             };
             doctor_miss(&label, &detail);
+        }
+
+        // Declared privileges are advisory: a binary may hold file
+        // capabilities or be setuid, which this process cannot see.
+        let mut required: BTreeMap<Privilege, Vec<&str>> = BTreeMap::new();
+        for tool in registry.iter() {
+            for privilege in &tool.privileges {
+                required.entry(*privilege).or_default().push(&tool.id);
+            }
+        }
+        if !required.is_empty() {
+            println!();
+            println!(
+                "{}",
+                style::heading(&bilingual(app, "Uprawnienia", "Privileges"))
+            );
+            for (privilege, tools) in required {
+                let tools = tools.join(", ");
+                match privilege.check() {
+                    PrivilegeStatus::Granted => doctor_ok(
+                        privilege.as_str(),
+                        &bilingual(
+                            app,
+                            &format!("wymagane przez {tools} — dostępne w tym procesie"),
+                            &format!("required by {tools} — granted to this process"),
+                        ),
+                    ),
+                    PrivilegeStatus::Denied => {
+                        warnings += 1;
+                        doctor_miss(
+                            privilege.as_str(),
+                            &bilingual(
+                                app,
+                                &format!(
+                                    "wymagane przez {tools} — brak w tym procesie; narzędzie może działać wolniej lub odmówić"
+                                ),
+                                &format!(
+                                    "required by {tools} — not granted to this process; the tool may fall back or refuse"
+                                ),
+                            ),
+                        );
+                    }
+                    PrivilegeStatus::Unknown { reason } => {
+                        warnings += 1;
+                        doctor_miss(
+                            privilege.as_str(),
+                            &bilingual(
+                                app,
+                                &format!(
+                                    "wymagane przez {tools} — nie można sprawdzić ({reason})"
+                                ),
+                                &format!(
+                                    "required by {tools} — cannot verify here ({reason})"
+                                ),
+                            ),
+                        );
+                    }
+                }
+            }
         }
     }
 

@@ -10,6 +10,7 @@ description:
   pl: "Potwierdza, że host jest aktywny w segmencie lokalnym, i wypisuje jego adres MAC."
 risk_level: low
 requires_scope: true
+privileges: [net_raw]
 profiles:
   count:
     description: { en: "Three ARP requests.", pl: "Trzy żądania ARP." }
