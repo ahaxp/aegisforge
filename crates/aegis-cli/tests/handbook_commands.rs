@@ -78,6 +78,24 @@ fn text(lab: &Path, name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// Path of the newest `workflow.json` written under the lab's run directory.
+fn workflow_state_path(lab: &Path) -> PathBuf {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(lab.join("data/runs")).expect("runs directory") {
+        let path = entry.expect("run entry").path().join("workflow.json");
+        if path.is_file() {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    paths.pop().expect("a workflow run recorded its state")
+}
+
+fn workflow_state(lab: &Path) -> String {
+    let path = workflow_state_path(lab);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
 #[test]
 fn engagement_create_writes_aewla_platform_and_language() {
     let lab = lab_dir("engagement-create");
@@ -186,6 +204,73 @@ fn the_handbook_workflows_render_for_a_lab_target() {
             stdout(&output)
         );
     }
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+#[test]
+fn workflow_resume_reuses_the_run_and_skips_finished_steps() {
+    let lab = lab_dir("resume");
+    let add = aegis(&lab, &["scope", "add", "127.0.0.1/32"]);
+    assert_eq!(exit_code(&add), 0, "{}", stdout(&add));
+
+    let missing = aegis(
+        &lab,
+        &[
+            "workflow",
+            "run",
+            "network-triage",
+            "--target",
+            "127.0.0.1",
+            "--resume",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(exit_code(&missing), 1, "{}", stdout(&missing));
+    assert!(
+        stderr(&missing).contains("no interrupted run"),
+        "{}",
+        stderr(&missing)
+    );
+
+    let first = aegis(
+        &lab,
+        &[
+            "workflow",
+            "run",
+            "network-triage",
+            "--target",
+            "127.0.0.1",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(exit_code(&first), 0, "{}", stdout(&first));
+
+    // Model an interruption after the first step: the state file records it.
+    let state = workflow_state(&lab);
+    let finished = state.replace("\"tcp\": \"planned\"", "\"tcp\": \"succeeded\"");
+    assert_ne!(finished, state, "the run must record its steps: {state}");
+    std::fs::write(workflow_state_path(&lab), finished).expect("state");
+
+    let resumed = aegis(
+        &lab,
+        &["workflow", "run", "network-triage", "--resume", "--dry-run"],
+    );
+    assert_eq!(exit_code(&resumed), 0, "{}", stdout(&resumed));
+    assert!(
+        stdout(&resumed).contains("already succeeded, skipping"),
+        "{}",
+        stdout(&resumed)
+    );
+    assert!(
+        !stdout(&resumed).contains("tcp (nmap"),
+        "{}",
+        stdout(&resumed)
+    );
+    assert!(
+        stdout(&resumed).contains("udp (nmap"),
+        "{}",
+        stdout(&resumed)
+    );
     let _ = std::fs::remove_dir_all(&lab);
 }
 
