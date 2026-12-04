@@ -18,7 +18,7 @@ use aegis_core::model::{
 use aegis_core::registry::{OutputFormat, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, DenialReason, ScopeDecision, ScopeGuard};
-use aegis_core::{Config, Lang, StepState, TargetScope, Workflow, WorkflowState};
+use aegis_core::{Config, Lang, Redactor, StepState, TargetScope, Workflow, WorkflowState};
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
 use chrono::Utc;
@@ -877,8 +877,16 @@ impl Execution<'_> {
             }
         };
 
-        write_file(&run_dir.join("stdout.txt"), &outcome.stdout)?;
-        write_file(&run_dir.join("stderr.txt"), &outcome.stderr)?;
+        // A tool that echoes its token must not persist it in the evidence.
+        let redactor = Redactor::from_env();
+        write_file(
+            &run_dir.join("stdout.txt"),
+            &redactor.bytes(&outcome.stdout),
+        )?;
+        write_file(
+            &run_dir.join("stderr.txt"),
+            &redactor.bytes(&outcome.stderr),
+        )?;
         let mut error = None;
         if outcome.timed_out {
             error = Some("timeout exceeded".to_string());
@@ -899,10 +907,16 @@ impl Execution<'_> {
             .filter(|path| path.is_file())
             .cloned()
             .unwrap_or_else(|| run_dir.join("stdout.txt"));
-        let bytes = std::fs::read(&source).map_err(|source_error| CliError::Io {
+        let raw = std::fs::read(&source).map_err(|source_error| CliError::Io {
             path: source.clone(),
             source: source_error,
         })?;
+        let bytes = redactor.bytes(&raw);
+        if bytes != raw {
+            // The tool's own `-o` file is evidence too; redact it in place
+            // before hashing so the artifact matches what is stored.
+            write_file(&source, &bytes)?;
+        }
         let text = String::from_utf8_lossy(&bytes).into_owned();
         if let Some(spec) = manifest.output.as_ref() {
             if !text.trim().is_empty() {

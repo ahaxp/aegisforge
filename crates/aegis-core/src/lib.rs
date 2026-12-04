@@ -25,6 +25,7 @@ pub mod hash;
 pub mod i18n;
 pub mod interrupt;
 pub mod model;
+pub mod redact;
 pub mod registry;
 pub mod runner;
 pub mod scope;
@@ -42,6 +43,7 @@ pub use interrupt::Interrupt;
 pub use model::{
     new_id, Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
 };
+pub use redact::Redactor;
 pub use registry::{
     InstallHints, LocalizedText, OutputFormat, OutputSpec, Placeholder, PlaceholderKind, RiskLevel,
     ToolManifest, ToolProfile, ToolRegistry,
