@@ -131,7 +131,7 @@ aegis tools show nmap        # every profile, rendered as YAML
 | Kind | Intended value | Extra validation |
 | --- | --- | --- |
 | `scope_target` | a checked target | cannot start with `-`; no whitespace |
-| `output_path` | file inside `data/runs/<run>/` | engine-owned; created before the run |
+| `output_path` | file inside `data/runs/<run>/` | engine-owned: the operator never supplies it, and the file name is fixed per dialect |
 | `wordlist` | path to a wordlist | resolved to an absolute native path |
 | `input_pcap` | local `.pcap`/`.pcapng` file | must exist; resolved absolute; cannot start with `-` |
 | `value` | any operator literal | no control characters; ≤ 4096 bytes |
@@ -157,6 +157,23 @@ Rendering rules:
 | `ffuf-json` | `ffuf -of json` | URL assets, info findings per hit |
 | `tshark-json` | `tshark -T ek` | IP/domain/URL assets, TCP/UDP services |
 | `text` | anything | artifact only; no findings |
+
+Three parser tiers keep 300 manifests from meaning 300 Rust parsers:
+
+1. **Native normalizer** — one per structured dialect (`nmap-xml`,
+   `httpx-jsonl`, `nuclei-jsonl`, `ffuf-json`, `tshark-json`). Every tool
+   that emits that dialect shares it, so `nmap` and `masscan` both declare
+   `nmap-xml` and neither needs its own parser.
+2. **Artifact-only** — `format: text` keeps the raw output as a hashed
+   artifact and stores no findings, which is the right tier for a tool whose
+   output has no stable schema yet.
+3. **No `output` block** — the engine captures stdout as the artifact and
+   parses nothing. Use it for a tool without a parser rather than inventing
+   a dialect.
+
+`aegis tools validate` rejects an unknown dialect and the exhaustive match
+in `crates/aegis-core/tests/manifests.rs` keeps every declared name stable,
+so a new parser is a deliberate change, not a side effect of a new manifest.
 
 ## Workflow manifest
 
