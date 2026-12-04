@@ -8,7 +8,7 @@ workspace tests, which is also what `.github/workflows/ci.yml` runs.
 | --- | --- | --- |
 | TC-01 | Out-of-scope block: no packet leaves the interface | automated, tcpdump leg untested here |
 | TC-02 | Manifest validation: 200+ YAMLs load, installed binaries detected | verified |
-| TC-03 | Nmap → HTTPX data flow through the store | verified in the store and the CLI refusal path |
+| TC-03 | Nmap → HTTPX data flow through the store | verified end-to-end on loopback |
 | TC-04 | 100 MB capture analyzed in under 2 s, DNS and hosts stored | measured: 104.8 MB in 1.27–1.43 s |
 | TC-05 | Ctrl+C closes children and resumes an interrupted workflow | verified |
 | TC-06 | Bilingual report with Polish diacritics and English sections | verified |
@@ -23,9 +23,9 @@ checks the consequence: `aegis run nmap --target 10.10.0.5` exits with code `3`,
 prints `DENY nmap — Blocked by the scope guard — no process was started.` and
 leaves `data/runs` empty.
 
-The handbook asks for confirmation with `tcpdump` on the interface. That leg
-needs a real `nmap` and a capture tool, neither of which is installed on this
-workstation; it remains a manual check:
+The handbook asks for confirmation with `tcpdump` on the interface. Nmap 7.92
+is available in the local `.toolchain/nmap` directory, but `tcpdump` is not
+installed on this workstation, so the capture leg remains a manual check:
 
 ```bash
 sudo tcpdump -i any -n host 10.10.0.5 &
@@ -57,8 +57,36 @@ out — and `crates/aegis-cli/tests/handbook_commands.rs`
 (`from_store_refuses_when_nothing_was_discovered_yet`) proves the CLI refuses to
 run before anything was discovered instead of scanning a guessed target.
 
-The end-to-end run (`aegis run nmap ...` then `aegis run httpx --from-store`)
-needs `nmap` and `httpx` on `PATH`; both are missing on this workstation.
+The end-to-end run was performed against the loopback lab (`labs/scope.json`
+authorizes `127.0.0.1/32`) with Nmap 7.92 from the Windows zip (connect mode,
+no Npcap), httpx 1.6.9 and a local server on `127.0.0.1:8080`:
+
+```
+$ aegis run nmap --profile safe_discovery --target 127.0.0.1
+  succeeded nmap
+  assets 2 · services 3 · findings 0
+$ aegis targets
+targets 1 endpoint(s), 0 out of scope
+  http://127.0.0.1:8080
+$ aegis run httpx --from-store
+INFO 1 endpoint(s) from the store
+httpx http://127.0.0.1:8080
+  succeeded httpx
+  assets 2 · services 0 · findings 1
+```
+
+Nmap found ports 135, 445 and 8080 on `127.0.0.1`; the store derived exactly
+one HTTP endpoint from port 8080, and `httpx` recorded status `200`, the title
+`Aegis TC-03` and the server `aegis-tc03/1.0`. `aegis stats` then reported
+`assets 3 · services 3 · findings 1` with the finding at severity `info`.
+
+The first attempt exposed a real bug: the scope check normalized the URL to
+`127.0.0.1`, so the rendered command was `httpx -u 127.0.0.1` and httpx probed
+port 80, silently writing an empty JSONL. `tool_target` in
+`crates/aegis-cli/src/commands.rs` now keeps the scheme, host, port, path and
+query of a URL while removing `user:password@`, so a password never reaches
+`command.txt`; the host is still what the guard authorizes.
+`urls_keep_their_port_for_the_tool_and_lose_their_password` pins both halves.
 
 ## TC-04 — capture analysis
 
