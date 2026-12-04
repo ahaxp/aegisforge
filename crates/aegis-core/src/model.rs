@@ -100,6 +100,8 @@ pub enum RunStatus {
     Failed,
     /// Killed after the configured timeout.
     TimedOut,
+    /// Killed because Ctrl+C was pressed.
+    Interrupted,
     /// Refused by the scope guard; no process was spawned.
     Blocked,
 }
@@ -113,6 +115,7 @@ impl RunStatus {
             RunStatus::Succeeded => "succeeded",
             RunStatus::Failed => "failed",
             RunStatus::TimedOut => "timed_out",
+            RunStatus::Interrupted => "interrupted",
             RunStatus::Blocked => "blocked",
         }
     }
@@ -121,7 +124,11 @@ impl RunStatus {
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
-            RunStatus::Succeeded | RunStatus::Failed | RunStatus::TimedOut | RunStatus::Blocked
+            RunStatus::Succeeded
+                | RunStatus::Failed
+                | RunStatus::TimedOut
+                | RunStatus::Interrupted
+                | RunStatus::Blocked
         )
     }
 }
@@ -582,6 +589,13 @@ mod tests {
         assert_eq!(first.id, second.id);
         assert_eq!(first.id, "LAB-1:a.pcap:10.0.0.5>10.0.0.9:443/tcp");
         assert_eq!(first.bytes, 1200);
+    }
+
+    #[test]
+    fn interrupted_runs_are_terminal() {
+        assert_eq!(RunStatus::Interrupted.as_str(), "interrupted");
+        assert!(RunStatus::Interrupted.is_terminal());
+        assert!(!RunStatus::Running.is_terminal());
     }
 
     #[test]

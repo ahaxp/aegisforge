@@ -11,10 +11,12 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::error::RunnerError;
+use crate::interrupt::{self, Interrupt};
 use crate::model::RunStatus;
 
 /// Hard limit for the rendered argument vector (Windows caps at 32767).
@@ -123,8 +125,31 @@ impl RunOutcome {
 /// A non-zero exit code is not an error: it is reported through
 /// [`RunOutcome::status`] so the caller can keep the captured output.
 pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerError> {
+    run_with(plan, timeout, interrupt::global())
+}
+
+/// Executes a plan with a hard timeout and a cooperative interrupt flag.
+///
+/// A raised flag before the spawn returns [`RunStatus::Interrupted`] without
+/// starting anything; a flag raised while the tool runs kills and reaps the
+/// child, so Ctrl+C never leaves an orphan behind.
+pub fn run_with(
+    plan: &CommandPlan,
+    timeout: Duration,
+    interrupt: &Interrupt,
+) -> Result<RunOutcome, RunnerError> {
     plan.validate()?;
     let started = Instant::now();
+    if interrupt.requested() {
+        return Ok(RunOutcome {
+            status: RunStatus::Interrupted,
+            exit_code: None,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            duration: started.elapsed(),
+            timed_out: false,
+        });
+    }
     let mut child = Command::new(&plan.program)
         .args(&plan.args)
         .stdin(Stdio::null())
@@ -136,10 +161,19 @@ pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerEr
             source,
         })?;
 
-    let stdout_reader = child.stdout.take().map(drain);
-    let stderr_reader = child.stderr.take().map(drain);
+    let stdout_capture = Capture::default();
+    let stderr_capture = Capture::default();
+    let stdout_reader = child
+        .stdout
+        .take()
+        .map(|stream| drain(stream, stdout_capture.clone()));
+    let stderr_reader = child
+        .stderr
+        .take()
+        .map(|stream| drain(stream, stderr_capture.clone()));
 
     let mut timed_out = false;
+    let mut interrupted = false;
     let exit_status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -153,6 +187,12 @@ pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerEr
                 });
             }
         }
+        if interrupt.requested() {
+            interrupted = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
         if !timeout.is_zero() && started.elapsed() >= timeout {
             timed_out = true;
             let _ = child.kill();
@@ -162,14 +202,25 @@ pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerEr
         thread::sleep(Duration::from_millis(20));
     };
 
-    let stdout = stdout_reader
-        .and_then(|handle| handle.join().ok())
-        .unwrap_or_default();
-    let stderr = stderr_reader
-        .and_then(|handle| handle.join().ok())
-        .unwrap_or_default();
+    if interrupted {
+        // A descendant of the killed child may still hold the pipe open;
+        // keep the bytes captured so far instead of blocking on EOF.
+        drop(stdout_reader);
+        drop(stderr_reader);
+    } else {
+        if let Some(handle) = stdout_reader {
+            let _ = handle.join();
+        }
+        if let Some(handle) = stderr_reader {
+            let _ = handle.join();
+        }
+    }
+    let stdout = stdout_capture.snapshot();
+    let stderr = stderr_capture.snapshot();
     let exit_code = exit_status.and_then(|status| status.code());
-    let status = if timed_out {
+    let status = if interrupted {
+        RunStatus::Interrupted
+    } else if timed_out {
         RunStatus::TimedOut
     } else if exit_code == Some(0) {
         RunStatus::Succeeded
@@ -187,12 +238,38 @@ pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerEr
     })
 }
 
-fn drain(stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || drain_limited(stream, MAX_CAPTURE_BYTES))
+/// Bytes captured so far by a drain thread; safe to snapshot before EOF.
+#[derive(Debug, Clone, Default)]
+struct Capture(Arc<Mutex<Vec<u8>>>);
+
+impl Capture {
+    fn push(&self, bytes: &[u8], limit: usize) {
+        let Ok(mut kept) = self.0.lock() else {
+            return;
+        };
+        let room = limit.saturating_sub(kept.len());
+        if room > 0 {
+            kept.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        }
+    }
+
+    fn snapshot(&self) -> Vec<u8> {
+        self.0.lock().map(|kept| kept.clone()).unwrap_or_default()
+    }
 }
 
-fn drain_limited(mut stream: impl Read, limit: usize) -> Vec<u8> {
-    let mut kept = Vec::new();
+fn drain(stream: impl Read + Send + 'static, capture: Capture) -> thread::JoinHandle<()> {
+    thread::spawn(move || drain_into(stream, MAX_CAPTURE_BYTES, &capture))
+}
+
+#[cfg(test)]
+fn drain_limited(stream: impl Read, limit: usize) -> Vec<u8> {
+    let capture = Capture::default();
+    drain_into(stream, limit, &capture);
+    capture.snapshot()
+}
+
+fn drain_into(mut stream: impl Read, limit: usize, capture: &Capture) {
     let mut buffer = [0u8; 8 * 1024];
     loop {
         let read = match stream.read(&mut buffer) {
@@ -201,12 +278,8 @@ fn drain_limited(mut stream: impl Read, limit: usize) -> Vec<u8> {
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         };
-        let room = limit.saturating_sub(kept.len());
-        if room > 0 {
-            kept.extend_from_slice(&buffer[..read.min(room)]);
-        }
+        capture.push(&buffer[..read], limit);
     }
-    kept
 }
 
 /// Short timeout used when probing a tool's version for `aegis doctor`.
@@ -288,6 +361,8 @@ pub fn version_plan_with(program: &str, version_arg: &str) -> CommandPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::interrupt::Interrupt;
 
     fn shell(script: &str) -> CommandPlan {
         if cfg!(windows) {
@@ -376,5 +451,43 @@ mod tests {
     #[test]
     fn missing_binary_is_a_path_scan_miss() {
         assert!(find_in_path("aegis-binary-that-does-not-exist-9f3c").is_none());
+    }
+
+    #[test]
+    fn an_interrupt_before_the_spawn_never_starts_the_tool() {
+        let flag = Interrupt::new();
+        flag.request();
+        let plan = CommandPlan::new("aegis-binary-that-does-not-exist-9f3c", Vec::new());
+        let outcome = run_with(&plan, Duration::from_secs(1), &flag).expect("outcome");
+        assert_eq!(outcome.status, RunStatus::Interrupted);
+        assert_eq!(outcome.exit_code, None);
+    }
+
+    #[test]
+    fn an_interrupt_kills_a_running_child() {
+        let flag = Interrupt::new();
+        let waiter = flag.clone();
+        let signal = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            waiter.request();
+        });
+        let plan = if cfg!(windows) {
+            CommandPlan::new(
+                "cmd",
+                vec!["/C".to_string(), "ping -n 31 127.0.0.1 > NUL".to_string()],
+            )
+        } else {
+            CommandPlan::new("/bin/sh", vec!["-c".to_string(), "sleep 30".to_string()])
+        };
+        let started = Instant::now();
+        let outcome = run_with(&plan, Duration::from_secs(25), &flag).expect("run");
+        signal.join().ok();
+        assert_eq!(outcome.status, RunStatus::Interrupted);
+        assert!(!outcome.timed_out);
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the child must be killed promptly: {:?}",
+            started.elapsed()
+        );
     }
 }

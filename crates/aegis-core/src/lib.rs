@@ -8,6 +8,7 @@
 //! * [`registry`] — declarative YAML tool manifests and safe argv rendering
 //! * [`workflow`] — DAG pipelines with deterministic ordering
 //! * [`i18n`] — Polish/English message catalog
+//! * [`interrupt`] — cooperative Ctrl+C flag read by the runner
 //! * [`model`] — shared domain types
 //! * [`audit`] — append-only JSONL audit trail
 //! * [`config`] — `aegis.toml`
@@ -22,6 +23,7 @@ pub mod config;
 pub mod error;
 pub mod hash;
 pub mod i18n;
+pub mod interrupt;
 pub mod model;
 pub mod registry;
 pub mod runner;
@@ -36,6 +38,7 @@ pub use config::Config;
 pub use error::{ConfigError, CoreError, ManifestError, RunnerError, ScopeError, WorkflowError};
 pub use hash::{sha256_file, sha256_hex};
 pub use i18n::{translate, Lang};
+pub use interrupt::Interrupt;
 pub use model::{
     new_id, Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
 };
@@ -45,4 +48,4 @@ pub use registry::{
 };
 pub use runner::{CommandPlan, RunOutcome};
 pub use scope::{DenialReason, ScopeDecision, ScopeGuard, TargetScope};
-pub use workflow::{Workflow, WorkflowStep};
+pub use workflow::{StepState, Workflow, WorkflowState, WorkflowStep};
