@@ -10,7 +10,7 @@ workspace tests, which is also what `.github/workflows/ci.yml` runs.
 | TC-02 | Manifest validation: 200+ YAMLs load, installed binaries detected | verified |
 | TC-03 | Nmap → HTTPX data flow through the store | verified in the store and the CLI refusal path |
 | TC-04 | 100 MB capture analyzed in under 2 s, DNS and hosts stored | measured: 104.8 MB in 1.27–1.43 s |
-| TC-05 | Ctrl+C closes children and resumes an interrupted workflow | **open: no resume yet** |
+| TC-05 | Ctrl+C closes children and resumes an interrupted workflow | verified |
 | TC-06 | Bilingual report with Polish diacritics and English sections | verified |
 
 ## TC-01 — out-of-scope block
@@ -84,14 +84,31 @@ not covered by this measurement; `tshark` is not installed here. Adding
 
 ## TC-05 — Ctrl+C and resume
 
-**Open.** `aegis` installs no signal handler. On a terminal, `Ctrl+C` reaches
-the whole console process group, so a running child normally dies with the
-parent — but that is the operating system's behavior, not a guarantee this
-project makes or tests.
+`aegis` installs a Ctrl+C handler (`ctrlc`) that raises the flag in
+`aegis_core::interrupt`. The runner reads it: before a spawn it refuses to
+start the tool, and while the tool runs it kills and reaps the child, writes
+the captured output and records the run as `interrupted`. The command then
+exits with `130` instead of being torn down mid-write.
 
-Resuming a workflow from the interrupted step is not implemented: `aegis
-workflow run` always starts at the first step, and there is no flag that skips
-the steps whose runs already succeeded. Until that exists, TC-05 fails.
+`aegis workflow run <name> --resume` picks the newest run of that workflow
+that did not finish (the state lives in `data/runs/workflow-*/workflow.json`),
+reuses its target, prints `step <id> already succeeded, skipping` for the
+steps recorded as `succeeded` and starts again at the first unfinished one.
+Without an interrupted run it fails with `no interrupted run of workflow ...`.
+
+Automated evidence: `crates/aegis-core/src/runner.rs`
+(`an_interrupt_before_the_spawn_never_starts_the_tool`,
+`an_interrupt_kills_a_running_child`), `crates/aegis-core/src/workflow.rs`
+(`a_state_round_trips_and_remembers_finished_steps`),
+`crates/aegis-cli/src/commands.rs`
+(`step_states_collapse_to_the_first_reason_to_stop`, `exit_for` returning
+`130`) and `crates/aegis-cli/tests/handbook_commands.rs`
+(`workflow_resume_reuses_the_run_and_skips_finished_steps`).
+
+Manual check: start `aegis workflow run web-recon --target 127.0.0.1` against
+a long scan, press `Ctrl+C` once — the child stops, the run is recorded as
+`interrupted`, and `aegis workflow run web-recon --resume` continues after the
+last successful step.
 
 ## TC-06 — bilingual report
 
