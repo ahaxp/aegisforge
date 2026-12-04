@@ -75,9 +75,18 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
 8. **Evidence, not vibes.** stdout, stderr and the rendered command are written
    to `data/runs/<run id>/`; parsed artifacts are hashed with streamed SHA-256,
    so a multi-gigabyte capture is fingerprinted without being loaded into
-   memory. The audit log is append-only JSON-lines.
-9. **Authorized use.** The scope guard is a rail, not a license. Rules of
-   engagement and the law still apply; see `SECURITY.md`.
+   memory. Captured output is passed through `aegis_core::Redactor`, which
+   replaces the values of credential-like environment variables before the
+   files are written, redacted and hashed. The audit log is append-only
+   JSON-lines.
+9. **No elevation.** The runner starts the manifest's binary directly; it
+   never invokes `sudo`, `doas` or `su` and never asks for a password. A
+   capture tool that needs raw sockets is installed with capabilities
+   (`setcap cap_net_raw`) or run by the operator in a separate, explicitly
+   approved step. A catalog test rejects a profile or workflow that names an
+   elevation binary.
+10. **Authorized use.** The scope guard is a rail, not a license. Rules of
+    engagement and the law still apply; see `SECURITY.md`.
 
 ## Run lifecycle
 
@@ -131,6 +140,25 @@ it into `engagements` and `scope_rules` before the first check, and
 `aegis targets` and `aegis run --from-store` possible: the next step queries
 the store for in-scope HTTP endpoints instead of the operator copying ports
 from one tool's output into the next command.
+
+## Known gaps (v1.1 roadmap)
+
+These are real and tracked; v1.0 documents them instead of pretending the
+audit table is empty:
+
+- **Scope has two stores.** The engagement file is what the guard reads;
+  `aegis run` mirrors it into `engagements`/`scope_rules` for queries. A
+  future `aegis scope import/export` will make the database authoritative.
+  Until then, editing `scope.json` is the way to change the guard.
+- **DNS is checked, not pinned.** The guard resolves an allowed domain and
+  checks every answer, then the tool resolves it again. Pinning the answer
+  closes the TOCTOU window but breaks SNI and certificate validation for
+  HTTPS tools, so it needs a per-protocol host mapping first.
+- **Workflow progress lives in a JSON file.** `workflow.json` resumes a run;
+  `workflow_runs`/`step_runs` tables in the store are the v1.1 shape.
+- **No rate limiter.** A manifest has a timeout but no request budget, so
+  two steps against the same host run back to back. A `rate_limit` field
+  and a runner-wide limiter are the v1.1 design.
 
 **Why not SQLite?** The v1.0 notes named SQLite (`sqlx`). This build uses a
 pure-Rust engine instead so `cargo test` stays hermetic on machines without a C
