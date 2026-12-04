@@ -790,7 +790,7 @@ impl Execution<'_> {
                     output_path: None,
                 });
             }
-            decision.target().to_string()
+            tool_target(target, decision.target())
         } else {
             // Local evidence analysis: nothing leaves the machine, so there is
             // no network target for the scope guard to authorize.
@@ -1876,11 +1876,49 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     })
 }
 
+/// The target a tool runs against after the scope check.
+///
+/// The guard normalizes a target to the address or name it matched, which
+/// drops the scheme and port a web tool needs: `httpx` given `127.0.0.1`
+/// probes port 80 instead of the discovered `127.0.0.1:8080`. A target
+/// written as a URL therefore keeps its scheme, host, port, path and query,
+/// with any `user:password@` removed so a password never lands in
+/// `command.txt`; anything else uses the normalized value.
+fn tool_target(requested: &str, normalized: &str) -> String {
+    let Some((scheme, rest)) = requested.split_once("://") else {
+        return normalized.to_string();
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let authority = authority
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(authority);
+    format!("{scheme}://{authority}{}", &rest[end..])
+}
+
 #[cfg(test)]
 mod tests {
     use aegis_core::model::Severity;
 
     use super::*;
+
+    #[test]
+    fn urls_keep_their_port_for_the_tool_and_lose_their_password() {
+        assert_eq!(
+            tool_target("http://127.0.0.1:8080", "127.0.0.1"),
+            "http://127.0.0.1:8080"
+        );
+        assert_eq!(
+            tool_target(
+                "https://user:secret@example.com:8443/login?x=1",
+                "example.com"
+            ),
+            "https://example.com:8443/login?x=1"
+        );
+        assert_eq!(tool_target("10.20.0.55", "10.20.0.55"), "10.20.0.55");
+        assert_eq!(tool_target("Example.COM", "example.com"), "example.com");
+    }
 
     #[test]
     fn exit_codes_follow_the_documented_contract() {
