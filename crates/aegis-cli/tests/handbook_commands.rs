@@ -2,6 +2,9 @@
 //!
 //! Everything runs in a throw-away directory against the reviewed catalog;
 //! `--dry-run` stands in for tools that are not installed.
+// A test crate is its own crate root, so the `cfg_attr(test)` allowance in
+// `lib.rs` cannot reach it; a failed expectation must still panic.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -57,6 +60,10 @@ fn aegis(lab: &Path, args: &[&str]) -> Output {
 
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 fn exit_code(output: &Output) -> i32 {
@@ -203,6 +210,19 @@ fn doctor_reports_the_handbook_checks_and_install_hints() {
     assert!(
         !report.contains("Nie znaleziono w PATH"),
         "missing tools must name the install command, not just an error: {report}"
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+#[test]
+fn from_store_refuses_when_nothing_was_discovered_yet() {
+    let lab = lab_dir("from-store");
+    let output = aegis(&lab, &["run", "httpx", "--from-store"]);
+    assert_eq!(exit_code(&output), 1, "{}", stdout(&output));
+    assert!(
+        stderr(&output).contains("found no in-scope HTTP endpoints"),
+        "{}",
+        stderr(&output)
     );
     let _ = std::fs::remove_dir_all(&lab);
 }

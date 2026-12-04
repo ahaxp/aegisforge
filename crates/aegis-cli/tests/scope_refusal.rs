@@ -4,6 +4,9 @@
 //! installed here on purpose: if the guard were skipped, the run would fail
 //! while starting the binary instead of reporting a scope refusal, so the
 //! assertions below also prove that nothing was spawned.
+// A test crate is its own crate root, so the `cfg_attr(test)` allowance in
+// `lib.rs` cannot reach it; a failed expectation must still panic.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

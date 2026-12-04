@@ -136,8 +136,8 @@ pub fn run(plan: &CommandPlan, timeout: Duration) -> Result<RunOutcome, RunnerEr
             source,
         })?;
 
-    let stdout_reader = child.stdout.take().map(|stream| drain(stream));
-    let stderr_reader = child.stderr.take().map(|stream| drain(stream));
+    let stdout_reader = child.stdout.take().map(drain);
+    let stderr_reader = child.stderr.take().map(drain);
 
     let mut timed_out = false;
     let exit_status = loop {

@@ -68,7 +68,7 @@ impl Config {
         })?;
         let config: Config = toml::from_str(&text).map_err(|source| ConfigError::Parse {
             path: path.to_path_buf(),
-            source,
+            source: Box::new(source),
         })?;
         config.validate()?;
         Ok(config)
@@ -76,7 +76,9 @@ impl Config {
 
     /// Serializes the configuration as TOML.
     pub fn to_toml(&self) -> Result<String, ConfigError> {
-        toml::to_string_pretty(self).map_err(|source| ConfigError::Serialize { source })
+        toml::to_string_pretty(self).map_err(|source| ConfigError::Serialize {
+            source: Box::new(source),
+        })
     }
 
     /// Writes the configuration, creating parent directories.
@@ -184,8 +186,10 @@ mod tests {
 
     #[test]
     fn rejects_zero_timeout() {
-        let mut config = Config::default();
-        config.default_timeout_secs = 0;
+        let config = Config {
+            default_timeout_secs: 0,
+            ..Config::default()
+        };
         assert!(config.validate().is_err());
     }
 

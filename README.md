@@ -191,6 +191,7 @@ checklist live in [`labs/README.md`](labs/README.md).
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — design, crates and invariants
 - [`docs/MANIFESTS.md`](docs/MANIFESTS.md) — manifest and workflow reference
+- [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — v1.0 acceptance checklist and evidence
 - [`SECURITY.md`](SECURITY.md) — authorized use and disclosure
 
 ## License

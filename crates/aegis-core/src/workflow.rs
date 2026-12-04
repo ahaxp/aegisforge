@@ -89,7 +89,7 @@ impl Workflow {
                     ));
                 }
             }
-            for (key, _) in &step.inputs {
+            for key in step.inputs.keys() {
                 if !tool.placeholders.contains_key(key) {
                     return Err(invalid(
                         &self.name,

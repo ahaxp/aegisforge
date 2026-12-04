@@ -3,6 +3,9 @@
 //! The container images are vulnerable by design, so a single `"3000:3000"`
 //! mapping would expose them to every network the host is attached to. Docker
 //! is not required to run this test: it reads the YAML file only.
+// A test crate is its own crate root, so the `cfg_attr(test)` allowance in
+// `lib.rs` cannot reach it; a failed expectation must still panic.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::path::PathBuf;
 

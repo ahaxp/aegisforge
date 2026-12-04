@@ -92,7 +92,7 @@ impl Store {
     /// Lists runs ordered by start time.
     pub fn list_runs(&self) -> Result<Vec<ToolRun>, DbError> {
         let mut runs: Vec<ToolRun> = read_all(&self.db, schema::RUNS, "runs")?;
-        runs.sort_by(|left, right| left.started_at.cmp(&right.started_at));
+        runs.sort_by_key(|run| run.started_at);
         Ok(runs)
     }
 
@@ -169,7 +169,7 @@ impl Store {
     /// Lists artifacts ordered by creation time.
     pub fn list_artifacts(&self) -> Result<Vec<Artifact>, DbError> {
         let mut artifacts: Vec<Artifact> = read_all(&self.db, schema::ARTIFACTS, "artifacts")?;
-        artifacts.sort_by(|left, right| left.created_at.cmp(&right.created_at));
+        artifacts.sort_by_key(|artifact| artifact.created_at);
         Ok(artifacts)
     }
 

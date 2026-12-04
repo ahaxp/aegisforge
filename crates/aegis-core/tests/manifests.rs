@@ -1,5 +1,8 @@
 //! Guards the shipped YAML catalog: every manifest must validate and every
 //! workflow must reference only tools and placeholders that exist.
+// A test crate is its own crate root, so the `cfg_attr(test)` allowance in
+// `lib.rs` cannot reach it; a failed expectation must still panic.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

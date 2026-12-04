@@ -6,6 +6,9 @@
 //! that panics (or returns a forged answer) whenever it is called, so a check
 //! that passes without panicking also proves that no DNS query was made: an
 //! address is decided from the engagement file alone.
+// A test crate is its own crate root, so the `cfg_attr(test)` allowance in
+// `lib.rs` cannot reach it; a failed expectation must still panic.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::net::IpAddr;
 

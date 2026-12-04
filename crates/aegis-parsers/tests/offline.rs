@@ -3,6 +3,9 @@
 //!
 //! The capture and the Nmap XML are the evidence an operator collects in a
 //! lab, so the parser tests must pass on a machine that has no lab running.
+// A test crate is its own crate root, so the `cfg_attr(test)` allowance in
+// `lib.rs` cannot reach it; a failed expectation must still panic.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::path::PathBuf;
 

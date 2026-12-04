@@ -484,9 +484,9 @@ pub fn render_html(data: &ReportData, lang: Lang) -> String {
             label(lang, "Źródło", "Source")
         );
         for asset in &data.assets {
-            let _ = write!(
+            let _ = writeln!(
                 out,
-                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>\n",
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td></tr>",
                 asset.kind.as_str(),
                 escape_html(&asset.value),
                 escape_html(&asset.source_tool)
@@ -511,9 +511,9 @@ pub fn render_html(data: &ReportData, lang: Lang) -> String {
             label(lang, "Usługa", "Service")
         );
         for service in &data.services {
-            let _ = write!(
+            let _ = writeln!(
                 out,
-                "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+                "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 escape_html(&service.asset),
                 service.port,
                 escape_html(&service.protocol),
@@ -549,9 +549,9 @@ pub fn render_html(data: &ReportData, lang: Lang) -> String {
                 .started_at
                 .map(|value| value.to_rfc3339())
                 .unwrap_or_else(|| "-".to_string());
-            let _ = write!(
+            let _ = writeln!(
                 out,
-                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 escape_html(&run.tool_id),
                 escape_html(&run.target),
                 run.status.as_str(),
@@ -580,9 +580,9 @@ pub fn render_html(data: &ReportData, lang: Lang) -> String {
             label(lang, "Bajty", "Bytes")
         );
         for artifact in &data.artifacts {
-            let _ = write!(
+            let _ = writeln!(
                 out,
-                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td><code>{}</code></td></tr>\n",
+                "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td><code>{}</code></td></tr>",
                 escape_html(&artifact.kind),
                 escape_html(&artifact.path),
                 artifact.bytes,
@@ -679,5 +679,15 @@ mod tests {
     #[test]
     fn markdown_escapes_table_pipes() {
         assert_eq!(escape_markdown("a|b\nc"), "a\\|b c");
+    }
+
+    #[test]
+    fn polish_reports_keep_diacritics_and_pl_en_keeps_both_languages() {
+        let polish = render_markdown(&data(), Lang::Pl);
+        assert!(polish.contains("## Zasoby"), "{polish}");
+        assert!(polish.contains("## Usługi"), "{polish}");
+        let both = render_html(&data(), Lang::PlEn);
+        assert!(both.contains("Usługi"), "{both}");
+        assert!(both.contains("Services"), "{both}");
     }
 }

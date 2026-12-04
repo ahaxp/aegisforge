@@ -1141,7 +1141,7 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
                 println!(
                     "{} {}",
                     style::heading(&name),
-                    style::dim(&flow.description.get(app.lang).to_string())
+                    style::dim(flow.description.get(app.lang))
                 );
                 let steps: Vec<String> = order
                     .iter()

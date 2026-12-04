@@ -138,13 +138,15 @@ pub enum ConfigError {
     #[error("cannot parse {path}: {source}")]
     Parse {
         path: PathBuf,
+        // Boxed: `toml` errors are over 128 bytes and would otherwise make
+        // every `Result<_, ConfigError>` (and every enum wrapping it) huge.
         #[source]
-        source: toml::de::Error,
+        source: Box<toml::de::Error>,
     },
     #[error("cannot serialize configuration: {source}")]
     Serialize {
         #[source]
-        source: toml::ser::Error,
+        source: Box<toml::ser::Error>,
     },
     #[error("invalid configuration: {0}")]
     Invalid(String),
