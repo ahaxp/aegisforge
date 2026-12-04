@@ -6,18 +6,24 @@
 #
 #   docker compose -f labs/docker-compose.yml up -d
 #   docker compose -f labs/docker-compose.yml down
+#
+# Images are pinned by digest as well as tag: the tag names the reviewed
+# release, the digest guarantees that `up` runs the same bytes tomorrow. The
+# DVWA image comes from the maintained `digininja/dvwa` package instead of the
+# unmaintained `vulnerables/web-dvwa` one. Bump a digest only after reviewing
+# the new image.
 
 name: aegisforge-labs
 
 services:
   juice-shop:
-    image: bkimminich/juice-shop:latest
+    image: bkimminich/juice-shop:v20.5.0@sha256:c9fee339f833aafdcd7da115c9b99409f2766de5e2882f0267838efafbfedd09
     ports:
       - "127.0.0.1:3000:3000"
     restart: "no"
 
   dvwa:
-    image: vulnerables/web-dvwa:latest
+    image: ghcr.io/digininja/dvwa:latest@sha256:61167ec23fbf861f7d96a7beb4be3612d043d48dbc6b239d4f90d7e8cdff8115
     ports:
       - "127.0.0.1:8080:80"
     restart: "no"

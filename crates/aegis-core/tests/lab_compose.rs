@@ -92,6 +92,8 @@ fn the_committed_lab_authorizes_loopback_only() {
     }
 }
 
+/// The lab runs deliberately vulnerable images, so a floating tag is a
+/// supply-chain hole: today's `latest` is not the image that was reviewed.
 #[test]
 fn the_lab_images_are_the_reviewed_targets() {
     let document = compose();
@@ -100,8 +102,14 @@ fn the_lab_images_are_the_reviewed_targets() {
         .and_then(Value::as_mapping)
         .expect("services mapping");
     for (name, image) in [
-        ("juice-shop", "bkimminich/juice-shop:latest"),
-        ("dvwa", "vulnerables/web-dvwa:latest"),
+        (
+            "juice-shop",
+            "bkimminich/juice-shop:v20.5.0@sha256:c9fee339f833aafdcd7da115c9b99409f2766de5e2882f0267838efafbfedd09",
+        ),
+        (
+            "dvwa",
+            "ghcr.io/digininja/dvwa:latest@sha256:61167ec23fbf861f7d96a7beb4be3612d043d48dbc6b239d4f90d7e8cdff8115",
+        ),
     ] {
         let actual = services
             .get(name)
@@ -109,5 +117,9 @@ fn the_lab_images_are_the_reviewed_targets() {
             .and_then(Value::as_str)
             .unwrap_or_default();
         assert_eq!(actual, image, "{name}");
+        assert!(
+            actual.contains("@sha256:"),
+            "{name}: {actual:?} is not pinned by digest"
+        );
     }
 }
