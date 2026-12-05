@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ConfigError;
 use crate::i18n::Lang;
+use crate::runner::Sandbox;
 
 /// Workspace configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +39,8 @@ pub struct Config {
     pub max_concurrency: usize,
     /// Global process starts per second; zero means unlimited.
     pub requests_per_second: u32,
+    /// Optional execution sandbox; `off` keeps the direct, shell-free runner.
+    pub sandbox: Sandbox,
     /// Lab platform recorded with the engagement (`thm`, `htb`, `local`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
@@ -62,6 +65,7 @@ impl Default for Config {
             max_runtime_secs: 86_400,
             max_concurrency: 4,
             requests_per_second: 0,
+            sandbox: Sandbox::Off,
             platform: None,
             allow_binaries: Vec::new(),
         }
@@ -122,6 +126,11 @@ impl Config {
         if self.max_concurrency == 0 {
             return Err(ConfigError::Invalid(
                 "max_concurrency must be at least 1".to_string(),
+            ));
+        }
+        if self.sandbox == Sandbox::Bubblewrap && !cfg!(target_os = "linux") {
+            return Err(ConfigError::Invalid(
+                "sandbox = \"bubblewrap\" is only available on Linux".to_string(),
             ));
         }
         for binary in &self.allow_binaries {
@@ -260,6 +269,30 @@ mod tests {
         }
         config.allow_binaries = vec!["nmap".to_string(), "nuclei".to_string()];
         config.validate().expect("valid allow-list");
+    }
+
+    #[test]
+    fn sandbox_is_off_by_default() {
+        let config = Config::default();
+        assert_eq!(config.sandbox, Sandbox::Off);
+        let text = config.to_toml().expect("serialize");
+        assert!(text.contains("sandbox = \"off\""));
+        let parsed: Config = toml::from_str(&text).expect("parse");
+        assert_eq!(parsed.sandbox, Sandbox::Off);
+    }
+
+    #[test]
+    fn bubblewrap_requires_linux() {
+        let config = Config {
+            sandbox: Sandbox::Bubblewrap,
+            ..Config::default()
+        };
+        if cfg!(target_os = "linux") {
+            config.validate().expect("bubblewrap is available");
+        } else {
+            let error = config.validate().expect_err("bubblewrap is Linux-only");
+            assert!(error.to_string().contains("only available on Linux"));
+        }
     }
 
     #[test]

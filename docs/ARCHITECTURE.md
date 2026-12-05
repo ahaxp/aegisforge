@@ -113,7 +113,16 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
     advisory because the binary itself may carry file capabilities or be
     setuid. A catalog test rejects a profile or workflow that names an
     elevation binary.
-12. **Authorized use.** The scope guard is a rail, not a license. Rules of
+12. **Optional sandbox.** `sandbox = "bubblewrap"` in `aegis.toml` wraps every
+    plan in `bwrap` on Linux: a read-only root bind, private PID/IPC/UTS
+    namespaces, a fresh `/tmp`, `--die-with-parent`, and writable bind mounts
+    only for `data_dir`, `reports_dir` and the active run directory. Networking
+    is shared so the scope guard, pinned targets and the tool's own protocol
+    handling stay authoritative. The wrapped process still goes through the
+    same limiter, timeout, process-tree kill and audit path; a missing `bwrap`
+    fails the run instead of silently running unsandboxed. The default is
+    `off`, and the setting is refused at config load on non-Linux platforms.
+13. **Authorized use.** The scope guard is a rail, not a license. Rules of
     engagement and the law still apply; see `SECURITY.md`.
 
 ## Run lifecycle
@@ -196,10 +205,12 @@ These are real and tracked:
   Until then, editing `scope.json` is the way to change the guard.
 - **Workflow progress lives in a JSON file.** `workflow.json` resumes a run;
   `workflow_runs`/`step_runs` tables in the store are the next shape.
-- **Sandboxing is optional and not implemented.** The runner is already
-  unprivileged and kills the process tree, but it does not yet wrap tools in a
-  filesystem or network namespace. A `sandbox` setting that uses `bubblewrap`
-  on Linux and refuses cleanly elsewhere is the next step.
+- **The sandbox is coarse and Linux-only.** `sandbox = "bubblewrap"` isolates
+  the filesystem and PID/IPC/UTS namespaces but shares the host network, so it
+  does not contain a malicious tool that exploits a network-facing kernel bug
+  or escapes `bwrap` itself. It is a containment layer, not a replacement for
+  an unprivileged account or a disposable VM. Windows and macOS refuse the
+  setting at config load instead of pretending to sandbox.
 - **The privilege probe is advisory.** Linux reads `CapEff` from
   `/proc/self/status`; file capabilities and setuid binaries are invisible to
   that check. Other platforms report `Unknown` rather than guessing.

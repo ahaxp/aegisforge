@@ -119,6 +119,8 @@ pub enum RunnerError {
         #[source]
         source: std::io::Error,
     },
+    #[error("sandbox error: {0}")]
+    Sandbox(String),
 }
 
 /// Problems with a workflow definition.

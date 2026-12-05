@@ -31,7 +31,9 @@ other way around:
   medium/high-risk profiles need `--confirm` (`--lab-safe` refuses the worst);
   global and per-tool rate limits bound concurrency; timeouts and Ctrl+C kill
   the whole process tree; evidence is redacted; and every allow/deny is
-  chained into a SHA-256 audit log that `aegis audit verify` can check.
+  chained into a SHA-256 audit log that `aegis audit verify` can check. On
+  Linux, `sandbox = "bubblewrap"` can additionally run each tool with a
+  read-only root and private namespaces.
 - **Declarative tools.** Every tool is a YAML manifest, not a Rust module.
   Adding one is a pull request with a single small file, reviewable in a
   minute; the tree already holds the handbook's ten-domain catalog of 275

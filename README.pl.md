@@ -31,7 +31,9 @@ i gotowy do raportu.
   (`--lab-safe` blokuje najgroźniejsze); globalne i per-narzędzie limity
   ograniczają współbieżność; timeout i Ctrl+C zabijają całe drzewo procesów;
   dowody są redagowane; każdy allow/deny trafia do łańcucha SHA-256, który
-  sprawdza `aegis audit verify`.
+  sprawdza `aegis audit verify`. Na Linuksie `sandbox = "bubblewrap"` może
+  dodatkowo uruchomić każde narzędzie z read-only rootem i prywatnymi
+  przestrzeniami nazw.
 - **Narzędzia deklaratywne.** Każde narzędzie to manifest YAML, nie moduł
   w Rust. Dodanie kolejnego to jeden mały plik do review — drzewo zawiera już
   dziesięciodomenowy katalog z podręcznika: 275 narzędzi i 310 profili.

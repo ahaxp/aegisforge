@@ -53,7 +53,7 @@ pub use registry::{
     InstallHints, LocalizedText, OutputFormat, OutputSpec, Placeholder, PlaceholderKind, RiskLevel,
     ToolManifest, ToolProfile, ToolRegistry,
 };
-pub use runner::{CommandPlan, RunOutcome};
+pub use runner::{CommandPlan, RunOutcome, Sandbox};
 pub use scope::{
     normalize_domain, validate_target_syntax, AuthorizedTarget, DenialReason, ScopeDecision,
     ScopeGuard, TargetBinding, TargetKind, TargetScope, MAX_TARGET_LEN,

@@ -19,8 +19,8 @@ use aegis_core::registry::{OutputFormat, RiskLevel, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
 use aegis_core::{
-    Config, Lang, Limiter, Privilege, PrivilegeStatus, Redactor, StepState, TargetScope, Workflow,
-    WorkflowState,
+    Config, Lang, Limiter, Privilege, PrivilegeStatus, Redactor, Sandbox, StepState, TargetScope,
+    Workflow, WorkflowState,
 };
 use aegis_db::Store;
 use aegis_parsers::{parse_output, ParseContext, ParseOutput};
@@ -220,6 +220,54 @@ fn doctor(app: &App) -> Result<u8, CliError> {
             "Active (Rust zero-copy engine)",
         ),
     );
+
+    let rate = if app.config.requests_per_second == 0 {
+        bilingual(app, "bez limitu startów/s", "no process-start limit/s")
+    } else {
+        bilingual(
+            app,
+            &format!("{} startów/s", app.config.requests_per_second),
+            &format!("{} starts/s", app.config.requests_per_second),
+        )
+    };
+    doctor_ok(
+        &bilingual(app, "Limity", "Limits"),
+        &format!(
+            "{}: {}, {}: {}",
+            bilingual(app, "współbieżność", "concurrency"),
+            app.config.max_concurrency,
+            bilingual(app, "tempo", "rate"),
+            rate
+        ),
+    );
+
+    match app.config.sandbox {
+        Sandbox::Off => doctor_ok(
+            &bilingual(app, "Piaskownica", "Sandbox"),
+            &bilingual(
+                app,
+                "wyłączona; bezpośredni runner bez powłoki",
+                "off; direct shell-free runner",
+            ),
+        ),
+        Sandbox::Bubblewrap => match runner::find_in_path("bwrap") {
+            Some(path) => doctor_ok(
+                &bilingual(app, "Piaskownica", "Sandbox"),
+                &format!("bubblewrap ({})", display_path(&path)),
+            ),
+            None => {
+                warnings += 1;
+                doctor_fail(
+                    &bilingual(app, "Piaskownica", "Sandbox"),
+                    &bilingual(
+                        app,
+                        "bubblewrap włączony, ale `bwrap` nie ma w PATH; zainstaluj bubblewrap albo ustaw sandbox = \"off\"",
+                        "bubblewrap is enabled but `bwrap` is not on PATH; install bubblewrap or set sandbox = \"off\"",
+                    ),
+                );
+            }
+        },
+    };
 
     if let Ok(registry) = &registry {
         let mut binaries: BTreeMap<String, (usize, &ToolManifest)> = BTreeMap::new();
@@ -1106,7 +1154,14 @@ impl Execution<'_> {
                 .timeout_for(profile)
                 .min(self.config.max_runtime_secs),
         );
-        let outcome = match runner::run(&plan, timeout) {
+        // Tools may write only into the workspace evidence and report trees;
+        // the sandbox keeps the rest of the filesystem read-only.
+        let writable = [
+            PathBuf::from(&self.config.data_dir),
+            PathBuf::from(&self.config.reports_dir),
+            base_dir.to_path_buf(),
+        ];
+        let outcome = match runner::run_sandboxed(&plan, timeout, self.config.sandbox, &writable) {
             Ok(outcome) => outcome,
             Err(error) => {
                 run.finish(RunStatus::Failed, None, Some(error.to_string()));

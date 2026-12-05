@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{killpg, Signal};
 #[cfg(unix)]
 use nix::unistd::Pid;
+use serde::{Deserialize, Serialize};
 
 use crate::error::RunnerError;
 use crate::interrupt::{self, Interrupt};
@@ -34,6 +35,28 @@ const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
 const TERM_GRACE: Duration = Duration::from_secs(1);
 #[cfg(windows)]
 const TERM_GRACE: Duration = Duration::from_millis(750);
+
+/// Optional execution sandbox requested by the workspace configuration.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sandbox {
+    /// Run the tool directly; the scope guard and runner still apply.
+    #[default]
+    Off,
+    /// Wrap the tool in `bubblewrap` with a read-only root, a private PID/IPC
+    /// namespace and shared networking. Linux only.
+    Bubblewrap,
+}
+
+impl Sandbox {
+    /// Stable name used in `aegis.toml` and diagnostics.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Sandbox::Off => "off",
+            Sandbox::Bubblewrap => "bubblewrap",
+        }
+    }
+}
 
 /// A fully rendered command, ready for validation and execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,6 +273,92 @@ pub fn run_with(
         duration: started.elapsed(),
         timed_out,
     })
+}
+
+/// Executes a plan through the optional sandbox configured for the workspace.
+///
+/// `writable` lists directories the tool may write to inside the sandbox;
+/// evidence directories normally cover this. The sandbox never changes the
+/// scope decision, the timeout, the limiter or the process-tree kill path.
+pub fn run_sandboxed(
+    plan: &CommandPlan,
+    timeout: Duration,
+    sandbox: Sandbox,
+    writable: &[PathBuf],
+) -> Result<RunOutcome, RunnerError> {
+    if sandbox == Sandbox::Off {
+        return run(plan, timeout);
+    }
+    let wrapped = sandbox_plan(plan, sandbox, writable)?;
+    run(&wrapped, timeout)
+}
+
+#[cfg(target_os = "linux")]
+fn sandbox_plan(
+    plan: &CommandPlan,
+    sandbox: Sandbox,
+    writable: &[PathBuf],
+) -> Result<CommandPlan, RunnerError> {
+    debug_assert_eq!(sandbox, Sandbox::Bubblewrap);
+    let bwrap = find_in_path("bwrap").ok_or_else(|| {
+        RunnerError::Sandbox("bubblewrap (`bwrap`) is not installed or not on PATH".to_string())
+    })?;
+    let bwrap = std::path::absolute(&bwrap).unwrap_or(bwrap);
+    Ok(bubblewrap_plan_with(&bwrap, plan, writable))
+}
+
+#[cfg(target_os = "linux")]
+fn bubblewrap_plan_with(bwrap: &Path, plan: &CommandPlan, writable: &[PathBuf]) -> CommandPlan {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    let mut args: Vec<String> = [
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-pid",
+        "--unshare-ipc",
+        "--unshare-uts",
+        "--share-net",
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--tmpfs",
+        "/tmp",
+    ]
+    .iter()
+    .map(|arg| (*arg).to_string())
+    .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    for directory in writable {
+        let absolute = std::path::absolute(directory).unwrap_or_else(|_| directory.clone());
+        if !absolute.is_dir() || !seen.insert(absolute.clone()) {
+            continue;
+        }
+        let path = absolute.to_string_lossy().into_owned();
+        args.push("--bind".to_string());
+        args.push(path.clone());
+        args.push(path);
+    }
+    args.push("--chdir".to_string());
+    args.push(cwd.to_string_lossy().into_owned());
+    args.push("--".to_string());
+    args.push(plan.program.clone());
+    args.extend(plan.args.iter().cloned());
+    CommandPlan::new(bwrap.to_string_lossy().into_owned(), args)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sandbox_plan(
+    _plan: &CommandPlan,
+    _sandbox: Sandbox,
+    _writable: &[PathBuf],
+) -> Result<CommandPlan, RunnerError> {
+    Err(RunnerError::Sandbox(format!(
+        "sandbox {} is only available on Linux",
+        _sandbox.as_str()
+    )))
 }
 
 /// Stops the child and every process it started.
@@ -589,5 +698,66 @@ mod tests {
             "the child must be killed promptly: {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn sandbox_off_is_exactly_the_direct_runner() {
+        let outcome = run_sandboxed(
+            &shell("echo sandbox-off"),
+            Duration::from_secs(30),
+            Sandbox::Off,
+            &[],
+        )
+        .expect("run");
+        assert!(outcome.stdout_text().contains("sandbox-off"));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn bubblewrap_is_refused_outside_linux() {
+        let error = run_sandboxed(
+            &shell("echo never"),
+            Duration::from_secs(5),
+            Sandbox::Bubblewrap,
+            &[],
+        )
+        .expect_err("bubblewrap is Linux-only");
+        assert!(matches!(error, RunnerError::Sandbox(_)), "{error}");
+        assert!(error.to_string().contains("only available on Linux"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bubblewrap_wraps_the_original_plan() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-sandbox"));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let plan = CommandPlan::new("nmap", vec!["-sT".to_string(), "192.0.2.10".to_string()]);
+        let wrapped = bubblewrap_plan_with(Path::new("/usr/bin/bwrap"), &plan, &[dir.clone()]);
+        assert_eq!(wrapped.program, "/usr/bin/bwrap");
+        let separator = wrapped
+            .args
+            .iter()
+            .position(|arg| arg == "--")
+            .expect("command separator");
+        assert_eq!(
+            wrapped.args[separator + 1..]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["nmap", "-sT", "192.0.2.10"]
+        );
+        assert!(wrapped.args[..separator]
+            .iter()
+            .any(|arg| arg == "--unshare-pid"));
+        assert!(wrapped.args[..separator]
+            .iter()
+            .any(|arg| arg == "--share-net"));
+        let bind = wrapped
+            .args
+            .iter()
+            .position(|arg| arg == "--bind")
+            .expect("writable bind");
+        assert_eq!(wrapped.args[bind + 1], wrapped.args[bind + 2]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

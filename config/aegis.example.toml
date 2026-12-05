@@ -9,4 +9,8 @@ scope_path = "scope.json"             # written authorization for the engagement
 data_dir = "data"                     # run evidence and audit log
 reports_dir = "reports"
 default_timeout_secs = 600
+max_runtime_secs = 86400              # hard cap on every tool timeout
+max_concurrency = 4                   # tool processes running at once
+requests_per_second = 0               # global process starts per second; 0 = unlimited
+sandbox = "off"                       # "off"; "bubblewrap" on Linux wraps every tool
 allow_binaries = []                   # empty = trust the manifests; otherwise only these binaries may run
