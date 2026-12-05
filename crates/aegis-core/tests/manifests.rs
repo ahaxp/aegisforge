@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use aegis_core::{OutputFormat, ToolRegistry, Workflow};
+use aegis_core::{OutputFormat, ParserTier, ToolRegistry, Workflow};
 
 fn manifests_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -166,6 +166,41 @@ fn the_catalog_never_invokes_sudo() {
             );
         }
     }
+}
+
+/// A declarative parser is only trustworthy when it normalizes a real
+/// fixture, so every tier A profile must ship one and the file must exist.
+#[test]
+fn every_declarative_parser_ships_its_fixture() {
+    let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
+        .expect("tool manifests should load");
+    let mut fixtures = 0usize;
+    for tool in registry.iter() {
+        for fixture in &tool.fixtures {
+            let path = tool.fixture_path(fixture);
+            assert!(
+                path.is_file(),
+                "{}: fixture {fixture:?} is declared but {} does not exist",
+                tool.id,
+                path.display()
+            );
+            fixtures += 1;
+        }
+        for (name, profile) in &tool.profiles {
+            let Some(parser) = profile.parser.as_ref() else {
+                continue;
+            };
+            if parser.tier() == ParserTier::Generic {
+                assert!(
+                    !tool.fixtures.is_empty(),
+                    "{}/{}: a declarative parser needs a fixture",
+                    tool.id,
+                    name
+                );
+            }
+        }
+    }
+    assert!(fixtures >= 1, "expected at least one parser fixture");
 }
 
 #[test]

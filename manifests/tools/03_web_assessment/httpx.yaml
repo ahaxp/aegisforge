@@ -2,6 +2,7 @@ id: httpx
 binary: httpx
 category: web
 phase: 1
+schema_version: 2
 name:
   en: "httpx — HTTP probing and fingerprinting"
   pl: "httpx — sondowanie i odcisk HTTP"
@@ -11,6 +12,14 @@ description:
 risk_level: medium
 requires_scope: true
 default_profile: probe
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
+  output:
+    type: path
+    scope: run_dir
+    required: true
 profiles:
   probe:
     description:
@@ -18,12 +27,24 @@ profiles:
       pl: "Status, tytuł, serwer i detekcja technologii jako linie JSON."
     args:
       ["-u", "{target}", "-silent", "-json", "-tech-detect", "-status-code", "-title", "-web-server", "-o", "{output}"]
+    parser: &surface_map
+      kind: jsonl
+      emits: service_http
+      map:
+        url: "$.url"
+        host: "$.host"
+        port: "$.port"
+        status: "$.status_code"
+        title: "$.title"
+        server: "$.webserver"
+        tech: "$.tech"
   headers:
     description:
       en: "Response headers only, for a quick security-header review."
       pl: "Same nagłówki odpowiedzi, do szybkiego przeglądu nagłówków bezpieczeństwa."
     args: ["-u", "{target}", "-silent", "-json", "-include-response-header", "-o", "{output}"]
     timeout_secs: 120
+    parser: *surface_map
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
@@ -31,6 +52,7 @@ output:
   format: httpx-jsonl
 timeout_secs: 600
 version_arg: "-version"
+fixtures: ["testdata/httpx/basic.jsonl"]
 tags: [http, fingerprint, web]
 references:
   - https://github.com/projectdiscovery/httpx

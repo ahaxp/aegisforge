@@ -1,3 +1,4 @@
+schema_version: 2
 name: web-surface-map
 description:
   en: HTTP probe, fingerprint, server checks and a TLS audit for one web target.
@@ -6,15 +7,20 @@ steps:
   - id: probe
     tool: httpx
     profile: probe
+    consumes: ["services[where=http|https]"]
+    produces: [service_http]
   - id: fingerprint
     tool: whatweb
     profile: fingerprint
     needs: [probe]
+    produces: [asset]
   - id: tls
     tool: testssl
     profile: audit
     needs: [probe]
+    produces: [finding]
   - id: server
     tool: nikto
     profile: scan
     needs: [probe]
+    produces: [finding]
