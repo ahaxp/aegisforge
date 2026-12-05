@@ -1291,11 +1291,9 @@ fn run_from_store(
     let guard = app.scope()?;
     let store = app.store()?;
     sync_scope(app, &store, &guard)?;
-    let endpoints: Vec<AuthorizedTarget> = store
-        .http_endpoints()?
-        .into_iter()
-        .filter_map(|endpoint| guard.authorize(&endpoint).ok())
-        .collect();
+    let audit = app.audit();
+    let context = format!("{}:{}", manifest.id, profile_name);
+    let endpoints = in_scope_endpoints(&guard, &store, &audit, &context)?;
     if endpoints.is_empty() {
         return Err(CliError::Message(format!(
             "{} --from-store found no in-scope HTTP endpoints; run nmap or masscan first",
@@ -1307,7 +1305,6 @@ fn run_from_store(
         style::info(),
         endpoints.len()
     );
-    let audit = app.audit();
     let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
     let execution = Execution {
         config: &app.config,
@@ -1558,7 +1555,8 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
             let manifest = registry.require(&step.tool)?;
             let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
             let targets = if from_store {
-                let endpoints = in_scope_endpoints(&scope, &store)?;
+                let context = format!("{}:{}", manifest.id, profile_name);
+                let endpoints = in_scope_endpoints(&scope, &store, &audit, &context)?;
                 if endpoints.is_empty() {
                     return Err(CliError::Message(format!(
                         "{} --from-store found no in-scope HTTP endpoints; run nmap or masscan first",
@@ -1788,15 +1786,39 @@ fn step_waves(flow: &Workflow, order: &[usize]) -> Vec<Vec<usize>> {
 }
 
 /// Every in-scope HTTP endpoint discovered so far, authorized exactly once.
+///
+/// The allow/deny decision for each endpoint is written to the audit log here,
+/// because the caller receives only the authorized subset and a denial would
+/// otherwise disappear.
 fn in_scope_endpoints(
     guard: &ScopeGuard,
     store: &Store,
+    audit: &AuditLog,
+    context: &str,
 ) -> Result<Vec<AuthorizedTarget>, CliError> {
-    Ok(store
-        .http_endpoints()?
-        .into_iter()
-        .filter_map(|endpoint| guard.authorize(&endpoint).ok())
-        .collect())
+    let mut endpoints = Vec::new();
+    for endpoint in store.http_endpoints()? {
+        let detail = format!("{context} -> {endpoint}");
+        match guard.authorize(&endpoint) {
+            Ok(authorized) => {
+                audit.record(
+                    "scope.allow",
+                    &detail,
+                    &format!(
+                        "rule={} pinned={}",
+                        authorized.rule(),
+                        pinned_summary(&authorized)
+                    ),
+                )?;
+                endpoints.push(authorized);
+            }
+            Err(denied) => {
+                let reason = denied.reason().unwrap_or(DenialReason::Invalid);
+                audit.record("scope.deny", &detail, reason.as_str())?;
+            }
+        }
+    }
+    Ok(endpoints)
 }
 
 fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {
