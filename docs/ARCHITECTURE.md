@@ -40,52 +40,80 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
 
 ## Safety model
 
-1. **Deny by default.** `ScopeGuard::check` returns `Allowed` only for an exact
-   IP match, an address inside an authorized CIDR, a fully contained network,
-   an exact domain, or a subdomain of a `*.` wildcard rule. An expired
-   engagement denies everything, and so does an empty or unmatched file (exit
-   code 3 before any child process is spawned). Malformed input is denied,
-   never guessed. Domain rules are compiled at load time, so an IP-shaped
-   entry is an error instead of a rule that could never match.
+1. **Deny by default.** `ScopeGuard::authorize` returns an `AuthorizedTarget`
+   only for an exact IP match, an address inside an authorized CIDR, a fully
+   contained network, an exact domain, or a subdomain of a `*.` wildcard rule.
+   An expired engagement denies everything, and so does an empty or unmatched
+   file (exit code 3 before any child process is spawned). Malformed input is
+   denied, never guessed. Domain rules are compiled at load time, so an
+   IP-shaped entry is an error instead of a rule that could never match.
+   `ScopeGuard::check` remains as a compatibility wrapper that only returns the
+   decision; only `authorize` can construct the owned, pinned target the runner
+   receives.
 2. **Deny beats allow.** `deny_cidrs`, `deny_ips` and `deny_domains` are
    checked first, both for the target and for every address an allowed name
    resolves to, so a wide allow cannot re-open the VPN gateway inside it.
-3. **DNS is part of the check.** An allowed domain is resolved through the
+3. **DNS is resolved exactly once.** An allowed domain is resolved through the
    system resolver (`verify_dns`, on by default). Every A/AAAA answer must be
-   inside an authorized CIDR/IP and outside every deny rule; an answer outside
-   the networks is denied as `resolved_outside_scope`, an unresolvable name as
-   `unresolved`. Set `verify_dns: false` only for an offline lab with no
-   resolver.
-4. **No shell.** `runner::run` calls `Command::new(program).args(&args)` with an
-   owned `Vec<String>`. There is no `sh -c`, no string concatenation and no
-   redirection. Manifest arguments containing `$`, backticks, `|`, `&`, `;`,
-   `>` or `<` are rejected at load time.
-5. **Typed placeholders.** Values are validated per kind before rendering.
-   A `scope_target` cannot start with `-` (argument injection) or contain
-   whitespace; every value is capped at 4096 bytes and checked for control
-   characters.
-6. **Bounded execution.** Every manifest declares a timeout (1 second to 24
-   hours). Timed-out children are killed and reaped; stdout/stderr are drained
-   on separate threads so a chatty tool cannot deadlock the parent, and each
-   stream is capped at 64 MiB so a runaway tool cannot exhaust memory.
-7. **Explicit binary allow-list.** `allow_binaries` in `aegis.toml` is enforced
+   inside an authorized CIDR/IP and outside every deny rule; the answers are
+   deduplicated, sorted and stored in the `AuthorizedTarget`. The default
+   `target_binding: pinned` substitutes a verified address, so the tool cannot
+   perform a second lookup and race the guard. `target_binding: resolve` keeps
+   the host name for TLS/SNI and appends the manifest's `resolve_args` host →
+   address mapping. A pre-existing bug that accepted a name when only one of
+   several answers was in scope is fixed: every answer must pass.
+4. **No shell and a strict target grammar.** `runner::run` calls
+   `Command::new(program).args(&args)` with an owned `Vec<String>`. There is no
+   `sh -c`, no string concatenation and no redirection. Manifest arguments
+   containing `$`, backticks, `|`, `&`, `;`, `>` or `<` are rejected at load
+   time. Targets are limited to a conservative character set and may not start
+   with `-`, so a value cannot turn into an option.
+5. **Typed placeholders.** `scope_target`, `ip`, `cidr`, `domain`, `url`,
+   `path`, `int`, `wordlist` and `input_pcap` values are parsed and validated
+   before rendering. A mismatch is refused before a process exists; values are
+   capped at 4096 bytes and checked for control characters. URL credentials are
+   rejected in URL placeholders, and path placeholders cannot start with `-`.
+6. **Redirects are off by default.** Following an HTTP redirect can leave the
+   authorized scope after the guard has passed. A manifest must opt in with
+   `follow_redirects: true`; otherwise known redirect flags are refused at load
+   time and `no_redirect_args` can be appended to tell the tool explicitly.
+7. **Risk gate.** Every manifest declares `risk_level: info|low|medium|high`
+   (medium when omitted). A real run of a medium- or high-risk profile needs
+   `--confirm`; `--lab-safe` refuses high-risk profiles even with confirmation.
+   `--dry-run` stays available without a confirmation. Policy refusals are
+   recorded as blocked and exit 3.
+8. **Bounded execution.** Every manifest declares a timeout (1 second to 24
+   hours), and the global `max_runtime_secs` caps it. A global and per-tool
+   limiter enforce concurrency and process-start rate; manifests can pass the
+   configured rate to the tool through `rate_args`. On timeout or Ctrl+C the
+   runner terminates the whole child process group — SIGTERM followed by
+   SIGKILL on Unix, `taskkill /T` followed by `/T /F` on Windows — and reaps
+   the direct child so no scan is left running. stdout/stderr are drained on
+   separate threads and capped at 64 MiB per stream.
+9. **Explicit binary allow-list.** `allow_binaries` in `aegis.toml` is enforced
    before rendering: when the list is non-empty, a manifest whose binary is not
    listed is refused and recorded as blocked. Entries must be bare names, so a
    path cannot sneak in.
-8. **Evidence, not vibes.** stdout, stderr and the rendered command are written
-   to `data/runs/<run id>/`; parsed artifacts are hashed with streamed SHA-256,
-   so a multi-gigabyte capture is fingerprinted without being loaded into
-   memory. Captured output is passed through `aegis_core::Redactor`, which
-   replaces the values of credential-like environment variables before the
-   files are written, redacted and hashed. The audit log is append-only
-   JSON-lines.
-9. **No elevation.** The runner starts the manifest's binary directly; it
-   never invokes `sudo`, `doas` or `su` and never asks for a password. A
-   capture tool that needs raw sockets is installed with capabilities
-   (`setcap cap_net_raw`) or run by the operator in a separate, explicitly
-   approved step. A catalog test rejects a profile or workflow that names an
-   elevation binary.
-10. **Authorized use.** The scope guard is a rail, not a license. Rules of
+10. **Evidence, not vibes.** stdout, stderr and the rendered command are
+    written to `data/runs/<run id>/`; parsed artifacts are hashed with streamed
+    SHA-256, so a multi-gigabyte capture is fingerprinted without being loaded
+    into memory. `aegis_core::Redactor` strips credential-like environment
+    values plus `Authorization`/`Cookie` headers, token assignments, URL
+    userinfo and well-known token shapes before evidence is written, parsed or
+    rendered into a report. The audit log is append-only JSON-lines with a
+    SHA-256 hash chain; `aegis audit verify` recomputes it and exits 2 at the
+    first broken record.
+11. **No elevation.** The runner starts the manifest's binary directly; it
+    never invokes `sudo`, `doas` or `su` and never asks for a password. A
+    capture tool that needs raw sockets is installed with capabilities
+    (`setcap cap_net_raw`) or run by the operator in a separate, explicitly
+    approved step. Manifests can declare `privileges: [net_raw]` (also
+    `net_admin` or `root`), and `aegis doctor` probes the current process on
+    Linux so a silently degraded scan is visible before it starts. The probe is
+    advisory because the binary itself may carry file capabilities or be
+    setuid. A catalog test rejects a profile or workflow that names an
+    elevation binary.
+12. **Authorized use.** The scope guard is a rail, not a license. Rules of
     engagement and the law still apply; see `SECURITY.md`.
 
 ## Run lifecycle
@@ -95,14 +123,19 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    binaries, phases, timeouts, placeholders and shell metacharacters.
 3. The scope file is deserialized and compiled; invalid domains fail before
    any command is built.
-4. `Execution::execute` checks the target, refuses denials (the run is stored
-   with status `blocked`), renders the argv template, and writes
-   `command.txt`. Manifests marked `requires_scope: false` read a local file
-   (`--pcap`) instead, so no target is checked. `--from-store` uses every
-   in-scope HTTP endpoint in the store as the target, recomputed per wave.
-5. With `--dry-run` the run is stored as `planned` and nothing is spawned.
-6. Otherwise the process runs with its manifest timeout. Output is captured,
-   hashed and recorded.
+4. `Execution::execute` checks the risk gate and the binary allow-list, then
+   authorizes the target **once**. The resulting `AuthorizedTarget` carries
+   every verified address; the renderer either substitutes a pinned address or
+   keeps the host name and appends the manifest's resolve mapping. A denial
+   stores the run as `blocked` and exits 3 before rendering. Manifests marked
+   `requires_scope: false` read a local file (`--pcap`) instead, so no target is
+   checked. `--from-store` uses every in-scope HTTP endpoint in the store as
+   the target, recomputed per wave.
+5. With `--dry-run` the run is stored as `planned`, `command.txt` is written
+   (with secrets redacted), and nothing is spawned.
+6. Otherwise a limiter permit is acquired and the process runs with its
+   manifest timeout. Output is captured, redacted, hashed and recorded; a
+   timeout or interrupt terminates the whole process tree.
 7. The declared parser normalizes the output; assets are deduplicated by
    `kind:value`, services and findings are appended, and the run's final status
    is persisted.
@@ -141,24 +174,35 @@ it into `engagements` and `scope_rules` before the first check, and
 the store for in-scope HTTP endpoints instead of the operator copying ports
 from one tool's output into the next command.
 
-## Known gaps (v1.1 roadmap)
+## Audit trail
 
-These are real and tracked; v1.0 documents them instead of pretending the
-audit table is empty:
+Every scope allow/deny, plan, start, finish and blocked decision is appended to
+`data/audit.jsonl`. Each record carries `seq`, the hash of the previous record
+and its own SHA-256 over `seq/at/action/detail/outcome/prev`, so editing,
+reordering or deleting a line breaks every later record. The file is opened in
+append mode; a new process reads the tail and continues the chain instead of
+starting over. Logs written before the chain existed are still readable: the
+next chained record adopts the raw SHA-256 of the legacy line, and
+`aegis audit verify` reports how many legacy records were adopted. A broken
+chain exits 2 and names the first bad line.
+
+## Remaining gaps
+
+These are real and tracked:
 
 - **Scope has two stores.** The engagement file is what the guard reads;
   `aegis run` mirrors it into `engagements`/`scope_rules` for queries. A
   future `aegis scope import/export` will make the database authoritative.
   Until then, editing `scope.json` is the way to change the guard.
-- **DNS is checked, not pinned.** The guard resolves an allowed domain and
-  checks every answer, then the tool resolves it again. Pinning the answer
-  closes the TOCTOU window but breaks SNI and certificate validation for
-  HTTPS tools, so it needs a per-protocol host mapping first.
 - **Workflow progress lives in a JSON file.** `workflow.json` resumes a run;
-  `workflow_runs`/`step_runs` tables in the store are the v1.1 shape.
-- **No rate limiter.** A manifest has a timeout but no request budget, so
-  two steps against the same host run back to back. A `rate_limit` field
-  and a runner-wide limiter are the v1.1 design.
+  `workflow_runs`/`step_runs` tables in the store are the next shape.
+- **Sandboxing is optional and not implemented.** The runner is already
+  unprivileged and kills the process tree, but it does not yet wrap tools in a
+  filesystem or network namespace. A `sandbox` setting that uses `bubblewrap`
+  on Linux and refuses cleanly elsewhere is the next step.
+- **The privilege probe is advisory.** Linux reads `CapEff` from
+  `/proc/self/status`; file capabilities and setuid binaries are invisible to
+  that check. Other platforms report `Unknown` rather than guessing.
 
 **Why not SQLite?** The v1.0 notes named SQLite (`sqlx`). This build uses a
 pure-Rust engine instead so `cargo test` stays hermetic on machines without a C
@@ -216,6 +260,11 @@ messages in one language, while the report can be bilingual.
   then recency, workflow order is a stable topological sort.
 - Manifests are data. A manifest cannot add a step, call a shell or change the
   argument vector of another tool.
+- Secrets never enter `command_argv`, evidence files or reports: credentials
+  are rejected in URL placeholders and `Redactor` strips values and known
+  credential shapes before anything is persisted.
+- Every allow and deny leaves an audit record, and every record is chained to
+  the one before it.
 - Every user-facing message exists in Polish and English; the catalog test
   enforces non-empty entries and unique keys.
 
@@ -225,9 +274,10 @@ messages in one language, while the report can be bilingual.
 | --- | --- |
 | `0` | Success (including a dry run) |
 | `1` | Unexpected error (I/O, store, parse of configuration) |
-| `2` | Invalid configuration or manifest; `tools validate` failure |
-| `3` | Target denied by the scope guard (no process spawned) |
+| `2` | Invalid configuration or manifest; `tools validate` failure; broken audit chain |
+| `3` | Refused before spawn: scope denial, risk gate, `--lab-safe` or unavailable binding |
 | `4` | Tool failed, timed out or could not be spawned |
+| `130` | Interrupted; the running process tree was terminated |
 
 ## Testing
 
@@ -237,9 +287,11 @@ Three tiers separate automated tests from live lab targets; see
 1. **Automated tests** (`crates/*/tests/`) need neither network nor Docker.
    They pin the refusal of `8.8.8.8` and a VPN gateway when the engagement
    authorizes only a lab range, the exit code `3` before a process exists,
-   the validation of the 200–300 manifest catalog, and parsing of committed
-   Nmap XML and pcap fixtures. A guard whose resolver panics proves an
-   address check opens no DNS socket.
+   the validation of the 200–300 manifest catalog, the audit chain's
+   tamper detection, and parsing of committed Nmap XML and pcap fixtures. A
+   guard whose resolver panics proves an address check opens no DNS socket,
+   and a Unix process-group test proves a timed-out scan leaves no descendant
+   writing evidence after the runner returns.
 2. **Local Docker lab**: `labs/docker-compose.yml` publishes the
    intentionally vulnerable Juice Shop and DVWA images on `127.0.0.1` only,
    and a test fails if a mapping escapes loopback. `labs/scope.json`

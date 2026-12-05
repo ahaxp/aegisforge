@@ -21,10 +21,17 @@ other way around:
 
 - **Scope first.** Every command resolves the target against a signed-off list
   of CIDRs, IPs and domains. Out-of-scope means the process is never spawned;
-  an allowed domain is resolved first, every answer must stay inside those
-  CIDRs, and a deny rule always beats an allow.
+  an allowed domain is resolved exactly once, every answer must stay inside
+  those CIDRs, and a deny rule always beats an allow. Verified addresses are
+  pinned into the argument vector (or mapped with `--resolve`) so the tool
+  cannot perform a second lookup and race the guard.
 - **No shell, ever.** Tools are started with `Command::new` and an owned
   `Vec<String>`. No interpolation, no pipes, no `sh -c`.
+- **Guardrails after the check.** Redirects are off unless a manifest opts in;
+  medium/high-risk profiles need `--confirm` (`--lab-safe` refuses the worst);
+  global and per-tool rate limits bound concurrency; timeouts and Ctrl+C kill
+  the whole process tree; evidence is redacted; and every allow/deny is
+  chained into a SHA-256 audit log that `aegis audit verify` can check.
 - **Declarative tools.** Every tool is a YAML manifest, not a Rust module.
   Adding one is a pull request with a single small file, reviewable in a
   minute; the tree already holds the handbook's ten-domain catalog of 275
@@ -73,7 +80,8 @@ cargo build --release
 ./target/release/aegis scope check 192.0.2.10
 ./target/release/aegis doctor               # which tools are installed?
 ./target/release/aegis tools list --installed
-./target/release/aegis run nmap --profile top1000 --target 192.0.2.10
+./target/release/aegis run nmap --profile top1000 --target 192.0.2.10 --confirm
+./target/release/aegis audit verify         # recompute the hash chain
 ./target/release/aegis pcap capture.pcap        # traffic, DNS and HTTP without Wireshark
 ./target/release/aegis pcap capture.pcap --save # store the flows and hosts
 ./target/release/aegis targets                 # in-scope HTTP endpoints found so far
@@ -97,14 +105,17 @@ PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
 ## How a run works
 
 1. `aegis` loads `aegis.toml`, the manifest registry and the engagement scope.
-2. The target is normalized and checked against the scope. Denied → exit 3.
+2. The risk gate asks for `--confirm` on medium/high profiles, then the target
+   is normalized and authorized once. Denied → exit 3 before rendering.
 3. The manifest's argument template is rendered with owned strings and
-   validated placeholder by placeholder. A missing value can never leak into
-   the argument vector.
-4. The tool runs without a shell, with a timeout, capturing stdout/stderr to
-   `data/runs/<run-id>/`.
+   validated placeholder by placeholder. A missing or mistyped value can never
+   leak into the argument vector, and a verified address is pinned.
+4. The tool runs without a shell, with a timeout and rate limit, capturing
+   stdout/stderr to `data/runs/<run-id>/`; a timeout or Ctrl+C terminates the
+   whole process tree.
 5. The configured parser normalizes the output; assets, services, findings and
-   artifacts are stored in the embedded database and the audit log gets a line.
+   artifacts are stored in the embedded database and each audit record is
+   chained to the previous one.
 
 ## Packet analysis
 

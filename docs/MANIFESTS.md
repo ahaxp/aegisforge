@@ -60,6 +60,7 @@ description:
 install: { apt: nmap, brew: nmap, pacman: nmap }
 risk_level: medium
 requires_scope: true
+target_binding: pinned
 default_profile: top1000
 profiles:
   top1000:
@@ -98,9 +99,16 @@ references:
 | `output.format` | no | `nmap-xml`, `httpx-jsonl`, `nuclei-jsonl`, `ffuf-json`, `text` |
 | `version_arg` | no | flag for `doctor`, default `--version` |
 | `install` | no | `apt` / `brew` / `pacman` hints shown when the binary is missing |
-| `risk_level` | no | `low`, `medium` (default) or `high` |
+| `risk_level` | no | `info`, `low`, `medium` (default) or `high`; medium/high need `--confirm` |
 | `requires_scope` | no | default `true`; a tool without a `scope_target` must set `false` |
-| `timeout_secs` | no | 1–86400, default 600; a profile can override it |
+| `target_binding` | no | `pinned` (default) substitutes a verified address; `resolve` keeps the host name and appends `resolve_args` |
+| `resolve_args` | with `resolve` | host → address arguments, for example `["--resolve", "{target_host}:{target_port}:{target_ip}"]`; must use `{target_ip}` |
+| `follow_redirects` | no | default `false`; redirect-following flags are rejected unless this is `true` |
+| `no_redirect_args` | no | flags appended when redirects are off, for example `["--max-redirs", "0"]` |
+| `rate_limit` | no | `{ requests_per_second, max_concurrency }` for this tool |
+| `rate_args` | with `rate_limit` | arguments that pass `{rate}` to the tool, for example `["-rate-limit", "{rate}"]` |
+| `privileges` | no | declared capabilities: `net_raw`, `net_admin` or `root`; `doctor` probes what this process holds |
+| `timeout_secs` | no | 1–86400, default 600; a profile can override it, and `max_runtime_secs` caps it |
 | `tags` | no | free-form labels for filtering and review |
 | `references` | no | advisory links copied into findings where relevant |
 | `requires` | no | extra binaries the tool needs, shown by `doctor` |
@@ -126,19 +134,104 @@ aegis tools show nmap        # every profile, rendered as YAML
   never render a command with a hole in it.
 - Workflow steps select a profile with `profile:`.
 
+## Target binding and redirects
+
+The guard resolves a domain once and hands the runner an `AuthorizedTarget`
+with every verified address. The manifest chooses how that target reaches the
+tool:
+
+```yaml
+# Default: the tool sees an address, so it cannot perform a second lookup.
+target_binding: pinned
+
+# TLS/SNI needs the host name; map it to the verified address explicitly.
+target_binding: resolve
+resolve_args: ["--resolve", "{target_host}:{target_port}:{target_ip}"]
+```
+
+- `pinned` is correct for most scanners. It substitutes the verified address
+  for `{target}` (and keeps the original host available to the engine).
+- `resolve` keeps the host name in `{target}` and appends `resolve_args` after
+  the profile arguments. `{target_ip}`, `{target_host}`, `{target_hostport}`,
+  `{target_port}`, `{target_url}` and `{target_rule}` are reserved placeholders
+  filled from the authorized target; `resolve_args` must use `{target_ip}` at
+  least once, otherwise the tool would resolve independently.
+- Redirects are off by default. A profile may not contain `--location`,
+  `-fr`, `--follow-redirects` or `-follow-redirects` unless the manifest sets
+  `follow_redirects: true`. Short flags such as `-L`, `-r` and `-l` are
+  deliberately not classified as redirect flags because tools use them for
+  unrelated purposes. `no_redirect_args` is appended to disable redirects
+  explicitly when the tool has such a switch.
+
+## Rate limits
+
+`aegis.toml` has workspace defaults (`max_concurrency`, `requests_per_second`
+and `max_runtime_secs`); a manifest can tighten them per tool:
+
+```yaml
+rate_limit:
+  requests_per_second: 5
+  max_concurrency: 2
+rate_args: ["-rate-limit", "{rate}"]
+```
+
+The limiter controls process starts, not individual HTTP requests inside a
+tool. `rate_args` is how a manifest forwards the configured value to a tool
+that has its own request budget; `{rate}` is available only when
+`rate_limit.requests_per_second` is set.
+
+## Risk and privileges
+
+`risk_level` is shown by `tools list` and gates real runs:
+
+| Level | Typical use | Real run |
+| --- | --- | --- |
+| `info` | local parsing, formatting | allowed |
+| `low` | passive or read-only lookup | allowed |
+| `medium` | normal active scanning | needs `--confirm` |
+| `high` | intrusive, privileged or disruptive | needs `--confirm`; `--lab-safe` refuses it |
+
+A dry run renders and records the plan without the confirmation gate.
+
+`privileges` makes an elevated requirement explicit instead of hiding it in a
+description:
+
+```yaml
+privileges: [net_raw]
+```
+
+`net_raw` is `CAP_NET_RAW` (SYN scans, ARP, captures), `net_admin` is
+`CAP_NET_ADMIN` and `root` is an effective UID of zero. On Linux `aegis doctor`
+reads `CapEff` from `/proc/self/status` and reports granted, denied or unknown;
+file capabilities and setuid binaries are invisible to that process-level
+probe, so the result is advisory. The engine never elevates a child.
+
 ## Placeholders
 
 | Kind | Intended value | Extra validation |
 | --- | --- | --- |
-| `scope_target` | a checked target | cannot start with `-`; no whitespace |
+| `scope_target` | a checked target | cannot start with `-`; no whitespace or shell metacharacters |
+| `ip` | one IPv4 or IPv6 address | parsed as `IpAddr`; a host name is refused |
+| `cidr` | a network in CIDR notation | parsed as an IP network; prefix required |
+| `domain` | a domain name without a scheme | normalized; no scheme, path, port or whitespace |
+| `url` | an absolute URL | scheme and host required; embedded credentials refused |
+| `path` | a filesystem path | cannot start with `-`; no control characters |
+| `int` | a signed decimal integer | parsed as an integer; no units or decimals |
 | `output_path` | file inside `data/runs/<run>/` | engine-owned: the operator never supplies it, and the file name is fixed per dialect |
 | `wordlist` | path to a wordlist | resolved to an absolute native path |
 | `input_pcap` | local `.pcap`/`.pcapng` file | must exist; resolved absolute; cannot start with `-` |
 | `value` | any operator literal | no control characters; ≤ 4096 bytes |
 
+Typed placeholders fail before rendering when the value has the wrong shape.
+For example, `kind: ip` rejects `example.com`, `kind: cidr` rejects `10.0.0.1`
+without a prefix, and `kind: url` rejects `http://user:secret@example.com/`
+so a credential cannot reach `command_argv`.
+
 Rendering rules:
 
 - `{name}` is replaced with the value for `name`; `{name}:443` works.
+- Typed placeholders parse their value before substitution; a mismatch (for
+  example `kind: ip` with a domain) is refused before the process exists.
 - A placeholder used in `args` must be declared, and a declared placeholder
   must be used by at least one profile.
 - Required values must be supplied. Missing values are reported by name.
@@ -248,9 +341,11 @@ Rust code. There is no `run_nmap()`, `run_ffuf()` or match arm per tool:
    `aegis tools list --installed` filters the catalog to what this host can
    actually run.
 5. **Risk is visible.** `risk_level` is shown by `tools list` so a review can
-   sort the catalog by blast radius instead of guessing.
+   sort the catalog by blast radius instead of guessing; medium/high profiles
+   need `--confirm`.
 6. **One review gate for every entry.** `aegis tools validate` plus a dry run
-   is the same gate for tool one and tool three hundred.
+   is the same gate for tool one and tool three hundred. `aegis doctor` also
+   reports declared privileges and the rate limits in force.
 
 The repository ships the handbook's ten-domain catalog — 275 tools and 310
 profiles — and `aegis tools validate` is the gate for every one of them. A
@@ -270,8 +365,9 @@ claim is tested, not assumed.
 3. Is the timeout realistic for the target size (per profile if needed)?
 4. Does the tool write to `{output}` when one is declared?
 5. Is the declared `output.format` the dialect the tool actually writes?
-6. Would the tool need credentials or elevated privileges? Say so in the
-   description, `risk_level` or `requires`.
+6. Would the tool need credentials or elevated privileges? Declare
+   `privileges`, set a realistic `risk_level`, and never put a secret in
+   `args`, `resolve_args`, `rate_args` or `no_redirect_args`.
 7. Is the technique within the signed scope and rules of engagement?
 
 ### Authoring tips

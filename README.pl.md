@@ -19,10 +19,19 @@ i gotowy do raportu.
 
 - **Najpierw zakres.** Każde polecenie sprawdza cel względem zatwierdzonej
   listy CIDR, IP i domen. Cel poza zakresem oznacza, że proces w ogóle nie
-  powstaje; dozwolona domena jest najpierw rozwiązywana, każdy adres musi
+  powstaje; dozwolona domena jest rozwiązywana dokładnie raz, każdy adres musi
   mieścić się w dozwolonych CIDR, a reguła deny zawsze wygrywa z allow.
+  Zweryfikowane adresy są przypinane w argumentach (albo mapowane przez
+  `--resolve`), więc narzędzie nie może wykonać drugiego DNS i wyprzedzić
+  strażnika.
 - **Zero powłoki.** Narzędzia uruchamiane są przez `Command::new` z owned
   `Vec<String>`. Bez interpolacji, bez potoków, bez `sh -c`.
+- **Zabezpieczenia po sprawdzeniu.** Przekierowania są wyłączone, chyba że
+  manifest wyraźnie je włączy; profile medium/high wymagają `--confirm`
+  (`--lab-safe` blokuje najgroźniejsze); globalne i per-narzędzie limity
+  ograniczają współbieżność; timeout i Ctrl+C zabijają całe drzewo procesów;
+  dowody są redagowane; każdy allow/deny trafia do łańcucha SHA-256, który
+  sprawdza `aegis audit verify`.
 - **Narzędzia deklaratywne.** Każde narzędzie to manifest YAML, nie moduł
   w Rust. Dodanie kolejnego to jeden mały plik do review — drzewo zawiera już
   dziesięciodomenowy katalog z podręcznika: 275 narzędzi i 310 profili.
@@ -70,7 +79,8 @@ cargo build --release
 ./target/release/aegis scope check 192.0.2.10
 ./target/release/aegis doctor               # które narzędzia są zainstalowane?
 ./target/release/aegis tools list --installed
-./target/release/aegis run nmap --profile top1000 --target 192.0.2.10
+./target/release/aegis run nmap --profile top1000 --target 192.0.2.10 --confirm
+./target/release/aegis audit verify         # przelicz łańcuch hash
 ./target/release/aegis pcap capture.pcap        # ruch, DNS i HTTP bez Wiresharka
 ./target/release/aegis pcap capture.pcap --save # zapisuje przepływy i hosty do bazy
 ./target/release/aegis targets                 # endpointy HTTP w zakresie, odkryte dotąd
@@ -94,14 +104,17 @@ PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
 ## Jak wygląda przebieg
 
 1. `aegis` wczytuje `aegis.toml`, rejestr manifestów i plik zakresu.
-2. Cel jest normalizowany i sprawdzany względem zakresu. Odmowa → kod wyjścia 3.
+2. Bramka ryzyka prosi o `--confirm` dla profili medium/high, potem cel jest
+   normalizowany i autoryzowany dokładnie raz. Odmowa → kod wyjścia 3.
 3. Szablon argumentów z manifestu jest renderowany na owned stringach
-   i walidowany placeholder po placeholderze. Brakująca wartość nie może
-   „przeciec” do wektora argumentów.
-4. Narzędzie działa bez powłoki, z limitem czasu; stdout/stderr trafia do
-   `data/runs/<run-id>/`.
+   i walidowany placeholder po placeholderze. Brakująca lub źle typed
+   wartość nie może „przeciec” do wektora argumentów, a zweryfikowany adres
+   jest przypinany.
+4. Narzędzie działa bez powłoki, z limitem czasu i rate limitem; stdout/stderr
+   trafia do `data/runs/<run-id>/`; timeout lub Ctrl+C kończy całe drzewo
+   procesów.
 5. Parser normalizuje wynik; hosty, usługi, findings i artefakty lądują
-   we wbudowanej bazie, a log audytowy dostaje wpis.
+   we wbudowanej bazie, a każdy wpis audytu jest dołączony do poprzedniego.
 
 ## Analiza pakietów
 
