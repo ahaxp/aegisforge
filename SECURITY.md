@@ -40,7 +40,14 @@ exported variables whose names look like credentials (`*_KEY`, `*_TOKEN`,
 `*_SECRET`, `*_PASSWORD`, `*_PASSWD`, `*_CREDENTIAL`) with `[REDACTED]`
 before the artifact is hashed and before the parser stores findings. Values
 shorter than eight characters are ignored, because `true` or `1` would
-redact unrelated words.
+redact unrelated words. The same redactor also removes `Authorization` and
+`Cookie` headers, `token=`/`password=` assignments, URL userinfo and common
+token shapes (GitHub, Slack, OpenAI, AWS, JWT) from evidence and reports.
+
+Manifest argument templates and static workflow inputs are scanned for those
+shapes at load time, so a token cannot be committed to the catalog and
+persisted in `command_argv`. There is no secret placeholder by design: tools
+read credentials from their own environment or config file.
 
 This is a safety net, not a vault: a key stored in a tool's own config file
 (for example `shodan init` writes `~/.shodan/api_key`) is outside its reach,
@@ -53,5 +60,8 @@ AegisForge executes third-party security tools as child processes, so the
 supply chain is the interesting surface. The engine never invokes a shell,
 arguments are passed as an owned `Vec<String>`, tool definitions are
 declarative YAML rather than executable code, and every run is written to a
-local audit log and SQLite database. Treat manifests from strangers like
-shell scripts: review them before running.
+local audit log and embedded database. On Linux, the optional
+`sandbox = "bubblewrap"` setting gives each child a read-only root, private
+PID/IPC/UTS namespaces and writable binds only for the evidence tree, but it
+shares the host network and is not a defence against kernel exploits. Treat
+manifests from strangers like shell scripts: review them before running.
