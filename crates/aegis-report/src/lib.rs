@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 use aegis_core::i18n::Lang;
 use aegis_core::model::{Artifact, Asset, Finding, Service, Severity, ToolRun};
 use aegis_core::scope::TargetScope;
+use aegis_core::Redactor;
 use aegis_db::Stats;
 use chrono::{DateTime, Utc};
 
@@ -42,6 +43,7 @@ fn label(lang: Lang, pl: &'static str, en: &'static str) -> Cow<'static, str> {
 /// Renders a Markdown report in the requested language.
 pub fn render_markdown(data: &ReportData, lang: Lang) -> String {
     let mut out = String::with_capacity(4_096);
+    let redactor = Redactor::from_env();
     let _ = writeln!(
         out,
         "# AegisForge — {}",
@@ -188,8 +190,9 @@ pub fn render_markdown(data: &ReportData, lang: Lang) -> String {
             if let Some(evidence) = &finding.evidence {
                 let _ = writeln!(
                     out,
-                    "{}:\n\n```text\n{evidence}\n```\n",
-                    label(lang, "Dowody", "Evidence")
+                    "{}:\n\n```text\n{}\n```\n",
+                    label(lang, "Dowody", "Evidence"),
+                    redactor.text(evidence)
                 );
             }
             if !finding.references.is_empty() {
@@ -331,6 +334,7 @@ pub fn render_markdown(data: &ReportData, lang: Lang) -> String {
 /// Renders a standalone HTML report in the requested language.
 pub fn render_html(data: &ReportData, lang: Lang) -> String {
     let mut out = String::with_capacity(8_192);
+    let redactor = Redactor::from_env();
     let html_lang = match lang {
         Lang::Pl => "pl",
         Lang::En => "en",
@@ -451,7 +455,7 @@ pub fn render_html(data: &ReportData, lang: Lang) -> String {
                 let _ = write!(out, "<p>{}</p>", escape_html(&finding.description));
             }
             if let Some(evidence) = &finding.evidence {
-                let _ = write!(out, "<pre>{}</pre>", escape_html(evidence));
+                let _ = write!(out, "<pre>{}</pre>", escape_html(&redactor.text(evidence)));
             }
             if !finding.references.is_empty() {
                 out.push_str("<ul>");
@@ -674,6 +678,17 @@ mod tests {
         let rendered = render_html(&data(), Lang::En);
         assert!(rendered.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!rendered.contains("<script>alert(1)</script>"));
+    }
+
+    #[test]
+    fn reports_redact_credentials_in_evidence() {
+        let mut report = data();
+        report.findings[0].evidence = Some("Authorization: Bearer abc123".to_string());
+        let markdown = render_markdown(&report, Lang::En);
+        assert!(!markdown.contains("abc123"), "{markdown}");
+        assert!(markdown.contains("[REDACTED]"), "{markdown}");
+        let html = render_html(&report, Lang::En);
+        assert!(!html.contains("abc123"), "{html}");
     }
 
     #[test]

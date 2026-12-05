@@ -1075,7 +1075,10 @@ impl Execution<'_> {
             }
             Err(error) => return Err(error.into()),
         };
-        run.command = plan.display();
+        // The command line is persisted as `command_argv`-style evidence; a
+        // secret passed through a workflow input must not survive there.
+        let redactor = Redactor::from_env();
+        run.command = redactor.text(&plan.display());
         write_file(
             &run_dir.join("command.txt"),
             format!("{}\n", run.command).as_bytes(),
@@ -1118,7 +1121,6 @@ impl Execution<'_> {
         };
 
         // A tool that echoes its token must not persist it in the evidence.
-        let redactor = Redactor::from_env();
         write_file(
             &run_dir.join("stdout.txt"),
             &redactor.bytes(&outcome.stdout),
