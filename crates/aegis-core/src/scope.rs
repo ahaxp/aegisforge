@@ -210,7 +210,9 @@ pub enum TargetKind {
 }
 
 /// How a tool receives its target.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TargetBinding {
     /// Substitute the verified address (or network) into the argument vector.

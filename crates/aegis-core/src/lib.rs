@@ -27,6 +27,7 @@ pub mod i18n;
 pub mod interrupt;
 pub mod limits;
 pub mod model;
+pub mod params;
 pub mod privilege;
 pub mod redact;
 pub mod registry;
@@ -47,11 +48,13 @@ pub use limits::Limiter;
 pub use model::{
     new_id, Artifact, Asset, AssetKind, Finding, RunStatus, Service, Severity, ToolRun,
 };
+pub use params::{ParamKind, ParamScope, ParamSource, ParamSpec};
 pub use privilege::{Privilege, PrivilegeStatus};
 pub use redact::Redactor;
 pub use registry::{
-    InstallHints, LocalizedText, OutputFormat, OutputSpec, Placeholder, PlaceholderKind, RiskLevel,
-    ToolManifest, ToolProfile, ToolRegistry,
+    EmitKind, InstallHints, LocalizedText, OutputFormat, OutputSpec, ParserKind, ParserSpec,
+    ParserTier, Placeholder, PlaceholderKind, RiskLevel, ToolManifest, ToolProfile, ToolRegistry,
+    MANIFEST_SCHEMA_VERSION,
 };
 pub use runner::{CommandPlan, RunOutcome, Sandbox};
 pub use scope::{

@@ -17,10 +17,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, ManifestError};
 use crate::i18n::Lang;
+use crate::params::ParamSpec;
 use crate::privilege::Privilege;
 use crate::redact::looks_like_secret;
 use crate::runner::CommandPlan;
@@ -28,6 +30,12 @@ use crate::scope::{normalize_domain, validate_target_syntax, AuthorizedTarget, T
 
 /// Default per-tool timeout when neither the tool nor the profile sets one.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 600;
+/// Highest manifest schema version this build understands.
+///
+/// A manifest without `schema_version` is version 1 (the shape shipped by
+/// v1.0); version 2 adds typed `params`, profile-scoped limits and a
+/// declarative `parser`.
+pub const MANIFEST_SCHEMA_VERSION: u32 = 2;
 /// Upper bound for a manifest timeout (24 hours).
 pub const MAX_TIMEOUT_SECS: u64 = 86_400;
 /// Argument used to ask a tool for its version when a manifest is silent.
@@ -48,7 +56,7 @@ const MAX_VALUE_LEN: usize = 4_096;
 const MAX_MANIFEST_DEPTH: usize = 4;
 
 /// A description available in Polish and English.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LocalizedText {
     /// English text.
@@ -79,7 +87,7 @@ impl LocalizedText {
 }
 
 /// What a placeholder means, which decides how strictly it is validated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceholderKind {
     /// A target checked by the scope guard; may not look like a flag.
@@ -126,7 +134,7 @@ impl PlaceholderKind {
 }
 
 /// Declaration of one placeholder used in `args`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Placeholder {
     /// Semantics of the value.
@@ -137,7 +145,7 @@ pub struct Placeholder {
 }
 
 /// Output dialect that the parser layer understands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OutputFormat {
     /// Nmap `-oX` XML.
@@ -169,15 +177,291 @@ impl OutputFormat {
 }
 
 /// How the tool output should be captured and parsed.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OutputSpec {
     /// Dialect of the file written to the output placeholder.
     pub format: OutputFormat,
 }
 
+/// Declarative output dialect understood by the generic parser tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ParserKind {
+    /// One JSON object per line.
+    Jsonl,
+    /// One JSON document: an array of records or a single object.
+    Json,
+    /// Delimited text whose first line names the columns.
+    Csv,
+    /// One record per line, extracted with a named-group regular expression.
+    RegexLines,
+    /// XML where the mapping names element paths and attributes.
+    XmlXpath,
+    /// A separate process: JSON on stdin, normalized JSON on stdout.
+    External,
+}
+
+impl ParserKind {
+    /// Stable spelling used in manifests and diagnostics.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ParserKind::Jsonl => "jsonl",
+            ParserKind::Json => "json",
+            ParserKind::Csv => "csv",
+            ParserKind::RegexLines => "regex_lines",
+            ParserKind::XmlXpath => "xml_xpath",
+            ParserKind::External => "external",
+        }
+    }
+}
+
+/// Which of the three parser tiers a profile uses.
+///
+/// Tier A is the declarative mapping, tier B a dedicated Rust parser selected
+/// through `output.format`, and tier C an out-of-process normalizer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ParserTier {
+    /// Declarative YAML mapping; no Rust code per tool.
+    Generic,
+    /// Dedicated Rust parser with golden-file tests.
+    Dedicated,
+    /// Separate process speaking the stdin/stdout JSON contract.
+    External,
+}
+
+impl ParserTier {
+    /// Stable spelling used in diagnostics and the TUI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ParserTier::Generic => "generic",
+            ParserTier::Dedicated => "dedicated",
+            ParserTier::External => "external",
+        }
+    }
+}
+
+/// What one parsed record becomes in the domain model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EmitKind {
+    /// An HTTP endpoint: URL asset plus an HTTP service and an info finding.
+    ServiceHttp,
+    /// A network service with a port and an optional product/version.
+    Service,
+    /// A host, address, domain or URL asset.
+    Asset,
+    /// A discovered host with an address and an optional hostname.
+    Host,
+    /// An observation with a title, a severity and evidence.
+    Finding,
+}
+
+impl EmitKind {
+    /// Every emit kind, in documentation order.
+    pub const ALL: [EmitKind; 5] = [
+        EmitKind::ServiceHttp,
+        EmitKind::Service,
+        EmitKind::Asset,
+        EmitKind::Host,
+        EmitKind::Finding,
+    ];
+
+    /// Stable spelling used in manifests, workflow `produces` and reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EmitKind::ServiceHttp => "service_http",
+            EmitKind::Service => "service",
+            EmitKind::Asset => "asset",
+            EmitKind::Host => "host",
+            EmitKind::Finding => "finding",
+        }
+    }
+
+    /// Parses a stable spelling, used to validate workflow `produces`.
+    pub fn parse(value: &str) -> Option<EmitKind> {
+        EmitKind::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == value.trim())
+    }
+
+    /// Mapping fields this kind understands; a key outside this list is a
+    /// manifest error, so a typo cannot silently drop a column.
+    pub fn fields(self) -> &'static [&'static str] {
+        match self {
+            EmitKind::ServiceHttp => &[
+                "url", "host", "port", "scheme", "status", "title", "server", "tech",
+            ],
+            EmitKind::Service => &[
+                "asset", "host", "port", "protocol", "name", "product", "version",
+            ],
+            EmitKind::Asset => &["value", "kind"],
+            EmitKind::Host => &["ip", "hostname", "os_family"],
+            EmitKind::Finding => &["title", "severity", "description", "evidence", "references"],
+        }
+    }
+}
+
+/// Parser selected by one profile.
+///
+/// `jsonl`, `json`, `csv`, `regex_lines` and `xml_xpath` are tier A and need
+/// no Rust code. `external` is tier C: the declared command is started through
+/// the shell-free runner and speaks the JSON stdin/stdout contract.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ParserSpec {
+    /// Dialect of the captured output.
+    pub kind: ParserKind,
+    /// What each record becomes; required for tier A.
+    #[serde(default)]
+    pub emits: Option<EmitKind>,
+    /// Field mapping: domain field to extraction expression.
+    #[serde(default)]
+    pub map: BTreeMap<String, String>,
+    /// Bare binary name of an external normalizer (tier C only).
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Literal arguments passed to the external normalizer.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Timeout for the external normalizer, in seconds.
+    #[serde(default, alias = "timeout_s")]
+    pub timeout_secs: Option<u64>,
+}
+
+impl ParserSpec {
+    /// Parser tier implied by the dialect.
+    pub fn tier(&self) -> ParserTier {
+        match self.kind {
+            ParserKind::External => ParserTier::External,
+            _ => ParserTier::Generic,
+        }
+    }
+
+    /// Validates the mapping or the external contract before a run.
+    pub fn validate(&self, tool: &str, profile: &str) -> Result<(), ManifestError> {
+        let fail = |message: String| {
+            Err(invalid(
+                tool,
+                &format!("profile {profile:?} parser {message}"),
+            ))
+        };
+        if self.kind == ParserKind::External {
+            let command = self.command.as_deref().unwrap_or_default();
+            if !is_binary_name(command) {
+                return fail(
+                    "external needs a bare `command` name without path separators".to_string(),
+                );
+            }
+            if self.emits.is_some() || !self.map.is_empty() {
+                return fail(
+                    "an external parser returns normalized JSON, so it takes no `emits` or `map`"
+                        .to_string(),
+                );
+            }
+            for arg in &self.args {
+                if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
+                    return fail(format!(
+                        "argument {arg:?} contains the shell metacharacter {bad:?}"
+                    ));
+                }
+                if arg.contains('{') || arg.contains('}') {
+                    return fail(format!(
+                        "argument {arg:?} may not use placeholders; the payload arrives on stdin"
+                    ));
+                }
+                if looks_like_secret(arg) {
+                    return fail(format!(
+                        "argument {arg:?} looks like a credential; keep secrets in the normalizer's environment"
+                    ));
+                }
+            }
+            if let Some(timeout) = self.timeout_secs {
+                check_timeout(
+                    tool,
+                    timeout,
+                    &format!("profile {profile} parser timeout_secs"),
+                )?;
+            }
+            return Ok(());
+        }
+
+        if self.command.is_some() || !self.args.is_empty() {
+            return fail("`command` and `args` are only valid for kind: external".to_string());
+        }
+        let Some(emits) = self.emits else {
+            return fail(format!(
+                "kind: {} needs `emits` so the engine knows what a record becomes",
+                self.kind.as_str()
+            ));
+        };
+        if self.map.is_empty() {
+            return fail("a declarative parser needs a non-empty `map`".to_string());
+        }
+        let fields = emits.fields();
+        for (field, expression) in &self.map {
+            if !self.allowed_key(field, emits) {
+                return fail(format!(
+                    "map field {field:?} is not understood by emits: {} (allowed: {})",
+                    emits.as_str(),
+                    fields.join(", ")
+                ));
+            }
+            if expression.trim().is_empty() {
+                return fail(format!("map field {field:?} has an empty expression"));
+            }
+            if looks_like_secret(expression) {
+                return fail(format!(
+                    "map field {field:?} looks like a credential literal"
+                ));
+            }
+        }
+        match self.kind {
+            ParserKind::RegexLines => {
+                let Some(pattern) = self.map.get("pattern") else {
+                    return fail(
+                        "regex_lines needs a `pattern` map entry with named groups".to_string(),
+                    );
+                };
+                regex::Regex::new(pattern).map_err(|source| {
+                    invalid(
+                        tool,
+                        &format!("profile {profile:?} parser pattern is invalid: {source}"),
+                    )
+                })?;
+                if self.map.len() < 2 {
+                    return fail("regex_lines needs at least one named group to map".to_string());
+                }
+            }
+            ParserKind::XmlXpath => {
+                if !self.map.contains_key("record") {
+                    return fail(
+                        "xml_xpath needs a `record` map entry naming the repeated element"
+                            .to_string(),
+                    );
+                }
+            }
+            ParserKind::External => unreachable!("handled above"),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Reserved mapping keys that select records rather than fields.
+    fn allowed_key(&self, key: &str, emits: EmitKind) -> bool {
+        match self.kind {
+            ParserKind::RegexLines if key == "pattern" => true,
+            ParserKind::XmlXpath if key == "record" => true,
+            _ => emits.fields().contains(&key),
+        }
+    }
+}
+
 /// How much caution a profile deserves during an engagement.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RiskLevel {
     /// No traffic at all: parsing, formatting or a local lookup.
@@ -210,19 +494,19 @@ impl RiskLevel {
 
 /// Per-tool execution budget. Every field is optional; a missing value falls
 /// back to the workspace configuration.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateLimit {
     /// Process starts per second, and the value passed to `{rate}`.
-    #[serde(default)]
+    #[serde(default, alias = "rps")]
     pub requests_per_second: Option<u32>,
     /// Concurrent processes of this tool.
-    #[serde(default)]
+    #[serde(default, alias = "concurrency")]
     pub max_concurrency: Option<usize>,
 }
 
 /// Package-manager hints shown by `aegis doctor` when a binary is missing.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstallHints {
     /// Debian/Ubuntu package name.
@@ -259,7 +543,7 @@ impl InstallHints {
 }
 
 /// One named argument template of a tool.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ToolProfile {
     /// Bilingual description shown by `tools list` and `tools show`.
@@ -268,14 +552,33 @@ pub struct ToolProfile {
     #[serde(default)]
     pub args: Vec<String>,
     /// Optional timeout override for this profile only.
-    #[serde(default)]
+    #[serde(default, alias = "timeout_s")]
     pub timeout_secs: Option<u64>,
+    /// How careful the operator should be. Overrides the tool default.
+    #[serde(default)]
+    pub risk_level: Option<RiskLevel>,
+    /// Whether this profile needs a scope-checked target. Overrides the tool.
+    #[serde(default)]
+    pub requires_scope: Option<bool>,
+    /// Capabilities this profile needs, merged with the tool's declarations.
+    #[serde(default)]
+    pub privileges: Vec<Privilege>,
+    /// Concurrency and start-rate overrides for this profile only.
+    #[serde(default)]
+    pub rate_limit: Option<RateLimit>,
+    /// Parser for this profile's output (tier A or C).
+    #[serde(default)]
+    pub parser: Option<ParserSpec>,
 }
 
 /// One tool definition loaded from a YAML file below `manifests/tools/`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ToolManifest {
+    /// Manifest schema version. Missing means 1; v2 adds typed `params`,
+    /// profile-scoped limits and a declarative parser.
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
     /// Stable kebab-case identifier referenced by workflows.
     pub id: String,
     /// Binary name resolved through `PATH` (no paths, no shell).
@@ -354,10 +657,25 @@ pub struct ToolManifest {
     /// Extra binaries required by this tool (for example `nmap` scripts).
     #[serde(default)]
     pub requires: Vec<String>,
+    /// Typed parameters a workflow step can fill from the store.
+    #[serde(default)]
+    pub params: BTreeMap<String, ParamSpec>,
+    /// Catalog fixtures that pin the parser and are checked by the tests.
+    /// Paths are relative to the manifest's own directory.
+    #[serde(default)]
+    pub fixtures: Vec<String>,
+    /// Directory the manifest was loaded from; loader state, never stored.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub origin: Option<PathBuf>,
 }
 
 fn default_timeout_secs() -> u64 {
     DEFAULT_TIMEOUT_SECS
+}
+
+fn default_schema_version() -> u32 {
+    1
 }
 
 fn default_version_arg() -> String {
@@ -383,6 +701,32 @@ impl ToolManifest {
         if self.category.trim().is_empty() {
             return Err(invalid(&self.id, "category must not be empty"));
         }
+        if !(1..=MANIFEST_SCHEMA_VERSION).contains(&self.schema_version) {
+            return Err(invalid(
+                &self.id,
+                &format!("schema_version must be between 1 and {MANIFEST_SCHEMA_VERSION}"),
+            ));
+        }
+        if self.schema_version < 2 {
+            if !self.params.is_empty() {
+                return Err(invalid(&self.id, "params needs schema_version: 2"));
+            }
+            if !self.fixtures.is_empty() {
+                return Err(invalid(&self.id, "fixtures needs schema_version: 2"));
+            }
+            if self
+                .profiles
+                .values()
+                .any(|profile| profile.parser.is_some())
+            {
+                return Err(invalid(
+                    &self.id,
+                    "a declarative parser needs schema_version: 2",
+                ));
+            }
+        }
+        self.validate_params()?;
+        self.validate_fixtures()?;
         self.validate_privileges()?;
         if !(1..=5).contains(&self.phase) {
             return Err(invalid(&self.id, "phase must be between 1 and 5"));
@@ -514,6 +858,39 @@ impl ToolManifest {
         Ok(())
     }
 
+    /// Validates every declared parameter and its source expression.
+    fn validate_params(&self) -> Result<(), ManifestError> {
+        for (name, spec) in &self.params {
+            if !is_placeholder_name(name) {
+                return Err(invalid(
+                    &self.id,
+                    &format!("param name {name:?} must be [a-z0-9_]+"),
+                ));
+            }
+            spec.validate(name)
+                .map_err(|message| invalid(&self.id, &message))?;
+        }
+        Ok(())
+    }
+
+    /// Fixtures stay inside the manifest directory and are relative paths.
+    fn validate_fixtures(&self) -> Result<(), ManifestError> {
+        for fixture in &self.fixtures {
+            if fixture.trim().is_empty() {
+                return Err(invalid(&self.id, "fixtures entries must not be empty"));
+            }
+            if is_rooted_path(fixture) || fixture.split(['/', '\\']).any(|part| part == "..") {
+                return Err(invalid(
+                    &self.id,
+                    &format!(
+                        "fixture {fixture:?} must be a relative path inside the manifest directory"
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Rejects duplicate privilege declarations.
     fn validate_privileges(&self) -> Result<(), ManifestError> {
         let mut seen = BTreeSet::new();
@@ -531,18 +908,7 @@ impl ToolManifest {
     /// Validates per-tool limits and the `{rate}` argument template.
     fn validate_rate_limit(&self) -> Result<(), ManifestError> {
         if let Some(limit) = &self.rate_limit {
-            if limit.requests_per_second == Some(0) {
-                return Err(invalid(
-                    &self.id,
-                    "rate_limit.requests_per_second must be at least 1",
-                ));
-            }
-            if limit.max_concurrency == Some(0) {
-                return Err(invalid(
-                    &self.id,
-                    "rate_limit.max_concurrency must be at least 1",
-                ));
-            }
+            validate_rate_values(&self.id, limit, "rate_limit")?;
         }
         if self.rate_args.is_empty() {
             return Ok(());
@@ -716,6 +1082,24 @@ impl ToolManifest {
         profile
             .description
             .validate(&self.id, &format!("profile {name} description"))?;
+        if let Some(parser) = &profile.parser {
+            parser.validate(&self.id, name)?;
+        }
+        if let Some(limit) = &profile.rate_limit {
+            validate_rate_values(&self.id, limit, &format!("profile {name} rate_limit"))?;
+        }
+        let mut privileges = BTreeSet::new();
+        for privilege in &profile.privileges {
+            if !privileges.insert(*privilege) {
+                return Err(invalid(
+                    &self.id,
+                    &format!(
+                        "profile {name:?} declares privilege {:?} twice",
+                        privilege.as_str()
+                    ),
+                ));
+            }
+        }
         if profile.args.is_empty() {
             return Err(invalid(
                 &self.id,
@@ -750,7 +1134,83 @@ impl ToolManifest {
                 ));
             }
         }
+        if let Some(requires_scope) = profile.requires_scope {
+            let uses_scope_target = used.iter().any(|placeholder| {
+                self.placeholders
+                    .get(placeholder)
+                    .map(|spec| spec.kind == PlaceholderKind::ScopeTarget)
+                    .unwrap_or(false)
+            });
+            if requires_scope && !uses_scope_target {
+                return Err(invalid(
+                    &self.id,
+                    &format!(
+                        "profile {name:?} declares requires_scope: true but uses no scope_target placeholder"
+                    ),
+                ));
+            }
+            if !requires_scope && uses_scope_target {
+                return Err(invalid(
+                    &self.id,
+                    &format!(
+                        "profile {name:?} declares requires_scope: false but renders a scope_target placeholder"
+                    ),
+                ));
+            }
+        }
         Ok(used)
+    }
+
+    /// Risk level that applies to one profile.
+    pub fn risk_for(&self, profile: &ToolProfile) -> RiskLevel {
+        profile.risk_level.unwrap_or(self.risk_level)
+    }
+
+    /// Whether one profile needs a scope-checked target.
+    pub fn requires_scope_for(&self, profile: &ToolProfile) -> bool {
+        profile.requires_scope.unwrap_or(self.requires_scope)
+    }
+
+    /// Privileges of one profile: the tool's declarations plus the profile's,
+    /// deduplicated and ordered so `doctor` output is stable.
+    pub fn privileges_for(&self, profile: &ToolProfile) -> Vec<Privilege> {
+        let mut all: BTreeSet<Privilege> = self.privileges.iter().copied().collect();
+        all.extend(profile.privileges.iter().copied());
+        all.into_iter().collect()
+    }
+
+    /// Rate limit that applies to one profile; the profile wins.
+    pub fn rate_limit_for<'a>(&'a self, profile: &'a ToolProfile) -> Option<&'a RateLimit> {
+        profile.rate_limit.as_ref().or(self.rate_limit.as_ref())
+    }
+
+    /// Parser tier of one profile: `parser` for tiers A and C, otherwise the
+    /// dedicated dialect named by `output.format`.
+    pub fn parser_tier(&self, profile: &ToolProfile) -> Option<ParserTier> {
+        if let Some(parser) = &profile.parser {
+            return Some(parser.tier());
+        }
+        match self.output.as_ref()?.format {
+            OutputFormat::Text => None,
+            _ => Some(ParserTier::Dedicated),
+        }
+    }
+
+    /// Path of a declared fixture, relative to the manifest it came from.
+    pub fn fixture_path(&self, fixture: &str) -> PathBuf {
+        match &self.origin {
+            Some(dir) => dir.join(fixture),
+            None => PathBuf::from(fixture),
+        }
+    }
+
+    /// JSON Schema of the manifest shape, generated from these Rust types by
+    /// `schemars`. Editors and assistants use it to complete YAML fields.
+    pub fn json_schema() -> serde_json::Value {
+        match serde_json::to_value(schemars::schema_for!(ToolManifest)) {
+            Ok(value) => value,
+            Err(_) => serde_json::Value::Null,
+        }
     }
 
     /// Resolves a requested profile name, falling back to `default_profile`.
@@ -962,12 +1422,14 @@ impl ToolRegistry {
                 path: path.clone(),
                 source,
             })?;
-            let manifest: ToolManifest =
+            let mut manifest: ToolManifest =
                 serde_yaml::from_str(&text).map_err(|source| CoreError::Yaml {
                     path: path.clone(),
                     source,
                 })?;
+            manifest.origin = path.parent().map(Path::to_path_buf);
             manifest.validate()?;
+            check_fixtures(&manifest)?;
             manifests.push(manifest);
         }
         Self::new(manifests).map_err(CoreError::from)
@@ -1017,6 +1479,49 @@ impl ToolRegistry {
         }
         counts
     }
+}
+
+fn validate_rate_values(id: &str, limit: &RateLimit, field: &str) -> Result<(), ManifestError> {
+    if limit.requests_per_second == Some(0) {
+        return Err(invalid(
+            id,
+            &format!("{field}.requests_per_second must be at least 1"),
+        ));
+    }
+    if limit.max_concurrency == Some(0) {
+        return Err(invalid(
+            id,
+            &format!("{field}.max_concurrency must be at least 1"),
+        ));
+    }
+    Ok(())
+}
+
+fn check_fixtures(manifest: &ToolManifest) -> Result<(), ManifestError> {
+    for fixture in &manifest.fixtures {
+        let path = manifest.fixture_path(fixture);
+        if !path.is_file() {
+            return Err(invalid(
+                &manifest.id,
+                &format!(
+                    "fixture {fixture:?} is declared but {} does not exist",
+                    path.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a path starts at a filesystem root on any platform.
+///
+/// `Path::is_absolute` is host-specific: on Windows `/etc/passwd` is only
+/// rooted, so a manifest could otherwise declare a fixture outside its tree.
+fn is_rooted_path(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    value.starts_with('/')
+        || value.starts_with('\\')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
 }
 
 fn check_timeout(id: &str, timeout: u64, field: &str) -> Result<(), ManifestError> {
@@ -1787,5 +2292,165 @@ timeout_secs: 600
             "C:/evidence/lab.pcap",
         )
         .expect("absolute capture paths are fine");
+    }
+
+    const HTTPX_V2: &str = r#"
+schema_version: 2
+id: httpx
+binary: httpx
+category: web-assessment
+phase: 1
+name: { en: httpx, pl: httpx }
+description: { en: HTTP probe., pl: Sonda HTTP. }
+requires_scope: true
+risk_level: low
+default_profile: surface_map
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
+  output:
+    type: path
+    scope: engagement_dir
+profiles:
+  surface_map:
+    description: { en: Surface map., pl: Mapa powierzchni. }
+    risk_level: low
+    requires_scope: true
+    timeout_s: 300
+    rate_limit: { rps: 20, concurrency: 10 }
+    privileges: [net_raw]
+    args: ["-l", "{targets_file}", "-json", "-o", "{output}", "{target}"]
+    parser:
+      kind: jsonl
+      emits: service_http
+      map:
+        host: "$.host"
+        port: "$.port"
+        url: "$.url"
+        status: "$.status_code"
+        title: "$.title"
+placeholders:
+  target: { kind: scope_target, required: true }
+  targets_file: { kind: path, required: true }
+  output: { kind: output_path, required: true }
+"#;
+
+    #[test]
+    fn v2_manifest_carries_typed_params_and_profile_limits() {
+        let tool = manifest(HTTPX_V2);
+        tool.validate().expect("a v2 manifest is valid");
+        assert_eq!(tool.schema_version, 2);
+        assert_eq!(tool.params.len(), 2);
+        assert_eq!(
+            tool.params.get("targets").expect("param").kind,
+            crate::params::ParamKind::UrlList
+        );
+        assert_eq!(
+            tool.params.get("output").expect("param").scope,
+            Some(crate::params::ParamScope::EngagementDir)
+        );
+
+        let (_, profile) = tool.profile(None).expect("profile");
+        assert_eq!(tool.risk_for(profile), RiskLevel::Low);
+        assert!(tool.requires_scope_for(profile));
+        assert_eq!(tool.timeout_for(profile), 300);
+        assert_eq!(tool.privileges_for(profile), vec![Privilege::NetRaw]);
+        let limit = tool.rate_limit_for(profile).expect("profile limit");
+        assert_eq!(limit.requests_per_second, Some(20));
+        assert_eq!(limit.max_concurrency, Some(10));
+        assert_eq!(tool.parser_tier(profile), Some(ParserTier::Generic));
+    }
+
+    #[test]
+    fn v2_features_require_the_version_field() {
+        let text = HTTPX_V2.replace("schema_version: 2\n", "");
+        assert_eq!(manifest(&text).schema_version, 1);
+        let error = manifest(&text).validate().expect_err("must fail");
+        assert!(error.to_string().contains("schema_version: 2"), "{error}");
+    }
+
+    #[test]
+    fn v1_manifests_still_load_unchanged() {
+        let tool = manifest(NMAP);
+        tool.validate().expect("legacy manifest");
+        assert_eq!(tool.schema_version, 1);
+        assert!(tool.params.is_empty());
+        assert!(tool.origin.is_none());
+    }
+
+    #[test]
+    fn declarative_parsers_reject_unknown_map_fields() {
+        let text = HTTPX_V2.replace("title: \"$.title\"", "titel: \"$.title\"");
+        let error = manifest(&text).validate().expect_err("must fail");
+        assert!(
+            error.to_string().contains("not understood by emits"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn regex_and_external_parsers_are_checked_before_a_run() {
+        let spec: ParserSpec = serde_yaml::from_str(
+            "kind: regex_lines\nemits: asset\nmap:\n  pattern: '^(?P<value>\\S+)'\n  value: value\n",
+        )
+        .expect("spec");
+        spec.validate("demo", "profile").expect("valid regex");
+
+        let broken: ParserSpec = serde_yaml::from_str(
+            "kind: regex_lines\nemits: asset\nmap:\n  pattern: '('\n  value: value\n",
+        )
+        .expect("spec");
+        assert!(broken.validate("demo", "profile").is_err());
+
+        let no_command: ParserSpec = serde_yaml::from_str("kind: external\n").expect("spec");
+        assert!(no_command.validate("demo", "profile").is_err());
+
+        let path_command: ParserSpec =
+            serde_yaml::from_str("kind: external\ncommand: /usr/local/bin/normalize\n")
+                .expect("spec");
+        assert!(path_command.validate("demo", "profile").is_err());
+
+        let external: ParserSpec =
+            serde_yaml::from_str("kind: external\ncommand: python3\nargs: [normalize.py]\n")
+                .expect("spec");
+        external
+            .validate("demo", "profile")
+            .expect("valid external");
+        assert_eq!(external.tier(), ParserTier::External);
+    }
+
+    #[test]
+    fn json_schema_names_the_v2_fields() {
+        let schema = ToolManifest::json_schema();
+        let text = serde_json::to_string(&schema).expect("schema");
+        for field in ["schema_version", "params", "profiles", "parser", "fixtures"] {
+            assert!(text.contains(&format!("\"{field}\"")), "missing {field}");
+        }
+        assert!(
+            text.contains("additionalProperties\""),
+            "unknown fields must be refused by the schema"
+        );
+    }
+
+    #[test]
+    fn profile_overrides_win_over_the_tool_defaults() {
+        let text = HTTPX_V2
+            .replace(
+                "risk_level: low\ndefault_profile",
+                "risk_level: medium\ndefault_profile",
+            )
+            .replace("    risk_level: low\n", "");
+        let tool = manifest(&text);
+        tool.validate().expect("valid");
+        let (_, profile) = tool.profile(None).expect("profile");
+        assert_eq!(tool.risk_for(profile), RiskLevel::Medium);
+    }
+
+    #[test]
+    fn a_declared_fixture_must_be_a_relative_path() {
+        let text = format!("{HTTPX_V2}fixtures: [\"/etc/passwd\"]\n");
+        let error = manifest(&text).validate().expect_err("must fail");
+        assert!(error.to_string().contains("relative path"), "{error}");
     }
 }

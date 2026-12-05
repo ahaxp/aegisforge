@@ -9,10 +9,13 @@
 //! Linux reads `/proc/self/status`, so the probe needs no `unsafe` FFI. Other
 //! platforms report `Unknown` instead of guessing.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// One privileged capability a tool may need.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Privilege {
     /// `CAP_NET_RAW`: raw and packet sockets (SYN scans, ARP, captures).

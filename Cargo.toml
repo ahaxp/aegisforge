@@ -34,6 +34,7 @@ chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
 redb = "5"
 regex = "1"
+schemars = "0.8"
 
 clap = { version = "4.6", features = ["derive", "env"] }
 quick-xml = "0.42"
