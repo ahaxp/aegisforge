@@ -288,9 +288,10 @@ fn parse_xml(text: &str) -> Result<Node, ParseError> {
             }
             Ok(Event::End(_)) => {
                 if stack.len() > 1 {
-                    let node = stack.pop().expect("stack has a parent");
-                    if let Some(parent) = stack.last_mut() {
-                        parent.children.push(node);
+                    if let Some(node) = stack.pop() {
+                        if let Some(parent) = stack.last_mut() {
+                            parent.children.push(node);
+                        }
                     }
                 }
             }

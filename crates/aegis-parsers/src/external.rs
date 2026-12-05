@@ -96,12 +96,9 @@ pub fn run_external_with<R: ExternalRunner>(
         .map_err(ParseError::External)?;
     if outcome.status != RunStatus::Succeeded {
         let stderr = outcome.stderr_text();
-        let stderr = stderr.trim();
-        let stderr = if stderr.len() > MAX_FAILURE_STDERR {
-            &stderr[..MAX_FAILURE_STDERR]
-        } else {
-            stderr
-        };
+        // Bounded by characters, not bytes: a multibyte message must not
+        // panic the parser on a byte slice that ends mid-character.
+        let stderr: String = stderr.trim().chars().take(MAX_FAILURE_STDERR).collect();
         return Err(ParseError::External(format!(
             "{command} exited with {:?} after {:?}: {stderr}",
             outcome.exit_code, outcome.duration

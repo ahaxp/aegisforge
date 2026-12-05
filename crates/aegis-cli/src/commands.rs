@@ -1527,7 +1527,16 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
             confirm,
             lab_safe,
         } => resume_workflow(
-            app, &run_id, wordlist, parallel, dry_run, keep_going, confirm, lab_safe,
+            app,
+            &run_id,
+            WorkflowFlags {
+                wordlist,
+                parallel,
+                dry_run,
+                keep_going,
+                confirm,
+                lab_safe,
+            },
         ),
         WorkflowCommand::Retry {
             run_id,
@@ -1539,7 +1548,17 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
             confirm,
             lab_safe,
         } => retry_workflow(
-            app, &run_id, step, wordlist, parallel, dry_run, keep_going, confirm, lab_safe,
+            app,
+            &run_id,
+            step,
+            WorkflowFlags {
+                wordlist,
+                parallel,
+                dry_run,
+                keep_going,
+                confirm,
+                lab_safe,
+            },
         ),
     }
 }
@@ -1957,16 +1976,17 @@ fn workflow_status(app: &App, run_id: Option<String>, json: bool) -> Result<u8, 
     Ok(EXIT_OK)
 }
 
-fn resume_workflow(
-    app: &App,
-    run_id: &str,
+/// Execution flags shared by `workflow resume` and `workflow retry`.
+struct WorkflowFlags {
     wordlist: Option<PathBuf>,
     parallel: bool,
     dry_run: bool,
     keep_going: bool,
     confirm: bool,
     lab_safe: bool,
-) -> Result<u8, CliError> {
+}
+
+fn resume_workflow(app: &App, run_id: &str, flags: WorkflowFlags) -> Result<u8, CliError> {
     // The store handle is dropped before the run loop reopens it: redb takes
     // an exclusive file lock, so two live handles in one process conflict.
     let run = app.store()?.load_workflow_run(run_id)?.ok_or_else(|| {
@@ -1978,14 +1998,14 @@ fn resume_workflow(
     let options = WorkflowOptions {
         name: &name,
         target: None,
-        wordlist,
+        wordlist: flags.wordlist,
         from_store: run.from_store,
-        parallel,
-        dry_run,
-        keep_going,
+        parallel: flags.parallel,
+        dry_run: flags.dry_run,
+        keep_going: flags.keep_going,
         resume: true,
-        confirm,
-        lab_safe,
+        confirm: flags.confirm,
+        lab_safe: flags.lab_safe,
     };
     run_workflow_from(app, options, Some(run))
 }
@@ -1994,12 +2014,7 @@ fn retry_workflow(
     app: &App,
     run_id: &str,
     step: Option<String>,
-    wordlist: Option<PathBuf>,
-    parallel: bool,
-    dry_run: bool,
-    keep_going: bool,
-    confirm: bool,
-    lab_safe: bool,
+    flags: WorkflowFlags,
 ) -> Result<u8, CliError> {
     let mut run = app.store()?.load_workflow_run(run_id)?.ok_or_else(|| {
         CliError::Message(format!(
@@ -2032,14 +2047,14 @@ fn retry_workflow(
     let options = WorkflowOptions {
         name: &name,
         target: None,
-        wordlist,
+        wordlist: flags.wordlist,
         from_store: run.from_store,
-        parallel,
-        dry_run,
-        keep_going,
+        parallel: flags.parallel,
+        dry_run: flags.dry_run,
+        keep_going: flags.keep_going,
         resume: true,
-        confirm,
-        lab_safe,
+        confirm: flags.confirm,
+        lab_safe: flags.lab_safe,
     };
     run_workflow_from(app, options, Some(run))
 }

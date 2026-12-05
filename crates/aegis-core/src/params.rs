@@ -256,38 +256,19 @@ impl ParamSource {
 
     /// Whether this source can produce a value of the given parameter kind.
     pub fn fits(&self, kind: ParamKind) -> bool {
-        match (self, kind) {
-            (ParamSource::Services { .. }, ParamKind::UrlList) => true,
-            (
-                ParamSource::Assets {
-                    kind: AssetKind::Url,
-                },
-                ParamKind::UrlList,
-            ) => true,
-            (
-                ParamSource::Assets {
-                    kind: AssetKind::Domain,
-                },
-                ParamKind::DomainList,
-            ) => true,
-            (
-                ParamSource::Assets {
-                    kind: AssetKind::Host,
-                },
-                ParamKind::DomainList,
-            ) => true,
-            (
-                ParamSource::Assets {
-                    kind: AssetKind::Ip,
-                },
-                ParamKind::IpList,
-            ) => true,
-            (
-                ParamSource::Target,
-                ParamKind::UrlList | ParamKind::DomainList | ParamKind::IpList,
-            ) => true,
-            (ParamSource::Hosts, ParamKind::DomainList | ParamKind::IpList) => true,
-            _ => false,
+        match self {
+            ParamSource::Services { .. } => kind == ParamKind::UrlList,
+            ParamSource::Assets { kind: asset } => match asset {
+                AssetKind::Url => kind == ParamKind::UrlList,
+                AssetKind::Domain | AssetKind::Host => kind == ParamKind::DomainList,
+                AssetKind::Ip => kind == ParamKind::IpList,
+            },
+            ParamSource::Target => matches!(
+                kind,
+                ParamKind::UrlList | ParamKind::DomainList | ParamKind::IpList
+            ),
+            ParamSource::Hosts => matches!(kind, ParamKind::DomainList | ParamKind::IpList),
+            ParamSource::Findings { .. } => false,
         }
     }
 
