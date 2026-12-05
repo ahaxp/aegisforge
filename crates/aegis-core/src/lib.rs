@@ -61,4 +61,4 @@ pub use scope::{
     normalize_domain, validate_target_syntax, AuthorizedTarget, DenialReason, ScopeDecision,
     ScopeGuard, TargetBinding, TargetKind, TargetScope, MAX_TARGET_LEN,
 };
-pub use workflow::{StepState, Workflow, WorkflowState, WorkflowStep};
+pub use workflow::{StepRun, StepState, Workflow, WorkflowRun, WorkflowState, WorkflowStep};

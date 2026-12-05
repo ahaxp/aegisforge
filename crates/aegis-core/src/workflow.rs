@@ -13,8 +13,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, WorkflowError};
+use crate::model::new_id;
+use crate::params::ParamSource;
 use crate::redact::looks_like_secret;
-use crate::registry::{LocalizedText, ToolRegistry};
+use crate::registry::{EmitKind, LocalizedText, ToolRegistry};
 
 /// One step in a workflow.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,12 +35,25 @@ pub struct WorkflowStep {
     /// Steps that must finish before this one starts.
     #[serde(default)]
     pub needs: Vec<String>,
+    /// Store queries this step reads, for example `services[where=http|https]`.
+    /// A step with `consumes` runs once per matching record instead of once
+    /// per CLI target.
+    #[serde(default)]
+    pub consumes: Vec<String>,
+    /// Domain records this step writes, for example `service_http` or
+    /// `finding`. Declared so a plan can be reviewed before it runs.
+    #[serde(default)]
+    pub produces: Vec<String>,
 }
 
 /// A named pipeline of tool steps.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workflow {
+    /// Workflow schema version: 1 is the legacy shape, 2 adds `consumes` and
+    /// `produces` on every step.
+    #[serde(default = "default_workflow_schema_version")]
+    pub schema_version: u32,
     /// Stable kebab-case workflow name.
     pub name: String,
     /// Bilingual description.
@@ -56,6 +71,15 @@ impl Workflow {
         }
         if self.steps.is_empty() {
             return Err(invalid(&self.name, "a workflow needs at least one step"));
+        }
+        if !(1..=2).contains(&self.schema_version) {
+            return Err(invalid(
+                &self.name,
+                &format!(
+                    "schema_version must be between 1 and 2, not {}",
+                    self.schema_version
+                ),
+            ));
         }
         let mut seen = BTreeMap::new();
         for step in &self.steps {
@@ -88,6 +112,33 @@ impl Workflow {
                     return Err(invalid(
                         &self.name,
                         &format!("step {} needs unknown step {}", step.id, need),
+                    ));
+                }
+            }
+            if (!step.consumes.is_empty() || !step.produces.is_empty()) && self.schema_version < 2 {
+                return Err(invalid(
+                    &self.name,
+                    &format!(
+                        "step {} declares consumes/produces, which needs schema_version: 2",
+                        step.id
+                    ),
+                ));
+            }
+            for consume in &step.consumes {
+                ParamSource::parse(consume).map_err(|message| {
+                    invalid(&self.name, &format!("step {} consumes: {message}", step.id))
+                })?;
+            }
+            for produce in &step.produces {
+                if EmitKind::parse(produce).is_none() {
+                    let known: Vec<&str> = EmitKind::ALL.iter().map(|kind| kind.as_str()).collect();
+                    return Err(invalid(
+                        &self.name,
+                        &format!(
+                            "step {} produces unknown record {produce:?}; use {}",
+                            step.id,
+                            known.join(", ")
+                        ),
                     ));
                 }
             }
@@ -310,8 +361,13 @@ pub enum StepState {
     Pending,
     /// Rendered and recorded, but deliberately not executed (dry run).
     Planned,
+    /// Recorded as running before the first target starts, so a crash leaves
+    /// a visible in-flight step instead of a silent pending one.
+    Running,
     /// Every target finished with exit code 0.
     Succeeded,
+    /// Skipped on resume because an earlier attempt already succeeded.
+    Skipped,
     /// At least one target failed or timed out.
     Failed,
     /// The scope guard refused the target.
@@ -326,11 +382,210 @@ impl StepState {
         match self {
             StepState::Pending => "pending",
             StepState::Planned => "planned",
+            StepState::Running => "running",
             StepState::Succeeded => "succeeded",
+            StepState::Skipped => "skipped",
             StepState::Failed => "failed",
             StepState::Blocked => "blocked",
             StepState::Interrupted => "interrupted",
         }
+    }
+}
+
+fn default_workflow_schema_version() -> u32 {
+    1
+}
+
+/// State of one step inside a persisted run.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepRun {
+    /// Latest state; a step record starts pending.
+    #[serde(default)]
+    pub state: StepState,
+    /// How many times the step was started, including resumes and retries.
+    #[serde(default)]
+    pub attempts: u32,
+    /// When the first attempt of the current run started.
+    #[serde(default)]
+    pub started_at: Option<DateTime<Utc>>,
+    /// When the step last reached a terminal state.
+    #[serde(default)]
+    pub finished_at: Option<DateTime<Utc>>,
+    /// Why the step failed, when it did.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// `ToolRun` ids produced by the step, newest last.
+    #[serde(default)]
+    pub run_ids: Vec<String>,
+}
+
+/// One persisted workflow run.
+///
+/// A run owns the step records, so a status query never has to read the JSON
+/// file next to the evidence. `directory` points at that evidence, and the
+/// same id is used for both.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkflowRun {
+    /// Run id; also the name of the evidence directory.
+    pub id: String,
+    /// Workflow name this run belongs to.
+    pub name: String,
+    /// Target the run was started with, reused by resume and retry.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Whether step targets came from the store instead of the CLI.
+    #[serde(default)]
+    pub from_store: bool,
+    /// Whether this run only plans its steps.
+    #[serde(default)]
+    pub dry_run: bool,
+    /// Evidence directory, relative to the workspace when possible.
+    pub directory: String,
+    /// When the run started.
+    pub started_at: DateTime<Utc>,
+    /// Last state transition.
+    pub updated_at: DateTime<Utc>,
+    /// Set once the last step reached a terminal state.
+    #[serde(default)]
+    pub finished_at: Option<DateTime<Utc>>,
+    /// Step records, keyed by step id.
+    #[serde(default)]
+    pub steps: BTreeMap<String, StepRun>,
+}
+
+impl WorkflowRun {
+    /// Creates a run with every step still pending.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        target: Option<String>,
+        from_store: bool,
+        dry_run: bool,
+        directory: impl Into<String>,
+    ) -> Self {
+        let now = Utc::now();
+        WorkflowRun {
+            id: id.into(),
+            name: name.into(),
+            target,
+            from_store,
+            dry_run,
+            directory: directory.into(),
+            started_at: now,
+            updated_at: now,
+            finished_at: None,
+            steps: BTreeMap::new(),
+        }
+    }
+
+    /// Creates a run id that sorts by time and is unique per process.
+    pub fn new_id() -> String {
+        new_id("workflow")
+    }
+
+    /// State of one step; a step without a record is pending.
+    pub fn state(&self, id: &str) -> StepState {
+        self.steps
+            .get(id)
+            .map(|step| step.state)
+            .unwrap_or_default()
+    }
+
+    /// Whether the step already finished successfully.
+    pub fn succeeded(&self, id: &str) -> bool {
+        self.state(id) == StepState::Succeeded
+    }
+
+    /// Whether the run reached its end, successful or not.
+    pub fn is_finished(&self) -> bool {
+        self.finished_at.is_some()
+    }
+
+    /// Records a step as running and counts the attempt.
+    pub fn begin(&mut self, id: &str) {
+        self.touch();
+        let step = self.steps.entry(id.to_string()).or_default();
+        step.state = StepState::Running;
+        step.attempts += 1;
+        step.started_at = Some(Utc::now());
+        step.finished_at = None;
+        step.error = None;
+    }
+
+    /// Records a terminal state for a step.
+    pub fn finish(&mut self, id: &str, state: StepState, error: Option<String>) {
+        self.touch();
+        let step = self.steps.entry(id.to_string()).or_default();
+        step.state = state;
+        step.finished_at = Some(Utc::now());
+        step.error = error;
+        if step.started_at.is_none() {
+            step.started_at = step.finished_at;
+        }
+    }
+
+    /// Marks a step skipped: an earlier attempt already succeeded.
+    pub fn skip(&mut self, id: &str) {
+        self.finish(id, StepState::Skipped, None);
+    }
+
+    /// Records the `ToolRun` ids a step produced.
+    pub fn record_runs(&mut self, id: &str, run_ids: Vec<String>) {
+        self.touch();
+        self.steps
+            .entry(id.to_string())
+            .or_default()
+            .run_ids
+            .extend(run_ids);
+    }
+
+    /// Resets one step to pending, keeping its attempt history.
+    pub fn reset(&mut self, id: &str) {
+        self.touch();
+        let step = self.steps.entry(id.to_string()).or_default();
+        step.state = StepState::Pending;
+        step.finished_at = None;
+        step.error = None;
+    }
+
+    /// Resets every failed, blocked or interrupted step.
+    ///
+    /// Returns how many were reset, so `workflow retry` can say whether it
+    /// will do anything before it starts a process.
+    pub fn reset_failed(&mut self) -> usize {
+        let stale: Vec<String> = self
+            .steps
+            .iter()
+            .filter(|(_, step)| {
+                matches!(
+                    step.state,
+                    StepState::Failed | StepState::Blocked | StepState::Interrupted
+                )
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &stale {
+            self.reset(id);
+        }
+        stale.len()
+    }
+
+    /// Marks the whole run finished.
+    pub fn mark_finished(&mut self) {
+        let now = Utc::now();
+        self.finished_at = Some(now);
+        self.updated_at = now;
+    }
+
+    /// Whether every step of the workflow finished successfully.
+    pub fn all_succeeded(&self, flow: &Workflow) -> bool {
+        flow.steps.iter().all(|step| self.succeeded(&step.id))
+    }
+
+    fn touch(&mut self) {
+        self.updated_at = Utc::now();
     }
 }
 
@@ -378,6 +633,69 @@ steps:
 "#
         ))
         .expect("workflow")
+    }
+
+    fn workflow_v2(steps: &str) -> Workflow {
+        serde_yaml::from_str(&format!(
+            r#"
+schema_version: 2
+name: web-recon
+description: {{ en: recon, pl: rekonesans }}
+steps:
+{steps}
+"#
+        ))
+        .expect("workflow")
+    }
+
+    #[test]
+    fn run_records_track_attempts_and_retries() {
+        let flow = workflow_v2("  - id: probe\n    tool: nmap\n");
+        let mut run = WorkflowRun::new(
+            "workflow-1",
+            "web-recon",
+            Some("192.0.2.10".to_string()),
+            false,
+            false,
+            "data/runs/workflow-1",
+        );
+        assert!(!run.is_finished());
+        run.begin("probe");
+        assert_eq!(run.state("probe"), StepState::Running);
+        run.begin("probe");
+        assert_eq!(run.steps["probe"].attempts, 2);
+        run.finish("probe", StepState::Failed, Some("exit 4".to_string()));
+        assert!(!run.all_succeeded(&flow));
+        assert_eq!(run.reset_failed(), 1);
+        assert_eq!(run.state("probe"), StepState::Pending);
+        run.begin("probe");
+        run.finish("probe", StepState::Succeeded, None);
+        assert!(run.all_succeeded(&flow));
+        run.mark_finished();
+        assert!(run.is_finished());
+    }
+
+    #[test]
+    fn consumes_and_produces_are_validated() {
+        let flow = workflow_v2(
+            "  - id: probe\n    tool: nmap\n    consumes: [\"services[where=http|https]\"]\n    produces: [service_http]\n",
+        );
+        flow.validate(&registry()).expect("valid declarations");
+
+        let broken = workflow_v2("  - id: probe\n    tool: nmap\n    produces: [service_htp]\n");
+        let error = broken.validate(&registry()).expect_err("must fail");
+        assert!(error.to_string().contains("service_htp"), "{error}");
+
+        let bad_source = workflow_v2(
+            "  - id: probe\n    tool: nmap\n    consumes: [\"services[colour=red]\"]\n",
+        );
+        assert!(bad_source.validate(&registry()).is_err());
+
+        let legacy = workflow("  - id: probe\n    tool: nmap\n    consumes: [hosts]\n");
+        assert!(
+            legacy.validate(&registry()).is_err(),
+            "consumes needs schema_version: 2"
+        );
     }
 
     #[test]
