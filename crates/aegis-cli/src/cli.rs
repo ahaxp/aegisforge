@@ -169,6 +169,13 @@ pub enum ToolsCommand {
     },
     /// Validates every manifest in the configured directory.
     Validate,
+    /// Prints the JSON Schema generated from the manifest types, so editors
+    /// and assistants can autocomplete manifest YAML.
+    Schema {
+        /// Write the schema to a file instead of stdout.
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+    },
 }
 
 /// Options for `aegis run`.

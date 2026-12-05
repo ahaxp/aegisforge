@@ -874,6 +874,24 @@ fn tools(app: &App, command: ToolsCommand) -> Result<u8, CliError> {
             println!("{yaml}");
             Ok(EXIT_OK)
         }
+        ToolsCommand::Schema { out } => {
+            let schema = ToolManifest::json_schema();
+            let text = serde_json::to_string_pretty(&schema).map_err(|error| {
+                CliError::Message(format!("cannot encode the manifest schema: {error}"))
+            })?;
+            match out {
+                Some(path) => {
+                    let path = app.absolute(path);
+                    if let Some(parent) = path.parent() {
+                        create_dir(parent)?;
+                    }
+                    write_file(&path, format!("{text}\n").as_bytes())?;
+                    println!("{} manifest schema {}", style::info(), path.display());
+                }
+                None => println!("{text}"),
+            }
+            Ok(EXIT_OK)
+        }
     }
 }
 
@@ -906,7 +924,8 @@ impl Execution<'_> {
         base_dir: &Path,
         overrides: &BTreeMap<String, String>,
     ) -> Result<Executed, CliError> {
-        if !manifest.requires_scope {
+        let (_, profile) = manifest.profile(Some(profile_name))?;
+        if !manifest.requires_scope_for(profile) {
             // Local evidence analysis: nothing leaves the machine, so there is
             // no network target for the scope guard to authorize.
             return self.execute_inner(manifest, profile_name, None, target, base_dir, overrides);
@@ -996,10 +1015,11 @@ impl Execution<'_> {
         overrides: &BTreeMap<String, String>,
     ) -> Result<Executed, CliError> {
         let (_, profile) = manifest.profile(Some(profile_name))?;
+        let risk = manifest.risk_for(profile);
         let mut run = ToolRun::planned(manifest.id.clone(), target);
         let detail = format!("{}:{} -> {}", manifest.id, profile_name, target);
 
-        if !self.dry_run && self.lab_safe && manifest.risk_level == RiskLevel::High {
+        if !self.dry_run && self.lab_safe && risk == RiskLevel::High {
             return self.blocked_run(
                 manifest,
                 target,
@@ -1010,14 +1030,14 @@ impl Execution<'_> {
                 &detail,
             );
         }
-        if !self.dry_run && !self.confirm && manifest.risk_level.needs_confirmation() {
+        if !self.dry_run && !self.confirm && risk.needs_confirmation() {
             return self.blocked_run(
                 manifest,
                 target,
                 &format!(
                     "{RISK_GATE_REFUSAL} {} is {} risk; pass --confirm to run it",
                     manifest.id,
-                    manifest.risk_level.as_str()
+                    risk.as_str()
                 ),
                 &detail,
             );
@@ -1053,8 +1073,7 @@ impl Execution<'_> {
             values.insert("target".to_string(), target.to_string());
         }
         let rate = manifest
-            .rate_limit
-            .as_ref()
+            .rate_limit_for(profile)
             .and_then(|limit| limit.requests_per_second)
             .unwrap_or(self.config.requests_per_second);
         if rate > 0 {
@@ -1141,7 +1160,7 @@ impl Execution<'_> {
 
         let _permit = self
             .limiter
-            .acquire(&manifest.id, manifest.rate_limit.as_ref());
+            .acquire(&manifest.id, manifest.rate_limit_for(profile));
         run.mark_running();
         self.store.save_run(&run)?;
         self.audit.record("run.start", &detail, "running")?;
@@ -1275,12 +1294,13 @@ impl Execution<'_> {
 fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
     let registry = app.registry()?;
     let manifest = registry.require(&args.tool)?;
-    let (profile_name, _) = manifest.profile(args.profile.as_deref())?;
+    let (profile_name, profile) = manifest.profile(args.profile.as_deref())?;
+    let requires_scope = manifest.requires_scope_for(profile);
     let profile_name = profile_name.to_string();
     if args.from_store {
         return run_from_store(app, manifest, &profile_name, &args);
     }
-    let target = match (&args.target, manifest.requires_scope) {
+    let target = match (&args.target, requires_scope) {
         (Some(target), _) => target.clone(),
         (None, false) => args
             .pcap
@@ -1299,7 +1319,7 @@ fn run(app: &App, args: RunArgs) -> Result<u8, CliError> {
             )))
         }
     };
-    let scope = manifest.requires_scope.then(|| app.scope()).transpose()?;
+    let scope = requires_scope.then(|| app.scope()).transpose()?;
     let store = app.store()?;
     if let Some(guard) = &scope {
         sync_scope(app, &store, guard)?;
