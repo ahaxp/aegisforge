@@ -23,7 +23,7 @@ use aegis_core::{
     Workflow, WorkflowState,
 };
 use aegis_db::Store;
-use aegis_parsers::{parse_output, ParseContext, ParseOutput};
+use aegis_parsers::{parse_output, parse_profile_output, ParseContext, ParseOutput};
 use chrono::Utc;
 
 use crate::app::App;
@@ -1231,10 +1231,12 @@ impl Execution<'_> {
             write_file(&source, &bytes)?;
         }
         let text = String::from_utf8_lossy(&bytes).into_owned();
-        if let Some(spec) = manifest.output.as_ref() {
+        let has_parser = profile.parser.is_some() || manifest.output.is_some();
+        if has_parser {
             if !text.trim().is_empty() {
-                match parse_output(
-                    spec.format,
+                match parse_profile_output(
+                    manifest,
+                    profile,
                     &text,
                     &ParseContext::new(manifest.id.clone(), run.target.clone()),
                 ) {
@@ -1245,8 +1247,14 @@ impl Execution<'_> {
                 }
             }
             if let Ok((digest, size)) = aegis_core::sha256_file(&source) {
+                let kind = profile
+                    .parser
+                    .as_ref()
+                    .map(|parser| parser.kind.as_str())
+                    .or_else(|| manifest.output.as_ref().map(|spec| spec.format.as_str()))
+                    .unwrap_or("text");
                 let artifact = Artifact::new(
-                    spec.format.as_str(),
+                    kind,
                     source.display().to_string(),
                     size,
                     digest,

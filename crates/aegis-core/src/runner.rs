@@ -171,6 +171,29 @@ pub fn run_with(
     timeout: Duration,
     interrupt: &Interrupt,
 ) -> Result<RunOutcome, RunnerError> {
+    run_impl(plan, timeout, interrupt, None)
+}
+
+/// Executes a plan and writes `input` to the child's stdin.
+///
+/// Used by the external parser tier, which receives the raw tool output as a
+/// JSON document on stdin. Everything else — the shell-free spawn, the
+/// timeout, the process-tree kill and the capture caps — is shared with
+/// [`run`], so a stuck normalizer cannot outlive the run that started it.
+pub fn run_with_input(
+    plan: &CommandPlan,
+    timeout: Duration,
+    input: &[u8],
+) -> Result<RunOutcome, RunnerError> {
+    run_impl(plan, timeout, interrupt::global(), Some(input))
+}
+
+fn run_impl(
+    plan: &CommandPlan,
+    timeout: Duration,
+    interrupt: &Interrupt,
+    input: Option<&[u8]>,
+) -> Result<RunOutcome, RunnerError> {
     plan.validate()?;
     let started = Instant::now();
     if interrupt.requested() {
@@ -186,7 +209,11 @@ pub fn run_with(
     let mut command = Command::new(&plan.program);
     command
         .args(&plan.args)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(unix)]
@@ -200,6 +227,20 @@ pub fn run_with(
         program: plan.program.clone(),
         source,
     })?;
+
+    if let Some(input) = input {
+        if let Some(mut stdin) = child.stdin.take() {
+            let payload = input.to_vec();
+            // A payload can exceed the pipe buffer, so write it from a thread
+            // while the parent keeps polling the child. A child that exits
+            // before reading everything is not an error: its exit status and
+            // captured output already tell the caller what happened.
+            thread::spawn(move || {
+                use std::io::Write;
+                let _ = stdin.write_all(&payload);
+            });
+        }
+    }
 
     let stdout_capture = Capture::default();
     let stderr_capture = Capture::default();

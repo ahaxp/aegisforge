@@ -19,6 +19,7 @@
 
 pub mod declarative;
 pub mod error;
+pub mod external;
 pub mod jsonl;
 pub mod nmap;
 pub mod tshark;
@@ -27,10 +28,11 @@ use std::collections::BTreeSet;
 use std::net::IpAddr;
 
 use aegis_core::model::{Asset, AssetKind, Finding, Service};
-use aegis_core::registry::OutputFormat;
+use aegis_core::registry::{OutputFormat, ParserKind, ToolManifest, ToolProfile};
 
 pub use declarative::parse_declarative;
 pub use error::ParseError;
+pub use external::{parse_external_response, run_external};
 pub use jsonl::{parse_ffuf_json, parse_httpx_jsonl, parse_nuclei_jsonl};
 pub use nmap::parse_nmap_xml;
 pub use tshark::parse_tshark_json;
@@ -131,6 +133,30 @@ pub fn classify_asset(value: &str) -> Option<AssetKind> {
         return Some(AssetKind::Domain);
     }
     None
+}
+
+/// Normalizes one profile's output.
+///
+/// The profile's `parser` wins: a declarative mapping is applied in process
+/// (tier A) and an external command is run with the raw text on stdin (tier
+/// C). Without a profile parser the manifest's dedicated `output.format` is
+/// used (tier B), and a manifest that declares neither produces nothing.
+pub fn parse_profile_output(
+    manifest: &ToolManifest,
+    profile: &ToolProfile,
+    text: &str,
+    context: &ParseContext,
+) -> Result<ParseOutput, ParseError> {
+    if let Some(parser) = profile.parser.as_ref() {
+        return match parser.kind {
+            ParserKind::External => external::run_external(parser, text, context),
+            _ => parse_declarative(parser, text, context),
+        };
+    }
+    match manifest.output.as_ref() {
+        Some(spec) => parse_output(spec.format, text, context),
+        None => Ok(ParseOutput::default()),
+    }
 }
 
 /// Normalizes output according to the manifest's declared format.
