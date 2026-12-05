@@ -282,7 +282,7 @@ fn doctor_reports_the_handbook_checks_and_install_hints() {
     let report = stdout(&output);
     assert!(report.starts_with("[AegisForge v"), "{report}");
     assert!(report.contains("Environment Diagnostics"), "{report}");
-    assert!(report.contains("SQLite DB"), "{report}");
+    assert!(report.contains("Embedded store (redb)"), "{report}");
     assert!(report.contains("Manifests"), "{report}");
     assert!(report.contains("Native PCAP"), "{report}");
     assert!(report.contains("Privileges"), "{report}");

@@ -172,7 +172,7 @@ fn doctor(app: &App) -> Result<u8, CliError> {
     println!("{}", "-".repeat(78));
     let mut warnings = 0usize;
 
-    let store_label = bilingual(app, "Baza danych SQLite", "SQLite DB");
+    let store_label = bilingual(app, "Magazyn danych (redb)", "Embedded store (redb)");
     match app.store() {
         Ok(store) => doctor_ok(
             &store_label,
