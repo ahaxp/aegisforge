@@ -2,12 +2,13 @@ id: whatweb
 binary: whatweb
 category: web
 phase: 1
+schema_version: 2
 name:
   en: "WhatWeb — technology fingerprinting"
   pl: "WhatWeb — odcisk technologii"
 description:
-  en: "Aggressive web technology fingerprinting with a JSON log."
-  pl: "Agresywne odciskanie technologii webowych z logiem JSON."
+  en: "Aggressive web technology fingerprinting with a JSON log; every probed target becomes a URL asset."
+  pl: "Agresywne odciskanie technologii webowych z logiem JSON; każdy badany cel staje się assetem URL."
 install: { apt: whatweb, brew: whatweb }
 risk_level: medium
 requires_scope: true
@@ -15,15 +16,24 @@ default_profile: fingerprint
 profiles:
   fingerprint:
     description:
-      en: "Aggression level 3 with a JSON log file."
-      pl: "Poziom agresji 3 z plikiem logu JSON."
+      en: "Aggression level 3 with a JSON log of every probed target."
+      pl: "Poziom agresji 3 z logiem JSON każdego badanego celu."
     args: ["-a", "3", "{target}", "--log-json={output}"]
+    parser:
+      kind: jsonl
+      emits: asset
+      map:
+        value: "$.target"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
-output:
-  format: text
+params:
+  output:
+    type: path
+    scope: run_dir
+    required: true
 timeout_secs: 300
+fixtures: ["testdata/whatweb/basic.jsonl"]
 tags: [http, fingerprint]
 references:
   - https://github.com/urbanadventurer/WhatWeb

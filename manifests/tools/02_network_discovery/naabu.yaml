@@ -2,12 +2,13 @@ id: naabu
 binary: naabu
 category: network-discovery
 phase: 1
+schema_version: 2
 name:
   en: "Naabu — fast port discovery"
   pl: "Naabu — szybkie wykrywanie portów"
 description:
-  en: "Fast SYN/CONNECT discovery of the top 1000 ports with a plain-text result file."
-  pl: "Szybkie wykrywanie 1000 najpopularniejszych portów (SYN/CONNECT) z wynikiem tekstowym."
+  en: "Fast SYN/CONNECT discovery of the top 1000 ports; JSON lines become normalised services."
+  pl: "Szybkie wykrywanie 1000 najpopularniejszych portów (SYN/CONNECT); linie JSON stają się znormalizowanymi usługami."
 install: { brew: naabu }
 risk_level: medium
 requires_scope: true
@@ -15,16 +16,28 @@ default_profile: top1000
 profiles:
   top1000:
     description:
-      en: "Top 1000 ports, silent output, host:port per line."
-      pl: "1000 najpopularniejszych portów, ciche wyjście, host:port w linii."
-    args: ["-host", "{target}", "-top-ports", "1000", "-silent", "-o", "{output}"]
+      en: "Top 1000 ports as JSON lines, one service per open port."
+      pl: "1000 najpopularniejszych portów jako linie JSON, jedna usługa na otwarty port."
+    args:
+      ["-host", "{target}", "-top-ports", "1000", "-silent", "-json", "-o", "{output}"]
+    parser:
+      kind: jsonl
+      emits: service
+      map:
+        asset: "$.host"
+        port: "$.port"
+        protocol: "$.protocol"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
-output:
-  format: text
+params:
+  output:
+    type: path
+    scope: run_dir
+    required: true
 timeout_secs: 600
 version_arg: "-version"
+fixtures: ["testdata/naabu/basic.jsonl"]
 tags: [tcp, ports, fast]
 references:
   - https://github.com/projectdiscovery/naabu

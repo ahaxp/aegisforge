@@ -2,12 +2,13 @@ id: subfinder
 binary: subfinder
 category: recon-osint
 phase: 1
+schema_version: 2
 name:
   en: "Subfinder — passive subdomain enumeration"
   pl: "Subfinder — pasywna enumeracja subdomen"
 description:
-  en: "Collects subdomains from public data sources without touching the target."
-  pl: "Zbiera subdomeny z publicznych źródeł, nie dotykając celu."
+  en: "Collects subdomains from public data sources without touching the target; JSON lines keep the source of every name."
+  pl: "Zbiera subdomeny z publicznych źródeł, nie dotykając celu; linie JSON zachowują źródło każdej nazwy."
 install: { brew: subfinder }
 risk_level: low
 requires_scope: true
@@ -15,16 +16,25 @@ default_profile: enum
 profiles:
   enum:
     description:
-      en: "Passive enumeration with a plain-text result file."
-      pl: "Pasywna enumeracja z tekstowym plikiem wyników."
-    args: ["-d", "{target}", "-silent", "-o", "{output}"]
+      en: "Passive enumeration with one JSON object per discovered host."
+      pl: "Pasywna enumeracja z jednym obiektem JSON na odkryty host."
+    args: ["-d", "{target}", "-silent", "-json", "-o", "{output}"]
+    parser:
+      kind: jsonl
+      emits: asset
+      map:
+        value: "$.host"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
-output:
-  format: text
+params:
+  output:
+    type: path
+    scope: run_dir
+    required: true
 timeout_secs: 900
 version_arg: "-version"
+fixtures: ["testdata/subfinder/basic.jsonl"]
 tags: [dns, subdomains, passive]
 references:
   - https://github.com/projectdiscovery/subfinder

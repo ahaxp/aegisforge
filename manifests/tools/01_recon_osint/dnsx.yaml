@@ -2,12 +2,13 @@ id: dnsx
 binary: dnsx
 category: recon-osint
 phase: 1
+schema_version: 2
 name:
   en: "dnsx — bulk DNS resolver"
   pl: "dnsx — masowa resolucja DNS"
 description:
-  en: "Resolves A records for a domain and writes the responses."
-  pl: "Rozwiązuje rekordy A dla domeny i zapisuje odpowiedzi."
+  en: "Resolves A records for a domain and records the name plus every answer it received."
+  pl: "Rozwiązuje rekordy A dla domeny i zapisuje nazwę oraz każdą otrzymaną odpowiedź."
 install: { brew: dnsx }
 risk_level: low
 requires_scope: true
@@ -15,16 +16,26 @@ default_profile: resolve_a
 profiles:
   resolve_a:
     description:
-      en: "A records with response records, silent output."
-      pl: "Rekordy A wraz z odpowiedziami, ciche wyjście."
-    args: ["-d", "{target}", "-a", "-resp", "-silent", "-o", "{output}"]
+      en: "A records as JSON lines; each answer becomes its own IP asset."
+      pl: "Rekordy A jako linie JSON; każda odpowiedź staje się osobnym assetem IP."
+    args: ["-d", "{target}", "-a", "-resp", "-json", "-silent", "-o", "{output}"]
+    parser:
+      kind: jsonl
+      emits: host
+      map:
+        hostname: "$.host"
+        ip: "$.a[*]"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
-output:
-  format: text
+params:
+  output:
+    type: path
+    scope: run_dir
+    required: true
 timeout_secs: 300
 version_arg: "-version"
+fixtures: ["testdata/dnsx/basic.jsonl"]
 tags: [dns, resolution]
 references:
   - https://github.com/projectdiscovery/dnsx

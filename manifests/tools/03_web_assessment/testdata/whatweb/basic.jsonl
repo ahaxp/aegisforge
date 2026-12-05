@@ -1,0 +1,2 @@
+{"target":"https://example.com","plugins":{"nginx":{"version":["1.24.0"]}}}
+{"target":"https://api.example.com:8443","plugins":{"Envoy":{}}}
