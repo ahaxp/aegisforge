@@ -999,7 +999,7 @@ impl Execution<'_> {
         let mut run = ToolRun::planned(manifest.id.clone(), target);
         let detail = format!("{}:{} -> {}", manifest.id, profile_name, target);
 
-        if self.lab_safe && manifest.risk_level == RiskLevel::High {
+        if !self.dry_run && self.lab_safe && manifest.risk_level == RiskLevel::High {
             return self.blocked_run(
                 manifest,
                 target,

@@ -82,8 +82,9 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
 7. **Risk gate.** Every manifest declares `risk_level: info|low|medium|high`
    (medium when omitted). A real run of a medium- or high-risk profile needs
    `--confirm`; `--lab-safe` refuses high-risk profiles even with confirmation.
-   `--dry-run` stays available without a confirmation. Policy refusals are
-   recorded as blocked and exit 3.
+   `--dry-run` creates no process, so it stays available without a confirmation
+   and is not blocked by `--lab-safe`. Policy refusals are recorded as blocked
+   and exit 3.
 8. **Bounded execution.** Every manifest declares a timeout (1 second to 24
    hours), and the global `max_runtime_secs` caps it. A global and per-tool
    limiter enforce concurrency and process-start rate; manifests can pass the

@@ -36,7 +36,7 @@ fn lab_dir(name: &str) -> PathBuf {
          data_dir = \"data\"\n\
          reports_dir = \"reports\"\n\
          default_timeout_secs = 60\n\
-         allow_binaries = [\"nmap\"]\n",
+         allow_binaries = [\"nmap\", \"sqlmap\"]\n",
         slashes(&repo.join("manifests/tools")),
         slashes(&repo.join("manifests/workflows")),
     );
@@ -132,6 +132,25 @@ fn medium_risk_needs_confirm_and_lab_safe_refuses_high_risk() {
         stdout(&lab_safe).contains("lab-safe"),
         "{}",
         stdout(&lab_safe)
+    );
+
+    // A dry run creates no process, so lab-safe may still plan the profile.
+    let planned = aegis(
+        &lab,
+        &[
+            "run",
+            "sqlmap",
+            "--target",
+            "10.10.11.24",
+            "--dry-run",
+            "--lab-safe",
+        ],
+    );
+    assert_eq!(exit_code(&planned), 0, "{}", stdout(&planned));
+    assert!(
+        !stdout(&planned).contains("lab-safe"),
+        "{}",
+        stdout(&planned)
     );
     let _ = std::fs::remove_dir_all(&lab);
 }

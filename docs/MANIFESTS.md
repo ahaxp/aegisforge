@@ -192,7 +192,8 @@ that has its own request budget; `{rate}` is available only when
 | `medium` | normal active scanning | needs `--confirm` |
 | `high` | intrusive, privileged or disruptive | needs `--confirm`; `--lab-safe` refuses it |
 
-A dry run renders and records the plan without the confirmation gate.
+A dry run renders and records the plan without the confirmation gate;
+`--lab-safe` also lets a dry run through because no process is created.
 
 `privileges` makes an elevated requirement explicit instead of hiding it in a
 description:
