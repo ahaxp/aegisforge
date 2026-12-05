@@ -100,11 +100,11 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
     into memory. `aegis_core::Redactor` strips credential-like environment
     values plus `Authorization`/`Cookie` headers, token assignments, URL
     userinfo and well-known token shapes before evidence is written, parsed or
-    rendered into a report. Manifest argument templates are checked for the
-    same shapes at load time, so a token cannot be committed to the catalog and
-    persisted in `command_argv`. The audit log is append-only JSON-lines with a
-    SHA-256 hash chain; `aegis audit verify` recomputes it and exits 2 at the
-    first broken record.
+    rendered into a report. Manifest argument templates and workflow step
+    inputs are checked for the same shapes at load time, so a token cannot be
+    committed to the catalog and persisted in `command_argv`. The audit log is
+    append-only JSON-lines with a SHA-256 hash chain; `aegis audit verify`
+    recomputes it and exits 2 at the first broken record.
 11. **No elevation.** The runner starts the manifest's binary directly; it
     never invokes `sudo`, `doas` or `su` and never asks for a password. A
     capture tool that needs raw sockets is installed with capabilities

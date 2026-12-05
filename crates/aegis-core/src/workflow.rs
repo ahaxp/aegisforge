@@ -13,6 +13,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, WorkflowError};
+use crate::redact::looks_like_secret;
 use crate::registry::{LocalizedText, ToolRegistry};
 
 /// One step in a workflow.
@@ -90,13 +91,22 @@ impl Workflow {
                     ));
                 }
             }
-            for key in step.inputs.keys() {
+            for (key, value) in &step.inputs {
                 if !tool.placeholders.contains_key(key) {
                     return Err(invalid(
                         &self.name,
                         &format!(
                             "step {} supplies input {key} which {} does not declare",
                             step.id, step.tool
+                        ),
+                    ));
+                }
+                if looks_like_secret(value) {
+                    return Err(invalid(
+                        &self.name,
+                        &format!(
+                            "step {} input {key} looks like a credential; keep secrets out of workflow files",
+                            step.id
                         ),
                     ));
                 }
@@ -482,6 +492,25 @@ steps:
         assert_eq!(loaded.name, "web-recon");
         assert!(loaded.from_store);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn literal_credentials_in_step_inputs_are_rejected() {
+        let registry = registry();
+        let flow = workflow(
+            r#"  - id: one
+    tool: nmap
+    inputs:
+      target: "Authorization: Bearer abc123"
+"#,
+        );
+        let error = flow
+            .validate(&registry)
+            .expect_err("a literal token must be rejected");
+        assert!(
+            error.to_string().contains("looks like a credential"),
+            "{error}"
+        );
     }
 
     #[test]

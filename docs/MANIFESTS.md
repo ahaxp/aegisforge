@@ -230,9 +230,10 @@ so a credential cannot reach `command_argv`.
 Literal argument templates are scanned as well: a profile, `resolve_args`,
 `no_redirect_args` or `rate_args` entry that matches a known token shape
 (GitHub, Slack, OpenAI, AWS, JWT), an `Authorization`/`Cookie` header or a
-`token=`/`password=` assignment is refused at manifest load. There is no secret
-placeholder by design; tools read credentials from their own environment or
-config file.
+`token=`/`password=` assignment is refused at manifest load. Workflow step
+inputs are checked the same way when the workflow is validated. There is no
+secret placeholder by design; tools read credentials from their own
+environment or config file.
 
 Rendering rules:
 
