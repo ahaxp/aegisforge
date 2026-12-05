@@ -147,6 +147,31 @@ and keeps both languages in `--lang pl-en`. `aegis report --lang pl-en --format
 html` is the manual check, and `html_escapes_tool_output` keeps the renderer
 escaping tool output while the Polish text passes through unchanged.
 
+## Scope Guard 2.0 evidence
+
+The hardening pass keeps every guarantee pinned by an automated test; this
+section maps each one to its evidence so the claim is reviewable without
+reading the whole tree.
+
+| Guarantee | Automated evidence |
+| --- | --- |
+| One DNS resolution; every answer checked; verified addresses pinned | `scope::tests::authorize_resolves_a_name_exactly_once_and_pins_every_answer`, `every_resolved_address_must_be_inside_the_networks`, `a_denied_resolved_address_beats_the_name_rule` |
+| IPv4-mapped IPv6 cannot bypass an IPv4 deny rule | `scope::tests::ipv4_mapped_targets_are_checked_as_ipv4`, `ipv4_mapped_networks_are_canonicalized_on_both_sides` |
+| Typed placeholders reject a mismatch before spawn | `registry::tests::typed_placeholders_reject_a_mismatched_value`, `target_values_cannot_look_like_flags`, `url_parameters_never_carry_credentials` |
+| Redirects are off unless a manifest opts in | `registry::tests::redirect_following_flags_are_refused_by_default`, `redirect_flags_cannot_hide_in_supporting_arguments` |
+| Medium/high risk needs `--confirm`; `--lab-safe` blocks real high-risk runs | `aegis-cli/tests/scope_refusal.rs::medium_risk_needs_confirm_and_lab_safe_refuses_high_risk` |
+| Global and per-tool concurrency and start rate | `limits::tests::concurrent_callers_respect_the_limit`, `a_start_rate_spaces_processes` |
+| Hash-chained audit log and tamper detection | `audit::tests::editing_a_record_breaks_the_chain`, `aegis-cli/tests/audit_chain.rs` |
+| Declared privileges and advisory probe | `registry::tests::declared_privileges_round_trip_and_duplicates_are_rejected`, the `Privileges` section of `aegis doctor` |
+| Whole process tree terminated on timeout/interrupt | `runner::tests::timeout_kills_the_whole_process_group` (Unix) |
+| Evidence and reports redact credentials | `redact::tests::*`, `aegis-report` `reports_redact_credentials_in_evidence`, `registry::tests::literal_credentials_are_rejected_before_a_run` |
+| Optional bubblewrap sandbox builds a correct argument vector | `runner::tests::bubblewrap_wraps_the_original_plan` (Linux), `bubblewrap_is_refused_outside_linux` |
+
+The sandbox plan is covered by unit tests; a real `bwrap` run is deliberately
+not part of CI because GitHub's default runner does not install bubblewrap and
+some distributions restrict unprivileged user namespaces. It remains an
+operator-installed, optional layer, not a test prerequisite.
+
 ## Reproducing the gate
 
 ```bash
