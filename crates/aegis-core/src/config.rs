@@ -148,6 +148,7 @@ impl Config {
         for (name, value) in [
             ("db_path", &self.db_path),
             ("manifests_dir", &self.manifests_dir),
+            ("workflows_dir", &self.workflows_dir),
             ("scope_path", &self.scope_path),
             ("data_dir", &self.data_dir),
             ("reports_dir", &self.reports_dir),
@@ -292,6 +293,30 @@ mod tests {
         } else {
             let error = config.validate().expect_err("bubblewrap is Linux-only");
             assert!(error.to_string().contains("only available on Linux"));
+        }
+    }
+
+    #[test]
+    fn every_configured_path_must_be_non_empty() {
+        for field in [
+            "db_path",
+            "manifests_dir",
+            "workflows_dir",
+            "scope_path",
+            "data_dir",
+            "reports_dir",
+        ] {
+            let mut config = Config::default();
+            match field {
+                "db_path" => config.db_path = "  ".to_string(),
+                "manifests_dir" => config.manifests_dir = "  ".to_string(),
+                "workflows_dir" => config.workflows_dir = "  ".to_string(),
+                "scope_path" => config.scope_path = "  ".to_string(),
+                "data_dir" => config.data_dir = "  ".to_string(),
+                _ => config.reports_dir = "  ".to_string(),
+            }
+            let error = config.validate().expect_err(field);
+            assert!(error.to_string().contains(field), "{field}: {error}");
         }
     }
 
