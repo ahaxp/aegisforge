@@ -93,6 +93,17 @@ impl Redactor {
     }
 }
 
+/// Whether a literal value matches a structural credential pattern.
+///
+/// Used at manifest load time: an argument template that contains a real
+/// token cannot be passed through a placeholder, so the only safe answer is to
+/// refuse the manifest instead of persisting the token in `command_argv`.
+pub fn looks_like_secret(value: &str) -> bool {
+    patterns()
+        .iter()
+        .any(|(pattern, _)| pattern.is_match(value))
+}
+
 /// Compiled structural patterns, built once per process.
 fn patterns() -> &'static [(Regex, &'static str)] {
     static PATTERNS: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
@@ -254,5 +265,18 @@ mod tests {
         let once = redactor.text("token=abc123&Authorization: Bearer xyz");
         let twice = redactor.text(&once);
         assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn detects_literal_credentials_but_not_normal_arguments() {
+        assert!(looks_like_secret("Authorization: Bearer abc123"));
+        assert!(looks_like_secret("token=abc123"));
+        assert!(looks_like_secret("https://user:pass@example.com"));
+        assert!(looks_like_secret(
+            "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+        ));
+        assert!(!looks_like_secret("-oX"));
+        assert!(!looks_like_secret("{target}"));
+        assert!(!looks_like_secret("--top-ports"));
     }
 }

@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, ManifestError};
 use crate::i18n::Lang;
 use crate::privilege::Privilege;
+use crate::redact::looks_like_secret;
 use crate::runner::CommandPlan;
 use crate::scope::{normalize_domain, validate_target_syntax, AuthorizedTarget, TargetBinding};
 
@@ -471,7 +472,46 @@ impl ToolManifest {
         }
         self.validate_binding()?;
         self.validate_redirects()?;
-        self.validate_rate_limit()
+        self.validate_rate_limit()?;
+        self.validate_no_literal_secrets()
+    }
+
+    /// Refuses arguments that carry a credential instead of a placeholder.
+    ///
+    /// There is no secret placeholder by design: tokens belong in the tool's
+    /// own environment or config file. A literal that matches a known token
+    /// shape would otherwise be persisted in `command_argv` and in every
+    /// report built from the run.
+    fn validate_no_literal_secrets(&self) -> Result<(), ManifestError> {
+        for (name, profile) in &self.profiles {
+            for arg in &profile.args {
+                if looks_like_secret(arg) {
+                    return Err(invalid(
+                        &self.id,
+                        &format!(
+                            "profile {name:?} argument {arg:?} looks like a credential; keep secrets in the tool's environment or config"
+                        ),
+                    ));
+                }
+            }
+        }
+        for (field, args) in [
+            ("resolve_args", &self.resolve_args),
+            ("no_redirect_args", &self.no_redirect_args),
+            ("rate_args", &self.rate_args),
+        ] {
+            for arg in args {
+                if looks_like_secret(arg) {
+                    return Err(invalid(
+                        &self.id,
+                        &format!(
+                            "{field} entry {arg:?} looks like a credential; keep secrets in the tool's environment or config"
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Rejects duplicate privilege declarations.
@@ -1296,6 +1336,21 @@ timeout_secs: 600
             }
             other => panic!("unexpected error: {other:?}"),
         }
+    }
+
+    #[test]
+    fn literal_credentials_are_rejected_before_a_run() {
+        let text = NMAP.replace(
+            r#"args: ["-sT", "-sV", "--top-ports", "1000", "-oX", "{output}", "{target}"]"#,
+            r#"args: ["-sT", "--api-key", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "{output}", "{target}"]"#,
+        );
+        let error = manifest(&text)
+            .validate()
+            .expect_err("a literal token must be rejected");
+        assert!(
+            error.to_string().contains("looks like a credential"),
+            "{error}"
+        );
     }
 
     #[test]

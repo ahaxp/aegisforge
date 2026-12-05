@@ -227,6 +227,13 @@ For example, `kind: ip` rejects `example.com`, `kind: cidr` rejects `10.0.0.1`
 without a prefix, and `kind: url` rejects `http://user:secret@example.com/`
 so a credential cannot reach `command_argv`.
 
+Literal argument templates are scanned as well: a profile, `resolve_args`,
+`no_redirect_args` or `rate_args` entry that matches a known token shape
+(GitHub, Slack, OpenAI, AWS, JWT), an `Authorization`/`Cookie` header or a
+`token=`/`password=` assignment is refused at manifest load. There is no secret
+placeholder by design; tools read credentials from their own environment or
+config file.
+
 Rendering rules:
 
 - `{name}` is replaced with the value for `name`; `{name}:443` works.
