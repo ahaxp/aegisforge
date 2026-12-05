@@ -694,6 +694,7 @@ impl ScopeGuard {
         };
         let mut unique: Vec<IpAddr> = Vec::with_capacity(addresses.len());
         for ip in addresses {
+            let ip = canonical_ip(ip);
             if !unique.contains(&ip) {
                 unique.push(ip);
             }
@@ -1455,6 +1456,22 @@ mod tests {
             target.tool_target(TargetBinding::Pinned),
             "offline.lab.example"
         );
+    }
+
+    #[test]
+    fn resolved_mapped_answers_are_canonicalized_before_pinning() {
+        let mut scope = TargetScope::new("ENG-2026-042", "client");
+        scope.allow_domain("mapped.example").expect("domain");
+        scope.allow_cidr("192.0.2.0/24").expect("cidr");
+        let guard = ScopeGuard::with_resolver(scope, |_| {
+            Some(vec!["::ffff:192.0.2.7"
+                .parse()
+                .expect("mapped resolver answer")])
+        })
+        .expect("guard");
+        let target = guard.authorize("mapped.example").expect("authorized");
+        assert_eq!(target.target_ip(), "192.0.2.7");
+        assert_eq!(target.tool_target(TargetBinding::Pinned), "192.0.2.7");
     }
 
     #[test]
