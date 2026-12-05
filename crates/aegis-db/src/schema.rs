@@ -13,7 +13,7 @@
 use redb::TableDefinition;
 
 /// Version written to the `meta` table on first open.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Schema history. Append an entry whenever [`SCHEMA_VERSION`] changes; the
 /// migration runner refuses to open a store written by a newer build.
@@ -26,6 +26,11 @@ pub const SCHEMA_HISTORY: &[(u32, &str)] = &[
         2,
         "engagements, scope_rules, hosts and packet_flows; the deny side of \
          the scope guard is mirrored into scope_rules",
+    ),
+    (
+        3,
+        "workflow_runs and step_runs: DAG progress persisted on every \
+         transition, keyed by run id and `run/step`",
     ),
 ];
 
@@ -61,3 +66,12 @@ pub const HOSTS: TableDefinition<&str, &str> = TableDefinition::new("hosts");
 
 /// One JSON `PacketFlow` per 5-tuple, keyed by the deterministic flow id.
 pub const PACKET_FLOWS: TableDefinition<&str, &str> = TableDefinition::new("packet_flows");
+
+/// One JSON `WorkflowRun` header per run, keyed by run id.
+///
+/// The header carries identity and timing; step state lives in `STEP_RUNS`,
+/// so a resume reads one small record per step instead of rewriting a list.
+pub const WORKFLOW_RUNS: TableDefinition<&str, &str> = TableDefinition::new("workflow_runs");
+
+/// One JSON `StepRun` per step, keyed by `run id/step id`.
+pub const STEP_RUNS: TableDefinition<&str, &str> = TableDefinition::new("step_runs");

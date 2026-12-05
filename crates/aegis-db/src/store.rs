@@ -12,7 +12,7 @@ use aegis_core::model::{
     Artifact, Asset, Engagement, Finding, Host, PacketFlow, Platform, RuleKind, ScopeRule, Service,
     Severity, ToolRun,
 };
-use aegis_core::TargetScope;
+use aegis_core::{StepRun, TargetScope, WorkflowRun};
 use chrono::Utc;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::de::DeserializeOwned;
@@ -348,6 +348,103 @@ impl Store {
         Ok(endpoints.into_iter().collect())
     }
 
+    /// Records or replaces a workflow run and every step record it carries.
+    ///
+    /// The header and the step records are written separately: a resume reads
+    /// one small document per step, and a status query never has to parse the
+    /// evidence file next to the run.
+    pub fn save_workflow_run(&self, run: &WorkflowRun) -> Result<(), DbError> {
+        let mut header = run.clone();
+        let steps = std::mem::take(&mut header.steps);
+        put(
+            &self.db,
+            schema::WORKFLOW_RUNS,
+            "workflow_runs",
+            &run.id,
+            &header,
+        )?;
+        for (step_id, step) in &steps {
+            self.save_step_run(&run.id, step_id, step)?;
+        }
+        Ok(())
+    }
+
+    /// Records one step transition, keyed by `run id/step id`.
+    pub fn save_step_run(
+        &self,
+        run_id: &str,
+        step_id: &str,
+        step: &StepRun,
+    ) -> Result<(), DbError> {
+        let key = format!("{run_id}/{step_id}");
+        put(&self.db, schema::STEP_RUNS, "step_runs", &key, step)
+    }
+
+    /// Loads one step record.
+    pub fn get_step_run(&self, run_id: &str, step_id: &str) -> Result<Option<StepRun>, DbError> {
+        get(
+            &self.db,
+            schema::STEP_RUNS,
+            "step_runs",
+            &format!("{run_id}/{step_id}"),
+        )
+    }
+
+    /// Loads a run header together with its step records.
+    pub fn load_workflow_run(&self, id: &str) -> Result<Option<WorkflowRun>, DbError> {
+        let Some(mut run) =
+            get::<WorkflowRun>(&self.db, schema::WORKFLOW_RUNS, "workflow_runs", id)?
+        else {
+            return Ok(None);
+        };
+        let prefix = format!("{id}/");
+        let transaction = self.db.begin_read()?;
+        let table = match transaction.open_table(schema::STEP_RUNS) {
+            Ok(table) => table,
+            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Some(run)),
+            Err(error) => return Err(error.into()),
+        };
+        for entry in table.iter()? {
+            let (key, value) = entry?;
+            let key = key.value();
+            let Some(step_id) = key.strip_prefix(&prefix) else {
+                continue;
+            };
+            let step: StepRun =
+                serde_json::from_str(value.value()).map_err(|source| DbError::Corrupt {
+                    table: "step_runs",
+                    source,
+                })?;
+            run.steps.insert(step_id.to_string(), step);
+        }
+        Ok(Some(run))
+    }
+
+    /// Lists workflow runs, oldest first, with their step records loaded.
+    pub fn list_workflow_runs(&self) -> Result<Vec<WorkflowRun>, DbError> {
+        let mut runs: Vec<WorkflowRun> =
+            read_all(&self.db, schema::WORKFLOW_RUNS, "workflow_runs")?;
+        runs.sort_by_key(|run| run.started_at);
+        for run in &mut runs {
+            if let Some(loaded) = self.load_workflow_run(&run.id)? {
+                *run = loaded;
+            }
+        }
+        Ok(runs)
+    }
+
+    /// Newest run of a workflow that never reached its end, for `--resume`.
+    pub fn latest_unfinished_workflow_run(
+        &self,
+        name: &str,
+    ) -> Result<Option<WorkflowRun>, DbError> {
+        let runs = self.list_workflow_runs()?;
+        Ok(runs
+            .into_iter()
+            .rev()
+            .find(|run| run.name == name && run.finished_at.is_none()))
+    }
+
     /// Aggregates every table into one [`Stats`] snapshot.
     pub fn stats(&self) -> Result<Stats, DbError> {
         let findings = self.list_findings()?;
@@ -594,6 +691,70 @@ mod tests {
     fn schema_is_created_and_versioned() {
         let temp = TempStore::new();
         assert_eq!(temp.store().schema_version(), schema::SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn workflow_runs_persist_every_step_transition() {
+        use aegis_core::StepState;
+
+        let temp = TempStore::new();
+        let mut run = WorkflowRun::new(
+            "workflow-1",
+            "web-recon",
+            Some("192.0.2.10".to_string()),
+            false,
+            false,
+            "data/runs/workflow-1",
+        );
+        run.begin("probe");
+        temp.store().save_workflow_run(&run).expect("save");
+        let loaded = temp
+            .store()
+            .load_workflow_run("workflow-1")
+            .expect("load")
+            .expect("present");
+        assert_eq!(loaded.state("probe"), StepState::Running);
+        assert_eq!(loaded.steps["probe"].attempts, 1);
+
+        run.finish("probe", StepState::Succeeded, None);
+        run.begin("fingerprint");
+        run.finish("fingerprint", StepState::Failed, Some("exit 4".to_string()));
+        run.mark_finished();
+        temp.store().save_workflow_run(&run).expect("save");
+
+        let loaded = temp
+            .store()
+            .load_workflow_run("workflow-1")
+            .expect("load")
+            .expect("present");
+        assert_eq!(loaded.state("probe"), StepState::Succeeded);
+        assert_eq!(loaded.steps["fingerprint"].error.as_deref(), Some("exit 4"));
+        assert!(loaded.is_finished());
+        assert_eq!(temp.store().list_workflow_runs().expect("list").len(), 1);
+    }
+
+    #[test]
+    fn the_latest_unfinished_run_is_the_one_resumed() {
+        let temp = TempStore::new();
+        let mut done = WorkflowRun::new("a", "web-recon", None, false, false, "runs/a");
+        done.mark_finished();
+        temp.store().save_workflow_run(&done).expect("save");
+        let open = WorkflowRun::new("b", "web-recon", None, false, false, "runs/b");
+        temp.store().save_workflow_run(&open).expect("save");
+        let other = WorkflowRun::new("c", "tls-audit", None, false, false, "runs/c");
+        temp.store().save_workflow_run(&other).expect("save");
+
+        let latest = temp
+            .store()
+            .latest_unfinished_workflow_run("web-recon")
+            .expect("query")
+            .expect("a pending run");
+        assert_eq!(latest.id, "b");
+        assert!(temp
+            .store()
+            .latest_unfinished_workflow_run("missing")
+            .expect("query")
+            .is_none());
     }
 
     #[test]
