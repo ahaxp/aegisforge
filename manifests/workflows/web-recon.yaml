@@ -1,3 +1,4 @@
+schema_version: 2
 name: web-recon
 description:
   en: Subdomain discovery, resolution, HTTP probing, template checks and content discovery.
@@ -5,15 +6,24 @@ description:
 steps:
   - id: subdomains
     tool: subfinder
+    produces: [asset]
   - id: resolve
     tool: dnsx
     needs: [subdomains]
+    consumes: ["assets[kind=domain]"]
+    produces: [host]
   - id: probe
     tool: httpx
     needs: [resolve]
+    consumes: ["assets[kind=domain]"]
+    produces: [service_http]
   - id: templates
     tool: nuclei
     needs: [probe]
+    consumes: ["services[where=http|https]"]
+    produces: [finding]
   - id: content
     tool: ffuf
     needs: [probe]
+    consumes: ["services[where=http|https]"]
+    produces: [finding]

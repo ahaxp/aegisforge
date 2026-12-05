@@ -1,26 +1,27 @@
 schema_version: 2
 name: web-surface-map
 description:
-  en: HTTP probe, fingerprint, server checks and a TLS audit for one web target.
-  pl: Sondowanie HTTP, fingerprint, testy serwera i audyt TLS dla jednego celu WWW.
+  en: HTTP surface map - probe, fingerprint, TLS audit and server checks from one discovered endpoint set.
+  pl: Mapa powierzchni HTTP - probe, fingerprint, audyt TLS i testy serwera z jednego zestawu odkrytych endpointów.
 steps:
   - id: probe
     tool: httpx
-    profile: probe
-    consumes: ["services[where=http|https]"]
     produces: [service_http]
   - id: fingerprint
     tool: whatweb
     profile: fingerprint
     needs: [probe]
+    consumes: ["services[where=http|https]"]
     produces: [asset]
   - id: tls
     tool: testssl
     profile: audit
     needs: [probe]
+    consumes: ["services[where=https]"]
     produces: [finding]
   - id: server
     tool: nikto
     profile: scan
     needs: [probe]
+    consumes: ["services[where=http|https]"]
     produces: [finding]
