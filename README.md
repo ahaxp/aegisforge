@@ -82,6 +82,7 @@ cargo build --release
 ./target/release/aegis scope check 192.0.2.10
 ./target/release/aegis doctor               # which tools are installed?
 ./target/release/aegis tools list --installed
+./target/release/aegis tools schema --out docs/manifest.schema.json
 ./target/release/aegis run nmap --profile top1000 --target 192.0.2.10 --confirm
 ./target/release/aegis audit verify         # recompute the hash chain
 ./target/release/aegis pcap capture.pcap        # traffic, DNS and HTTP without Wireshark
@@ -209,6 +210,7 @@ checklist live in [`labs/README.md`](labs/README.md).
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — design, crates and invariants
 - [`docs/MANIFESTS.md`](docs/MANIFESTS.md) — manifest and workflow reference
+- [`docs/ROADMAP-v1.1.md`](docs/ROADMAP-v1.1.md) — manifest v2, parser tiers and stateful workflows
 - [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — v1.0 acceptance checklist and evidence
 - [`SECURITY.md`](SECURITY.md) — authorized use and disclosure
 

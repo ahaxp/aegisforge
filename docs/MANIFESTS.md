@@ -87,6 +87,7 @@ references:
 
 | Field | Required | Rules |
 | --- | --- | --- |
+| `schema_version` | no | `1` (default) or `2`; `params`, `fixtures` and a declarative `parser` need `2` |
 | `id` | yes | lowercase kebab-case, unique in the registry |
 | `binary` | yes | bare executable name (letters, digits, `-`, `_`, `.`, `+`); no paths |
 | `category` | yes | grouping label, non-empty |
@@ -112,6 +113,66 @@ references:
 | `tags` | no | free-form labels for filtering and review |
 | `references` | no | advisory links copied into findings where relevant |
 | `requires` | no | extra binaries the tool needs, shown by `doctor` |
+| `params` | no | typed workflow interface: `type`, `source`, `scope`, `required` (v2) |
+| `fixtures` | no | parser fixtures relative to the manifest directory; the catalog test requires them (v2) |
+
+## Schema v2: typed params and parsers
+
+A v2 manifest can describe *what a step reads and writes*, not only how the
+binary is spelled. The v1 shape is unchanged and still loads; the version
+field only becomes mandatory when a v2 feature is used.
+
+```yaml
+schema_version: 2
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
+  output:
+    type: path
+    scope: run_dir
+    required: true
+```
+
+- `type` is `url_list`, `domain_list`, `ip_list`, `path`, `string` or `int`.
+- `source` names the store query that produces the value:
+  `services[where=http|https]`, `services[where=ssh;port=22]`,
+  `assets[kind=url]`, `hosts`, `findings[severity>=high]` or `target`.
+  A source that cannot produce the declared type fails validation.
+- `scope` applies to `path` only: `run_dir`, `engagement_dir`, `workspace`
+  or `any`.
+- Quote a source expression in YAML (`"services[where=http|https]"`); an
+  unquoted one opens a nested flow sequence.
+
+Every profile can override the tool defaults, which is how one manifest
+carries a gentle default and a slower, riskier technique:
+
+| Profile field | Effect |
+| --- | --- |
+| `risk_level` | what the risk gate asks about; replaces the tool value |
+| `requires_scope` | whether this profile needs a scope-checked target |
+| `timeout_s` | timeout for this profile (alias of `timeout_secs`) |
+| `rate_limit: { rps, concurrency }` | start rate and concurrency for this profile |
+| `privileges` | extra capabilities, merged with the tool's declarations |
+| `parser` | declarative (tier A) or external (tier C) output mapping |
+
+`aegis tools schema` prints the JSON Schema generated from the Rust types
+(`schemars`). Editors and assistants can use `docs/manifest.schema.json` for
+autocompletion, so a typo in a field name is caught while writing YAML.
+
+### Fixtures
+
+A declarative parser is only real if it parses something. Every v2 manifest
+with a tier A parser declares at least one fixture:
+
+```yaml
+fixtures: ["testdata/httpx/basic.jsonl"]
+```
+
+The path is relative to the manifest and may not leave that directory. The
+loader refuses a missing fixture and `crates/aegis-parsers/tests/catalog.rs`
+runs the real parser over it, which turns a renamed field into a failing
+test.
 
 ## Profiles
 
@@ -263,20 +324,50 @@ Rendering rules:
 
 Three parser tiers keep 300 manifests from meaning 300 Rust parsers:
 
-1. **Native normalizer** — one per structured dialect (`nmap-xml`,
-   `httpx-jsonl`, `nuclei-jsonl`, `ffuf-json`, `tshark-json`). Every tool
-   that emits that dialect shares it, so `nmap` and `masscan` both declare
-   `nmap-xml` and neither needs its own parser.
-2. **Artifact-only** — `format: text` keeps the raw output as a hashed
-   artifact and stores no findings, which is the right tier for a tool whose
-   output has no stable schema yet.
-3. **No `output` block** — the engine captures stdout as the artifact and
-   parses nothing. Use it for a tool without a parser rather than inventing
-   a dialect.
+| Tier | What | Examples | Share |
+| --- | --- | --- | --- |
+| A — generic | declarative YAML mapping: `jsonl`, `json`, `csv`, `regex_lines`, `xml_xpath`; no Rust | httpx, subfinder, dnsx, naabu, ffuf, gobuster, whatweb | ~70–80% |
+| B — dedicated | a Rust normalizer for a complex or critical format, with golden-file tests | nmap XML, nuclei, tshark, Zeek, Trivy, testssl | ~15–20% |
+| C — external | the declared command receives the raw output as JSON on stdin and returns normalized JSON on stdout | experimental, community parsers | ~5% |
 
-`aegis tools validate` rejects an unknown dialect and the exhaustive match
-in `crates/aegis-core/tests/manifests.rs` keeps every declared name stable,
-so a new parser is a deliberate change, not a side effect of a new manifest.
+**Tier A** is declared per profile and applied in process:
+
+```yaml
+parser:
+  kind: jsonl
+  emits: service_http
+  map:
+    url: "$.url"
+    host: "$.host"
+    port: "$.port"
+    status: "$.status_code"
+    title: "$.title"
+```
+
+- `emits` is `service_http`, `service`, `asset`, `host` or `finding`; the
+  allowed `map` keys are defined once, in `EmitKind::fields()`.
+- `jsonl` and `json` use `$.field`, `$.nested.field` and `$.items[0].name`;
+  `csv` maps header column names; `regex_lines` takes a `pattern` entry with
+  named groups; `xml_xpath` takes a `record` entry plus relative paths such
+  as `address/@addr` and `hostnames/hostname/text()`.
+
+**Tier B** stays what v1.0 shipped: one normalizer per structured dialect
+(`nmap-xml`, `httpx-jsonl`, `nuclei-jsonl`, `ffuf-json`, `tshark-json`).
+Every tool that emits a shared dialect reuses it, so `nmap` and `masscan`
+both declare `nmap-xml` and neither needs its own parser.
+
+**Tier C** runs a separate process. It gets
+`{"tool", "target", "format", "content"}` on stdin and returns
+`{"assets": [], "services": [], "findings": []}` on stdout. The process goes
+through the same shell-free runner as a scanner, with a timeout and a
+process-tree kill, so a stuck normalizer cannot outlive the run.
+
+`format: text` and a manifest without any parser remain valid: the raw
+output is kept as a hashed artifact and nothing is normalized.
+
+`aegis tools validate` rejects an unknown dialect or mapping field, and the
+exhaustive match in `crates/aegis-core/tests/manifests.rs` keeps every
+declared name stable, so a new parser is a deliberate change.
 
 ## Workflow manifest
 
@@ -315,9 +406,24 @@ steps:
 - A denial stops the workflow (`exit 3`). A failure stops the workflow unless
   `--keep-going` is passed (`exit 4`). `Ctrl+C` kills the running child,
   records that step as `interrupted` and exits `130`.
-- `aegis workflow run <name> --resume` picks the newest unfinished run of that
-  workflow, reuses its target and skips the steps recorded as `succeeded`;
-  progress lives in `data/runs/workflow-*/workflow.json`.
+- `schema_version: 2` adds two optional declarations per step:
+  `consumes` (the store query the step reads, for example
+  `["services[where=http|https]"]`) and `produces` (the records it writes,
+  for example `[service_http]`). They are validated, so a step cannot claim
+  a record type the engine does not know.
+- Every transition (`pending`, `running`, `succeeded`, `failed`, `skipped`,
+  `blocked`, `interrupted`) is written to the `workflow_runs` and `step_runs`
+  tables before the next step starts. `workflow.json` in the evidence
+directory mirrors the same state for a human reading the run folder.
+- `aegis workflow status [<run_id>]` prints the persisted runs, the state of
+every step and its attempt count; `--json` prints the records unchanged.
+- `aegis workflow resume <run_id>` continues exactly that run, reusing its
+  directory, target and wordlist, and skipping the steps recorded as
+  `succeeded`. `aegis workflow run <name> --resume` keeps working for the
+  newest unfinished run.
+- `aegis workflow retry <run_id>` resets failed, blocked and interrupted
+  steps and resumes; `--step <id>` retries one step. Nothing failed means
+  nothing is invented.
 - `aegis workflow run <name> --from-store` runs the workflow once per
   in-scope HTTP endpoint already in the store. The endpoints are recomputed at
   the start of every wave, so a later step sees the hosts an earlier step

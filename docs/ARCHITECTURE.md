@@ -26,10 +26,10 @@ from the original v1.0 design notes.
 
 | Crate | Responsibility |
 | --- | --- |
-| `aegis-core` | Scope guard, shell-free runner, manifest schema/registry, workflow DAG, PL/EN catalog, audit log, configuration, domain model, SHA-256 helpers |
+| `aegis-core` | Scope guard, shell-free runner, manifest schema v2/registry, typed parameters and JSON Schema, workflow DAG and run records, PL/EN catalog, audit log, configuration, domain model, SHA-256 helpers |
 | `aegis-db` | Embedded transactional store: schema version, repository API, deduplication, engagement statistics |
 | `aegis-pcap` | Native PCAP/PCAPNG reader: packet and byte counts, transport mix, top talkers, DNS questions and cleartext HTTP requests |
-| `aegis-parsers` | Normalizers for Nmap XML, httpx/nuclei/ffuf JSON and tshark `-T ek` output |
+| `aegis-parsers` | Three parser tiers: declarative mappings (`jsonl`, `json`, `csv`, `regex_lines`, `xml_xpath`), dedicated normalizers for Nmap XML, httpx/nuclei/ffuf JSON and tshark `-T ek`, and an out-of-process tier |
 | `aegis-report` | Bilingual (PL/EN/PL-EN) Markdown and HTML engagement reports rendered from a store snapshot |
 | `aegis-cli` | `aegis` binary: clap command surface, command implementations, ratatui dashboard |
 
@@ -174,6 +174,8 @@ newer build is refused instead of being silently downgraded.
 | `findings` | `id`, `asset`, `tool`, `severity`, `title`, `evidence` | observations, misconfigurations and vulnerabilities |
 | `packet_flows` | `id`, `engagement_id`, `pcap_file`, `src_ip`, `dst_ip`, `dst_port`, `proto`, `bytes` | streams extracted from a capture |
 | `execution_runs` | `id`, `tool_id`, `command_argv`, `exit_code`, `duration_ms`, `raw_output_path` | audit of every command that ran |
+| `workflow_runs` | `id`, `name`, `target`, `started_at`, `finished_at` | identity and timing of one DAG run |
+| `step_runs` | `run/step`, `state`, `attempts`, `error`, `run_ids` | one row per step, rewritten on every transition |
 
 Where the model names `execution_runs`, the redb store keeps the `runs`
 table written by earlier releases; the fields map one-to-one (argv, exit
@@ -187,6 +189,82 @@ it into `engagements` and `scope_rules` before the first check, and
 `aegis targets` and `aegis run --from-store` possible: the next step queries
 the store for in-scope HTTP endpoints instead of the operator copying ports
 from one tool's output into the next command.
+
+## Manifest schema v2
+
+A manifest is still data, and `schema_version: 2` extends the vocabulary
+without a second file format. A v1 manifest loads unchanged; the version
+field is required only when a v2 feature is used.
+
+- **Typed parameters.** `params` declares the workflow-visible interface:
+  the value shape (`url_list`, `domain_list`, `ip_list`, `path`, `string`,
+  `int`), the store query that produces it (`services[where=http|https]`,
+  `assets[kind=url]`, `hosts`, `findings[severity>=high]`, `target`), the
+  directory a path belongs to, and whether it is required. The expression
+  grammar lives in `aegis-core::params`; parsing it is a validation step, so
+  a typo fails the catalog instead of silently matching nothing.
+- **Profile overrides.** `risk_level`, `requires_scope`, `timeout_s`,
+  `rate_limit: {rps, concurrency}`, `privileges` and `parser` may be set per
+  profile. `risk_for`, `requires_scope_for`, `rate_limit_for` and
+  `privileges_for` are the only accessors the CLI uses, so the override
+  cannot be honoured in one path and forgotten in another.
+- **Declarative parser.** A profile names a dialect and a field map instead
+  of relying on a Rust normalizer (see below).
+- **Fixtures.** A tier A manifest ships at least one committed fixture; the
+  loader refuses a missing file and the catalog test runs the real parser
+  over it.
+
+`ToolManifest::json_schema()` derives a JSON Schema from these Rust types
+with `schemars`, and `aegis tools schema` prints it. The committed
+`docs/manifest.schema.json` is that output, so an editor completes manifest
+fields from the same definitions the engine validates.
+
+## Parser tiers
+
+| Tier | Mechanism | Cost of a new tool |
+| --- | --- | --- |
+| A | `parser: {kind: jsonl|json|csv|regex_lines|xml_xpath}` plus `emits` and `map` in YAML | one map, no Rust |
+| B | a dedicated Rust normalizer selected by `output.format` | a parser with golden-file tests |
+| C | `parser: {kind: external, command, args}`: raw output as JSON on stdin, normalized JSON on stdout | any language, no recompile |
+
+The engine picks the tier in `parse_profile_output`: a profile `parser`
+wins, then the manifest's `output.format`, and a manifest with neither keeps
+the raw artifact and normalizes nothing.
+
+Tier A is deliberately closed. `EmitKind::fields()` is the single list of
+mapping keys per record type, validated when the manifest loads, so a typo
+in `titel:` is an error rather than a silently missing column. JSON paths
+support `$.a.b` and `$.items[0].name`; CSV uses the header; `regex_lines`
+takes a named-group `pattern`; `xml_xpath` takes a `record` element and
+relative paths such as `address/@addr` and `hostnames/hostname/text()`.
+
+Tier C runs through `runner::run_with_input`, which shares the shell-free
+spawn, timeout, output caps and process-tree kill of every other run. The
+JSON contract is covered by an injected runner in tests, so the suite needs
+no script and no network.
+
+## Stateful workflows
+
+A workflow is a DAG. Every step declares `needs`, and at schema v2 also
+`consumes` (the store query it reads) and `produces` (the record types it
+writes), which validation checks against `ParamSource` and `EmitKind`.
+
+Progress is durable:
+
+- `aegis workflow run` creates a `WorkflowRun`, writes it to the store and
+  prints its id (also the evidence directory name).
+- Before a wave starts, every step in it is marked `running` and the attempt
+  counter is incremented. After the wave, each step is marked `succeeded`,
+  `failed`, `blocked`, `interrupted` or `planned` (dry run) with its error
+  and the `ToolRun` ids it produced. Both writes go to the store first.
+- `aegis workflow resume <run_id>` rebuilds the loop input from the store,
+  reuses the directory and skips `succeeded` steps; `--resume` on `run`
+  still finds the newest unfinished run.
+- `aegis workflow retry <run_id>` resets failed, blocked or interrupted steps
+  (or one `--step`) and resumes. Attempt counts are kept, so a status query
+  shows how often a step was tried.
+- `aegis workflow status [<run_id>] [--json]` reads the store; the JSON file
+  next to the evidence is a human-readable mirror, not the source of truth.
 
 ## Audit trail
 
@@ -215,8 +293,15 @@ These are real and tracked:
   `aegis run` mirrors it into `engagements`/`scope_rules` for queries. A
   future `aegis scope import/export` will make the database authoritative.
   Until then, editing `scope.json` is the way to change the guard.
-- **Workflow progress lives in a JSON file.** `workflow.json` resumes a run;
-  `workflow_runs`/`step_runs` tables in the store are the next shape.
+- **The workflow JSON mirror is best-effort.** `workflow_runs`/`step_runs`
+  are authoritative and are written first; `workflow.json` is saved next to
+  the evidence so a run folder is readable without a database. A crash
+  between the two leaves the store ahead, which is the safer direction:
+  `aegis workflow status` reads the store, never the file.
+- **An external normalizer is trusted input.** Tier C returns normalized
+  JSON, so a hostile normalizer can invent assets and findings. It runs
+  through the same runner and timeout as a scanner but is not sandboxed
+  differently; treat a community parser as reviewed code.
 - **The sandbox is coarse and Linux-only.** `sandbox = "bubblewrap"` isolates
   the filesystem and PID/IPC/UTS namespaces but shares the host network, so it
   does not contain a malicious tool that exploits a network-facing kernel bug
@@ -347,7 +432,10 @@ linker only.
   profile, run `aegis tools validate`, then a `--profile` dry run against a lab
   target. No Rust change: the registry walks category folders and validates
   the whole tree.
-- **New output dialect:** add a parser in `aegis-parsers`, a variant in
-  `OutputFormat`, and a file-name mapping in `aegis-cli`.
+- **New output dialect:** first try tier A — a `parser` map and a fixture in
+  the manifest. If the format needs real logic, add a parser in
+  `aegis-parsers`, a variant in `OutputFormat`, and a file-name mapping in
+  `aegis-cli` (tier B). A format nobody wants to recompile for can be a tier C
+  normalizer instead.
 - **New workflow:** add `manifests/workflows/<name>.yaml`; the DAG must be
   acyclic and every step must reference a known tool.

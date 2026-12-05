@@ -1,0 +1,919 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "EmitKind": {
+      "description": "What one parsed record becomes in the domain model.",
+      "oneOf": [
+        {
+          "description": "An HTTP endpoint: URL asset plus an HTTP service and an info finding.",
+          "enum": [
+            "service_http"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A network service with a port and an optional product/version.",
+          "enum": [
+            "service"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A host, address, domain or URL asset.",
+          "enum": [
+            "asset"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A discovered host with an address and an optional hostname.",
+          "enum": [
+            "host"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "An observation with a title, a severity and evidence.",
+          "enum": [
+            "finding"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "InstallHints": {
+      "additionalProperties": false,
+      "description": "Package-manager hints shown by `aegis doctor` when a binary is missing.",
+      "properties": {
+        "apt": {
+          "default": null,
+          "description": "Debian/Ubuntu package name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "brew": {
+          "default": null,
+          "description": "Homebrew formula name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pacman": {
+          "default": null,
+          "description": "Arch Linux package name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LocalizedText": {
+      "additionalProperties": false,
+      "description": "A description available in Polish and English.",
+      "properties": {
+        "en": {
+          "description": "English text.",
+          "type": "string"
+        },
+        "pl": {
+          "description": "Polish text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "en",
+        "pl"
+      ],
+      "type": "object"
+    },
+    "OutputFormat": {
+      "description": "Output dialect that the parser layer understands.",
+      "oneOf": [
+        {
+          "description": "Nmap `-oX` XML.",
+          "enum": [
+            "nmap-xml"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "One JSON object per line from `httpx -json`.",
+          "enum": [
+            "httpx-jsonl"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "One JSON object per line from `nuclei -jsonl`.",
+          "enum": [
+            "nuclei-jsonl"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "`ffuf -of json` results file.",
+          "enum": [
+            "ffuf-json"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "One JSON object per packet from `tshark -T ek`.",
+          "enum": [
+            "tshark-json"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Unstructured text; stored as an artifact only.",
+          "enum": [
+            "text"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "OutputSpec": {
+      "additionalProperties": false,
+      "description": "How the tool output should be captured and parsed.",
+      "properties": {
+        "format": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OutputFormat"
+            }
+          ],
+          "description": "Dialect of the file written to the output placeholder."
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "type": "object"
+    },
+    "ParamKind": {
+      "description": "Shape of a declared parameter value.",
+      "oneOf": [
+        {
+          "description": "A list of absolute URLs.",
+          "enum": [
+            "url_list"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A list of domain names.",
+          "enum": [
+            "domain_list"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A list of IPv4/IPv6 addresses.",
+          "enum": [
+            "ip_list"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A filesystem path, resolved inside `scope`.",
+          "enum": [
+            "path"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A free-form string.",
+          "enum": [
+            "string"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A signed decimal integer.",
+          "enum": [
+            "int"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ParamScope": {
+      "description": "Directory a `path` parameter is resolved against.",
+      "oneOf": [
+        {
+          "description": "The engagement directory, next to the scope file.",
+          "enum": [
+            "engagement_dir"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The evidence directory of the current run.",
+          "enum": [
+            "run_dir"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The workspace root (the directory holding `aegis.toml`).",
+          "enum": [
+            "workspace"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "No restriction; the operator chose the path.",
+          "enum": [
+            "any"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ParamSpec": {
+      "additionalProperties": false,
+      "description": "Declaration of one typed parameter of a workflow-capable tool.",
+      "properties": {
+        "required": {
+          "default": false,
+          "description": "Whether the value must be present before a step may run.",
+          "type": "boolean"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ParamScope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Directory a `path` value belongs to."
+        },
+        "source": {
+          "default": null,
+          "description": "Store query that produces the value, for example `services[where=http|https]`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParamKind"
+            }
+          ],
+          "description": "Value shape, serialized as `type` (a Rust keyword)."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "ParserKind": {
+      "description": "Declarative output dialect understood by the generic parser tier.",
+      "oneOf": [
+        {
+          "description": "One JSON object per line.",
+          "enum": [
+            "jsonl"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "One JSON document: an array of records or a single object.",
+          "enum": [
+            "json"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Delimited text whose first line names the columns.",
+          "enum": [
+            "csv"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "One record per line, extracted with a named-group regular expression.",
+          "enum": [
+            "regex_lines"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "XML where the mapping names element paths and attributes.",
+          "enum": [
+            "xml_xpath"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A separate process: JSON on stdin, normalized JSON on stdout.",
+          "enum": [
+            "external"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ParserSpec": {
+      "additionalProperties": false,
+      "description": "Parser selected by one profile.\n\n`jsonl`, `json`, `csv`, `regex_lines` and `xml_xpath` are tier A and need no Rust code. `external` is tier C: the declared command is started through the shell-free runner and speaks the JSON stdin/stdout contract.",
+      "properties": {
+        "args": {
+          "default": [],
+          "description": "Literal arguments passed to the external normalizer.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "default": null,
+          "description": "Bare binary name of an external normalizer (tier C only).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "emits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/EmitKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What each record becomes; required for tier A."
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ParserKind"
+            }
+          ],
+          "description": "Dialect of the captured output."
+        },
+        "map": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Field mapping: domain field to extraction expression.",
+          "type": "object"
+        },
+        "timeout_secs": {
+          "default": null,
+          "description": "Timeout for the external normalizer, in seconds.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "Placeholder": {
+      "additionalProperties": false,
+      "description": "Declaration of one placeholder used in `args`.",
+      "properties": {
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PlaceholderKind"
+            }
+          ],
+          "description": "Semantics of the value."
+        },
+        "required": {
+          "default": false,
+          "description": "Whether the value must be supplied before rendering.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "PlaceholderKind": {
+      "description": "What a placeholder means, which decides how strictly it is validated.",
+      "oneOf": [
+        {
+          "description": "A target checked by the scope guard; may not look like a flag.",
+          "enum": [
+            "scope_target"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A single IPv4 or IPv6 address.",
+          "enum": [
+            "ip"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A network in CIDR notation.",
+          "enum": [
+            "cidr"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A domain name without a scheme.",
+          "enum": [
+            "domain"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "An absolute URL with a scheme and a host.",
+          "enum": [
+            "url"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A filesystem path; may not look like a flag.",
+          "enum": [
+            "path"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A signed decimal integer.",
+          "enum": [
+            "int"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A path under the run directory, chosen by the engine.",
+          "enum": [
+            "output_path"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A path to a wordlist or other input file.",
+          "enum": [
+            "wordlist"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A local capture file read by an analysis tool (no network target).",
+          "enum": [
+            "input_pcap"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Any other literal value supplied by the operator.",
+          "enum": [
+            "value"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "Privilege": {
+      "description": "One privileged capability a tool may need.",
+      "oneOf": [
+        {
+          "description": "`CAP_NET_RAW`: raw and packet sockets (SYN scans, ARP, captures).",
+          "enum": [
+            "net_raw"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "`CAP_NET_ADMIN`: interface, routing and firewall changes.",
+          "enum": [
+            "net_admin"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Effective user ID zero.",
+          "enum": [
+            "root"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "RateLimit": {
+      "additionalProperties": false,
+      "description": "Per-tool execution budget. Every field is optional; a missing value falls back to the workspace configuration.",
+      "properties": {
+        "max_concurrency": {
+          "default": null,
+          "description": "Concurrent processes of this tool.",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requests_per_second": {
+          "default": null,
+          "description": "Process starts per second, and the value passed to `{rate}`.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RiskLevel": {
+      "description": "How much caution a profile deserves during an engagement.",
+      "oneOf": [
+        {
+          "description": "No traffic at all: parsing, formatting or a local lookup.",
+          "enum": [
+            "info"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Passive or read-only lookups.",
+          "enum": [
+            "low"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Active scanning that is normally safe on a lab target.",
+          "enum": [
+            "medium"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Intrusive, privileged or potentially disruptive activity.",
+          "enum": [
+            "high"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "TargetBinding": {
+      "description": "How a tool receives its target.",
+      "oneOf": [
+        {
+          "description": "Substitute the verified address (or network) into the argument vector. The tool cannot perform a second DNS lookup because it never sees the name.",
+          "enum": [
+            "pinned"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Keep the host name for TLS/SNI and add a resolve-style mapping such as `--resolve host:port:ip`. The manifest declares the mapping arguments.",
+          "enum": [
+            "resolve"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ToolProfile": {
+      "additionalProperties": false,
+      "description": "One named argument template of a tool.",
+      "properties": {
+        "args": {
+          "default": [],
+          "description": "Fixed argument template with `{placeholder}` slots.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          ],
+          "description": "Bilingual description shown by `tools list` and `tools show`."
+        },
+        "parser": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ParserSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Parser for this profile's output (tier A or C)."
+        },
+        "privileges": {
+          "default": [],
+          "description": "Capabilities this profile needs, merged with the tool's declarations.",
+          "items": {
+            "$ref": "#/definitions/Privilege"
+          },
+          "type": "array"
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Concurrency and start-rate overrides for this profile only."
+        },
+        "requires_scope": {
+          "default": null,
+          "description": "Whether this profile needs a scope-checked target. Overrides the tool.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "risk_level": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RiskLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How careful the operator should be. Overrides the tool default."
+        },
+        "timeout_secs": {
+          "default": null,
+          "description": "Optional timeout override for this profile only.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "description"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "One tool definition loaded from a YAML file below `manifests/tools/`.",
+  "properties": {
+    "binary": {
+      "description": "Binary name resolved through `PATH` (no paths, no shell).",
+      "type": "string"
+    },
+    "category": {
+      "description": "Free-form category used for grouping in the TUI.",
+      "type": "string"
+    },
+    "default_profile": {
+      "default": null,
+      "description": "Profile used by `aegis run` when `--profile` is omitted.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/LocalizedText"
+        }
+      ],
+      "description": "Bilingual description."
+    },
+    "fixtures": {
+      "default": [],
+      "description": "Catalog fixtures that pin the parser and are checked by the tests. Paths are relative to the manifest's own directory.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "follow_redirects": {
+      "default": false,
+      "description": "Whether the tool may follow HTTP redirects. False by default: a redirect can leave the authorized scope after the guard has passed.",
+      "type": "boolean"
+    },
+    "id": {
+      "description": "Stable kebab-case identifier referenced by workflows.",
+      "type": "string"
+    },
+    "install": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/InstallHints"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Install hints for `doctor`."
+    },
+    "name": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/LocalizedText"
+        }
+      ],
+      "description": "Bilingual display name."
+    },
+    "no_redirect_args": {
+      "default": [],
+      "description": "Arguments that explicitly disable redirect-following, appended when `follow_redirects` is false. Optional, because not every tool has one.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "output": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/OutputSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Parser for the captured output, if any."
+    },
+    "params": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ParamSpec"
+      },
+      "default": {},
+      "description": "Typed parameters a workflow step can fill from the store.",
+      "type": "object"
+    },
+    "phase": {
+      "description": "Engagement phase, 1–5 (recon, enumeration, assessment, ...).",
+      "format": "uint8",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "placeholders": {
+      "additionalProperties": {
+        "$ref": "#/definitions/Placeholder"
+      },
+      "default": {},
+      "description": "Declared placeholders, keyed by name.",
+      "type": "object"
+    },
+    "privileges": {
+      "default": [],
+      "description": "Capabilities the tool expects the runner to hold, for example `net_raw`. `aegis doctor` reports whether this process has them.",
+      "items": {
+        "$ref": "#/definitions/Privilege"
+      },
+      "type": "array"
+    },
+    "profiles": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ToolProfile"
+      },
+      "description": "Named argument templates, keyed by profile name.",
+      "type": "object"
+    },
+    "rate_args": {
+      "default": [],
+      "description": "Arguments that pass the configured request rate to the tool, for example `[\"-rate-limit\", \"{rate}\"]`. The engine appends them only when a rate is configured.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rate_limit": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RateLimit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Per-tool concurrency and start-rate overrides."
+    },
+    "references": {
+      "default": [],
+      "description": "Advisory links shown in reports.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "requires": {
+      "default": [],
+      "description": "Extra binaries required by this tool (for example `nmap` scripts).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "requires_scope": {
+      "default": true,
+      "description": "Whether every profile needs a scope-checked target.",
+      "type": "boolean"
+    },
+    "resolve_args": {
+      "default": [],
+      "description": "Mapping arguments appended when `target_binding: resolve`, for example `[\"--resolve\", \"{target_host}:{target_port}:{target_ip}\"]`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "risk_level": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/RiskLevel"
+        }
+      ],
+      "default": "medium",
+      "description": "How careful the operator should be."
+    },
+    "schema_version": {
+      "default": 1,
+      "description": "Manifest schema version. Missing means 1; v2 adds typed `params`, profile-scoped limits and a declarative parser.",
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "tags": {
+      "default": [],
+      "description": "Free-form tags for filtering.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "target_binding": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/TargetBinding"
+        }
+      ],
+      "default": "pinned",
+      "description": "How the verified target is passed to the tool.\n\n`pinned` substitutes the verified address so the tool cannot perform a second DNS lookup. `resolve` keeps the host name for TLS/SNI and adds the `resolve_args` mapping declared below."
+    },
+    "timeout_secs": {
+      "default": 600,
+      "description": "Hard timeout in seconds for profiles without an override.",
+      "format": "uint64",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "version_arg": {
+      "default": "--version",
+      "description": "Argument the binary needs to print its version.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "binary",
+    "category",
+    "description",
+    "id",
+    "name",
+    "phase",
+    "profiles"
+  ],
+  "title": "ToolManifest",
+  "type": "object"
+}
