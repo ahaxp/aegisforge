@@ -47,9 +47,11 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    file (exit code 3 before any child process is spawned). Malformed input is
    denied, never guessed. Domain rules are compiled at load time, so an
    IP-shaped entry is an error instead of a rule that could never match.
-   `ScopeGuard::check` remains as a compatibility wrapper that only returns the
-   decision; only `authorize` can construct the owned, pinned target the runner
-   receives.
+   IPv4-mapped IPv6 addresses (`::ffff:10.0.0.5`) and mapped `/96`-or-longer
+   networks are canonicalized to IPv4 before matching, so a mapped form cannot
+   bypass a deny rule written as `10.0.0.5`. `ScopeGuard::check` remains as a
+   compatibility wrapper that only returns the decision; only `authorize` can
+   construct the owned, pinned target the runner receives.
 2. **Deny beats allow.** `deny_cidrs`, `deny_ips` and `deny_domains` are
    checked first, both for the target and for every address an allowed name
    resolves to, so a wide allow cannot re-open the VPN gateway inside it.

@@ -17,7 +17,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use ipnet::IpNet;
+use ipnet::{IpNet, Ipv4Net};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ScopeError;
@@ -475,7 +475,17 @@ impl ScopeGuard {
         Self::with_scope(scope, Some(Arc::new(resolver)))
     }
 
-    fn with_scope(scope: TargetScope, resolver: Option<ResolveFn>) -> Result<Self, ScopeError> {
+    fn with_scope(mut scope: TargetScope, resolver: Option<ResolveFn>) -> Result<Self, ScopeError> {
+        // An IPv4-mapped IPv6 address is an IPv4 address to the operating
+        // system. Canonicalize rules and targets so `::ffff:10.0.0.5` cannot
+        // bypass a deny rule written as `10.0.0.5`, or match a broad IPv6
+        // allow rule that the operator never meant to cover IPv4 loopback.
+        for net in scope.cidrs.iter_mut().chain(scope.deny_cidrs.iter_mut()) {
+            *net = canonical_net(*net);
+        }
+        for ip in scope.ips.iter_mut().chain(scope.deny_ips.iter_mut()) {
+            *ip = canonical_ip(*ip);
+        }
         let domains = compile_domains(&scope.domains)?;
         let denied_domains = compile_domains(&scope.deny_domains)?;
         Ok(ScopeGuard {
@@ -811,6 +821,35 @@ fn is_target_character(character: char) -> bool {
         )
 }
 
+/// Collapses an IPv4-mapped IPv6 address to the IPv4 address the OS uses.
+fn canonical_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(v6),
+        },
+        v4 => v4,
+    }
+}
+
+/// Collapses a fully mapped `/96` or longer IPv6 network to IPv4.
+fn canonical_net(net: IpNet) -> IpNet {
+    let IpNet::V6(v6) = net else {
+        return net;
+    };
+    let prefix = v6.prefix_len();
+    if prefix < 96 {
+        return IpNet::V6(v6);
+    }
+    let Some(v4) = v6.addr().to_ipv4_mapped() else {
+        return IpNet::V6(v6);
+    };
+    match Ipv4Net::new(v4, prefix - 96) {
+        Ok(canonical) => IpNet::V4(canonical.trunc()),
+        Err(_) => IpNet::V6(v6),
+    }
+}
+
 fn parse_target(raw: &str) -> Result<ParsedTarget, ScopeDecision> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -834,6 +873,7 @@ fn parse_target(raw: &str) -> Result<ParsedTarget, ScopeDecision> {
         // Check the whole value first so `10.20.0.0/16` is a network, not
         // the address `10.20.0.0` followed by a path.
         if let Ok(net) = stripped.parse::<IpNet>() {
+            let net = canonical_net(net);
             return Ok(ParsedTarget {
                 original: trimmed.to_string(),
                 kind: TargetKind::Network,
@@ -846,6 +886,7 @@ fn parse_target(raw: &str) -> Result<ParsedTarget, ScopeDecision> {
             });
         }
         if let Ok(ip) = stripped.parse::<IpAddr>() {
+            let ip = canonical_ip(ip);
             return Ok(ParsedTarget {
                 original: trimmed.to_string(),
                 kind: TargetKind::Ip,
@@ -889,6 +930,7 @@ fn parse_target(raw: &str) -> Result<ParsedTarget, ScopeDecision> {
         false => format!("{sanitized_authority}{path}"),
     };
     if let Ok(ip) = host_raw.parse::<IpAddr>() {
+        let ip = canonical_ip(ip);
         return Ok(ParsedTarget {
             original,
             kind: if has_scheme {
@@ -1413,5 +1455,37 @@ mod tests {
             target.tool_target(TargetBinding::Pinned),
             "offline.lab.example"
         );
+    }
+
+    #[test]
+    fn ipv4_mapped_targets_are_checked_as_ipv4() {
+        let mut scope = TargetScope::new("ENG-2026-040", "client");
+        scope.allow_cidr("192.0.2.0/24").expect("cidr");
+        scope.deny_ips.push("192.0.2.5".parse().expect("deny ip"));
+        let guard = ScopeGuard::with_resolver(scope, |_| {
+            panic!("a mapped address is an address, not a domain")
+        })
+        .expect("guard");
+
+        let allowed = guard
+            .authorize("::ffff:192.0.2.10")
+            .expect("mapped address is IPv4");
+        assert_eq!(allowed.tool_target(TargetBinding::Pinned), "192.0.2.10");
+
+        let denied = guard
+            .authorize("::ffff:192.0.2.5")
+            .expect_err("the IPv4 deny rule must apply");
+        assert_eq!(denied.reason(), Some(DenialReason::DeniedByRule));
+    }
+
+    #[test]
+    fn ipv4_mapped_networks_are_canonicalized_on_both_sides() {
+        let mut scope = TargetScope::new("ENG-2026-041", "client");
+        scope
+            .allow_cidr("::ffff:198.51.100.0/120")
+            .expect("mapped cidr");
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let target = guard.authorize("198.51.100.7").expect("authorized");
+        assert_eq!(target.rule(), "cidr:198.51.100.0/24");
     }
 }
