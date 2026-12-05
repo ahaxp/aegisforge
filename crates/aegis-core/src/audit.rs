@@ -60,6 +60,15 @@ struct ChainState {
     initialized: bool,
     seq: u64,
     last_hash: String,
+    /// The existing file did not end with a newline, so the next record must
+    /// start with one instead of being concatenated onto the last line.
+    needs_newline: bool,
+}
+
+/// Last non-empty record of a log and whether the file ends with a newline.
+struct LogTail {
+    line: Option<String>,
+    newline_terminated: bool,
 }
 
 /// A JSONL audit trail on disk.
@@ -157,6 +166,10 @@ impl AuditLog {
             source,
         })?;
         line.push('\n');
+        if state.needs_newline {
+            line.insert(0, '\n');
+            state.needs_newline = false;
+        }
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -276,14 +289,18 @@ impl AuditLog {
 
 /// Reads the tail of an existing log so a new process continues the chain.
 fn initialize(path: &Path, state: &mut ChainState) -> Result<(), CoreError> {
-    let last = match last_record(path) {
-        Ok(last) => last,
+    let tail = match last_record(path) {
+        Ok(tail) => tail,
         Err(CoreError::Read { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-            None
+            LogTail {
+                line: None,
+                newline_terminated: true,
+            }
         }
         Err(error) => return Err(error),
     };
-    let Some(last) = last else {
+    state.needs_newline = !tail.newline_terminated;
+    let Some(last) = tail.line else {
         state.last_hash = GENESIS.to_string();
         state.seq = 0;
         state.initialized = true;
@@ -315,7 +332,7 @@ fn initialize(path: &Path, state: &mut ChainState) -> Result<(), CoreError> {
 /// reread all of it for every command. When the window starts inside the last
 /// record, contains no line break, or cuts a multibyte character, the function
 /// falls back to reading the whole file so the returned line is never partial.
-fn last_record(path: &Path) -> Result<Option<String>, CoreError> {
+fn last_record(path: &Path) -> Result<LogTail, CoreError> {
     let size = std::fs::metadata(path)
         .map_err(|source| CoreError::Read {
             path: path.to_path_buf(),
@@ -323,7 +340,10 @@ fn last_record(path: &Path) -> Result<Option<String>, CoreError> {
         })?
         .len();
     if size == 0 {
-        return Ok(None);
+        return Ok(LogTail {
+            line: None,
+            newline_terminated: true,
+        });
     }
     let start = size.saturating_sub(TAIL_WINDOW);
     let window = size - start;
@@ -346,35 +366,47 @@ fn last_record(path: &Path) -> Result<Option<String>, CoreError> {
             })?;
         String::from_utf8(buffer).ok()
     };
-    if let Some(tail) = &tail {
-        if start == 0 {
-            return Ok(tail
+    let Some(tail) = tail else {
+        return last_record_from(path);
+    };
+    let newline_terminated = tail.ends_with('\n');
+    if start == 0 {
+        return Ok(LogTail {
+            line: tail
                 .lines()
                 .rev()
                 .find(|line| !line.trim().is_empty())
-                .map(str::to_string));
-        }
-        // The window begins mid-file, so its first line may be a fragment.
-        // The last non-empty line is complete only when another non-empty
-        // line precedes it inside the window.
-        let mut lines = tail.lines().rev().filter(|line| !line.trim().is_empty());
-        if let Some(last) = lines.next() {
-            if lines.next().is_some() {
-                return Ok(Some(last.to_string()));
-            }
+                .map(str::to_string),
+            newline_terminated,
+        });
+    }
+    // The window begins mid-file, so its first line may be a fragment. The
+    // last non-empty line is complete only when another non-empty line
+    // precedes it inside the window.
+    let mut lines = tail.lines().rev().filter(|line| !line.trim().is_empty());
+    if let Some(last) = lines.next() {
+        if lines.next().is_some() {
+            return Ok(LogTail {
+                line: Some(last.to_string()),
+                newline_terminated,
+            });
         }
     }
-    Ok(read_last_record_from(path)?
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .map(str::to_string))
+    last_record_from(path)
 }
 
-fn read_last_record_from(path: &Path) -> Result<String, CoreError> {
-    std::fs::read_to_string(path).map_err(|source| CoreError::Read {
+fn last_record_from(path: &Path) -> Result<LogTail, CoreError> {
+    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Read {
         path: path.to_path_buf(),
         source,
+    })?;
+    Ok(LogTail {
+        line: text
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .map(str::to_string),
+        newline_terminated: text.ends_with('\n'),
     })
 }
 
@@ -484,6 +516,45 @@ mod tests {
         assert!(verified.valid, "{verified:?}");
         assert_eq!(verified.records, 3);
         assert_eq!(verified.legacy, 0);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn a_missing_final_newline_is_repaired_before_the_next_record() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-audit-newline"));
+        let path = dir.join("audit.log");
+        let log = AuditLog::new(&path);
+        log.record("scope.allow", "10.0.0.5", "allowed")
+            .expect("first");
+        let text = std::fs::read_to_string(&path).expect("read");
+        std::fs::write(&path, text.trim_end_matches('\n')).expect("drop newline");
+        let resumed = AuditLog::new(&path);
+        resumed
+            .record("run.start", "nmap", "running")
+            .expect("append");
+        let verified = resumed.verify().expect("verify");
+        assert!(verified.valid, "{verified:?}");
+        assert_eq!(verified.records, 2);
+        assert_eq!(verified.legacy, 0);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn a_legacy_line_without_a_final_newline_is_separated() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-audit-legacy-noeol"));
+        let path = dir.join("audit.log");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            &path,
+            "{\"at\":\"2026-01-01T00:00:00Z\",\"action\":\"scope.check\",\"detail\":\"x\",\"outcome\":\"allowed\"}",
+        )
+        .expect("legacy line without newline");
+        let log = AuditLog::new(&path);
+        log.record("run.start", "nmap", "running").expect("append");
+        let verified = log.verify().expect("verify");
+        assert!(verified.valid, "{verified:?}");
+        assert_eq!(verified.records, 2);
+        assert_eq!(verified.legacy, 1);
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
