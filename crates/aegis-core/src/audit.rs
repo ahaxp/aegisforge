@@ -12,7 +12,7 @@
 //! line as its predecessor, so `aegis audit verify` can report how many legacy
 //! records were adopted without pretending they were chained.
 
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -24,6 +24,11 @@ use crate::hash::sha256_hex;
 
 /// Predecessor of the first record in a fresh chain.
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// Bytes read from the end of an existing log when a new process resumes the
+/// chain. Records are small, so the tail normally holds many of them; a longer
+/// final record falls back to reading the whole file.
+const TAIL_WINDOW: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AuditEntry {
@@ -271,28 +276,20 @@ impl AuditLog {
 
 /// Reads the tail of an existing log so a new process continues the chain.
 fn initialize(path: &Path, state: &mut ChainState) -> Result<(), CoreError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            state.last_hash = GENESIS.to_string();
-            state.seq = 0;
-            state.initialized = true;
-            return Ok(());
+    let last = match last_record(path) {
+        Ok(last) => last,
+        Err(CoreError::Read { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            None
         }
-        Err(source) => {
-            return Err(CoreError::Read {
-                path: path.to_path_buf(),
-                source,
-            })
-        }
+        Err(error) => return Err(error),
     };
-    let Some(last) = text.lines().rev().find(|line| !line.trim().is_empty()) else {
+    let Some(last) = last else {
         state.last_hash = GENESIS.to_string();
         state.seq = 0;
         state.initialized = true;
         return Ok(());
     };
-    let entry: AuditEntry = serde_json::from_str(last).map_err(|source| CoreError::Json {
+    let entry: AuditEntry = serde_json::from_str(&last).map_err(|source| CoreError::Json {
         context: "audit tail".to_string(),
         source,
     })?;
@@ -309,6 +306,76 @@ fn initialize(path: &Path, state: &mut ChainState) -> Result<(), CoreError> {
     }
     state.initialized = true;
     Ok(())
+}
+
+/// Returns the last non-empty line of a file, reading only its tail when the
+/// final record fits in [`TAIL_WINDOW`].
+///
+/// A long engagement can produce a large audit log; resuming the chain must not
+/// reread all of it for every command. When the window starts inside the last
+/// record, contains no line break, or cuts a multibyte character, the function
+/// falls back to reading the whole file so the returned line is never partial.
+fn last_record(path: &Path) -> Result<Option<String>, CoreError> {
+    let size = std::fs::metadata(path)
+        .map_err(|source| CoreError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?
+        .len();
+    if size == 0 {
+        return Ok(None);
+    }
+    let start = size.saturating_sub(TAIL_WINDOW);
+    let window = size - start;
+    let tail = {
+        let mut file = std::fs::File::open(path).map_err(|source| CoreError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        file.seek(SeekFrom::Start(start))
+            .map_err(|source| CoreError::Read {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        let mut buffer = Vec::with_capacity(window as usize);
+        file.take(window)
+            .read_to_end(&mut buffer)
+            .map_err(|source| CoreError::Read {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        String::from_utf8(buffer).ok()
+    };
+    if let Some(tail) = &tail {
+        if start == 0 {
+            return Ok(tail
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .map(str::to_string));
+        }
+        // The window begins mid-file, so its first line may be a fragment.
+        // The last non-empty line is complete only when another non-empty
+        // line precedes it inside the window.
+        let mut lines = tail.lines().rev().filter(|line| !line.trim().is_empty());
+        if let Some(last) = lines.next() {
+            if lines.next().is_some() {
+                return Ok(Some(last.to_string()));
+            }
+        }
+    }
+    Ok(read_last_record_from(path)?
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .map(str::to_string))
+}
+
+fn read_last_record_from(path: &Path) -> Result<String, CoreError> {
+    std::fs::read_to_string(path).map_err(|source| CoreError::Read {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 #[cfg(test)]
@@ -371,6 +438,70 @@ mod tests {
         assert!(verified.valid, "{verified:?}");
         assert_eq!(verified.records, 2);
         assert_eq!(verified.legacy, 1);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn a_resumed_chain_reads_a_large_log_from_its_tail() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-audit-large"));
+        let path = dir.join("audit.log");
+        let log = AuditLog::new(&path);
+        for index in 0..300 {
+            log.record("run.start", &format!("target-{index}"), "running")
+                .expect("record");
+        }
+        let resumed = AuditLog::new(&path);
+        resumed
+            .record("run.finish", "target-299", "succeeded")
+            .expect("append");
+        let verified = resumed.verify().expect("verify");
+        assert!(verified.valid, "{verified:?}");
+        assert_eq!(verified.records, 301);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("\"seq\":301"), "the chain must continue");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn blank_lines_at_the_end_do_not_reset_the_chain() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-audit-blank"));
+        let path = dir.join("audit.log");
+        let log = AuditLog::new(&path);
+        log.record("scope.allow", "10.0.0.5", "allowed")
+            .expect("first");
+        log.record("run.start", "nmap", "running").expect("second");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .expect("open");
+        file.write_all(b"\n\n  \n").expect("blank lines");
+        drop(file);
+        let resumed = AuditLog::new(&path);
+        resumed
+            .record("run.finish", "nmap", "succeeded")
+            .expect("append");
+        let verified = resumed.verify().expect("verify");
+        assert!(verified.valid, "{verified:?}");
+        assert_eq!(verified.records, 3);
+        assert_eq!(verified.legacy, 0);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn a_final_record_larger_than_the_tail_window_is_adopted() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-audit-long"));
+        let path = dir.join("audit.log");
+        let log = AuditLog::new(&path);
+        let long = "x".repeat(TAIL_WINDOW as usize + 1024);
+        log.record("scope.check", &long, "allowed")
+            .expect("long record");
+        let resumed = AuditLog::new(&path);
+        resumed
+            .record("run.start", "nmap", "running")
+            .expect("append");
+        let verified = resumed.verify().expect("verify");
+        assert!(verified.valid, "{verified:?}");
+        assert_eq!(verified.records, 2);
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 
