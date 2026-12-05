@@ -419,6 +419,12 @@ steps:
   `["services[where=http|https]"]`) and `produces` (the records it writes,
   for example `[service_http]`). They are validated, so a step cannot claim
   a record type the engine does not know.
+- `consumes` also decides the targets: such a step runs once per matching
+  in-scope record (`services[...]` become `http(s)://host:port`, `assets[kind=…]`
+  and `hosts` become the stored value), and `--target` is no longer needed for
+  it. A stored row that fell out of scope is denied and audited, never handed
+  to a tool. With nothing stored yet a real run stops with a message naming the
+  step; `--dry-run` plans against `--target` and says so.
 - Every transition (`pending`, `running`, `succeeded`, `failed`, `skipped`,
   `blocked`, `interrupted`) is written to the `workflow_runs` and `step_runs`
   tables before the next step starts. `workflow.json` in the evidence

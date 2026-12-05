@@ -249,6 +249,14 @@ A workflow is a DAG. Every step declares `needs`, and at schema v2 also
 `consumes` (the store query it reads) and `produces` (the record types it
 writes), which validation checks against `ParamSource` and `EmitKind`.
 
+`consumes` is not documentation: it resolves the step's targets from the
+store. `services[where=http|https]` yields one `http(s)://host:port` per
+matching service, while `assets[kind=domain]` and `hosts` yield the stored
+value. Each candidate goes through the scope guard on its own, so a stale row
+is denied and audited rather than passed to a binary, and a step with nothing
+to consume fails loudly instead of silently scanning the wrong target (a dry
+run still renders its command and says the fallback was used).
+
 Progress is durable:
 
 - `aegis workflow run` creates a `WorkflowRun`, writes it to the store and

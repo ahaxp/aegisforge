@@ -126,6 +126,11 @@ pusty JSON to błąd parsowania, nie cichy sukces.
 - Workflow to DAG kroków. Krok deklaruje `consumes` (co czyta z bazy,
   np. `services[where=http|https]`) i `produces` (co zapisuje, np.
   `service_http`).
+- `consumes` wyznacza cele kroku: uruchamia się on raz na każdy pasujący
+  rekord w scope (`services` jako `http(s)://host:port`, `assets[kind=…]`
+  i `hosts` jako zapisana wartość). Cele są rozwiązywane na początku fali,
+  więc krok widzi dane zapisane przez wcześniejsze kroki tego samego biegu,
+  a rekord spoza scope jest odrzucany i audytowany.
 - Stan każdego kroku (`pending`, `running`, `succeeded`, `failed`,
   `skipped`, `blocked`, `interrupted`) jest zapisywany w bazie po każdej
   zmianie, razem z liczbą prób i identyfikatorami uruchomień.
@@ -145,3 +150,4 @@ pusty JSON to błąd parsowania, nie cichy sukces.
 - Każda zmiana stanu jest widoczna w `aegis workflow status` bez
   czytania plików JSON.
 - `--dry-run` kończy się kodem 0 i nie tworzy procesu potomnego.
+- Krok z `consumes` nie wymaga `--target` i nie czyta rekordów spoza scope.

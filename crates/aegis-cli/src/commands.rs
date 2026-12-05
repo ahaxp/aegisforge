@@ -12,10 +12,14 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use aegis_core::audit::AuditLog;
-use aegis_core::model::{Artifact, Host, PacketFlow, Platform, RunStatus, Severity, ToolRun};
+use aegis_core::model::{
+    Artifact, Host, PacketFlow, Platform, RunStatus, Service, Severity, ToolRun,
+};
+use aegis_core::params::ParamSource;
 use aegis_core::registry::{OutputFormat, RiskLevel, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
+use aegis_core::workflow::WorkflowStep;
 use aegis_core::{
     Config, Lang, Limiter, Privilege, PrivilegeStatus, Redactor, Sandbox, StepState, TargetScope,
     Workflow, WorkflowRun, WorkflowState,
@@ -1700,10 +1704,12 @@ fn run_workflow_from(
         targets: Vec<JobTarget>,
     }
 
-    // Targets are resolved when the wave starts, so a step sees the endpoints
-    // the store collected from every step before it.
-    let mut waves: Vec<Vec<Job>> = Vec::new();
-    for wave in step_waves(flow, &order) {
+    let waves = step_waves(flow, &order);
+
+    let mut failed = 0usize;
+    // Targets are resolved when the wave starts, not when the plan is drawn,
+    // so a step consumes records earlier waves of this same run wrote.
+    for wave in waves {
         let mut jobs = Vec::with_capacity(wave.len());
         for index in wave {
             let step = &flow.steps[index];
@@ -1717,7 +1723,57 @@ fn run_workflow_from(
             }
             let manifest = registry.require(&step.tool)?;
             let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
-            let targets = if from_store {
+            let targets = if !step.consumes.is_empty() {
+                let context = format!("{}:{}", manifest.id, profile_name);
+                let consumed = consumed_targets(&scope, &store, &audit, step, &context)?;
+                if consumed.is_empty() {
+                    // A dry run still shows the command it would build, but the
+                    // fallback is announced: nothing was actually discovered.
+                    match (target.as_deref(), options.dry_run) {
+                        (Some(requested), true) => {
+                            println!(
+                                "{} step {}: no {} in the store yet; planning against {requested}",
+                                style::warn(),
+                                step.id,
+                                step.consumes.join(", ")
+                            );
+                            vec![JobTarget::Requested(requested.to_string())]
+                        }
+                        (Some(_), false) => {
+                            return Err(CliError::Message(format!(
+                                "step {} consumes {} but nothing in scope matched; check what the earlier steps stored",
+                                step.id,
+                                step.consumes.join(", ")
+                            )));
+                        }
+                        (None, true) => {
+                            println!(
+                                "{} step {}: no {} in the store yet; leaving it out of this plan",
+                                style::warn(),
+                                step.id,
+                                step.consumes.join(", ")
+                            );
+                            continue;
+                        }
+                        (None, false) => {
+                            return Err(CliError::Message(format!(
+                                "step {} consumes {} but nothing in scope matched; check what the earlier steps stored",
+                                step.id,
+                                step.consumes.join(", ")
+                            )));
+                        }
+                    }
+                } else {
+                    println!(
+                        "{} step {} consumes {} record(s) from {}",
+                        style::info(),
+                        step.id,
+                        consumed.len(),
+                        step.consumes.join(", ")
+                    );
+                    consumed.into_iter().map(JobTarget::Authorized).collect()
+                }
+            } else if from_store {
                 let context = format!("{}:{}", manifest.id, profile_name);
                 let endpoints = in_scope_endpoints(&scope, &store, &audit, &context)?;
                 if endpoints.is_empty() {
@@ -1742,11 +1798,6 @@ fn run_workflow_from(
                 targets,
             });
         }
-        waves.push(jobs);
-    }
-
-    let mut failed = 0usize;
-    for jobs in waves {
         for job in &jobs {
             record.begin(&flow.steps[job.index].id);
         }
@@ -2191,6 +2242,147 @@ fn in_scope_endpoints(
         }
     }
     Ok(endpoints)
+}
+
+/// Resolves the targets a step declared it consumes from the store.
+///
+/// A `consumes` entry is a source expression such as
+/// `services[where=http|https]`, `assets[kind=domain]` or `hosts`. Every
+/// candidate is authorized on its own, so a stored row that drifted out of
+/// scope is denied and audited instead of being handed to a tool.
+fn consumed_targets(
+    guard: &ScopeGuard,
+    store: &Store,
+    audit: &AuditLog,
+    step: &WorkflowStep,
+    context: &str,
+) -> Result<Vec<AuthorizedTarget>, CliError> {
+    let mut candidates: BTreeSet<String> = BTreeSet::new();
+    for raw in &step.consumes {
+        let source = ParamSource::parse(raw).map_err(|message| {
+            CliError::Message(format!("step {} consumes: {message}", step.id))
+        })?;
+        match source {
+            ParamSource::Services { names, ports } => {
+                for service in store.list_services()? {
+                    if !service_matches(&service, &names, &ports) {
+                        continue;
+                    }
+                    candidates.insert(format!(
+                        "{}://{}:{}",
+                        service_scheme(&service),
+                        service.asset,
+                        service.port
+                    ));
+                }
+            }
+            ParamSource::Assets { kind } => {
+                for asset in store.list_assets()? {
+                    if asset.kind == kind {
+                        candidates.insert(asset.value);
+                    }
+                }
+            }
+            ParamSource::Hosts => {
+                for host in store.list_hosts()? {
+                    candidates.insert(host.ip_address);
+                }
+            }
+            ParamSource::Findings { .. } => {
+                return Err(CliError::Message(format!(
+                    "step {}: findings cannot be targets; consume services, assets or hosts",
+                    step.id
+                )));
+            }
+            ParamSource::Target => {
+                return Err(CliError::Message(format!(
+                    "step {}: a step uses the CLI target by leaving consumes empty",
+                    step.id
+                )));
+            }
+        }
+    }
+    let mut targets = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        let detail = format!("{context} -> {candidate}");
+        match guard.authorize(&candidate) {
+            Ok(authorized) => {
+                audit.record(
+                    "scope.allow",
+                    &detail,
+                    &format!(
+                        "rule={} pinned={}",
+                        authorized.rule(),
+                        pinned_summary(&authorized)
+                    ),
+                )?;
+                targets.push(authorized);
+            }
+            Err(denied) => {
+                let reason = denied.reason().unwrap_or(DenialReason::Invalid);
+                audit.record("scope.deny", &detail, reason.as_str())?;
+            }
+        }
+    }
+    Ok(targets)
+}
+
+/// Scheme used for a stored service: TLS ports and TLS-flavoured names get
+/// `https`, everything else `http`.
+fn service_scheme(service: &Service) -> &'static str {
+    let name = service
+        .name
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if matches!(service.port, 443 | 8443)
+        || name.contains("https")
+        || name.contains("ssl")
+        || name.contains("tls")
+    {
+        "https"
+    } else {
+        "http"
+    }
+}
+
+/// True when a stored service looks like an HTTP endpoint at all: a service
+/// name that says so, or one of the usual web ports. An `ssh` row must not be
+/// picked up by `services[where=http]` just because it is a TCP service.
+fn is_http_service(service: &Service) -> bool {
+    let name = service
+        .name
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    name.contains("http")
+        || matches!(
+            service.port,
+            80 | 443 | 3000 | 5000 | 8000 | 8080 | 8443 | 8888
+        )
+}
+
+/// Name and port filter shared by `services[...]` consumption.
+fn service_matches(service: &Service, names: &[String], ports: &[u16]) -> bool {
+    if !ports.is_empty() && !ports.contains(&service.port) {
+        return false;
+    }
+    if names.is_empty() {
+        return true;
+    }
+    let name = service
+        .name
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    names
+        .iter()
+        .any(|wanted| match wanted.to_ascii_lowercase().as_str() {
+            "http" => is_http_service(service) && service_scheme(service) == "http",
+            "https" => is_http_service(service) && service_scheme(service) == "https",
+            "http-alt" | "https-alt" => is_http_service(service),
+            other => name == other,
+        })
 }
 
 fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {
@@ -2691,6 +2883,64 @@ mod tests {
     fn tool_labels_add_the_manifest_count_only_when_needed() {
         assert_eq!(tool_label("nmap", 1), "nmap");
         assert_eq!(tool_label("httpx", 3), "httpx (3 tools)");
+    }
+
+    #[test]
+    fn consumed_targets_come_from_the_store_and_stay_in_scope() {
+        use aegis_core::model::{new_id, Asset, AssetKind};
+
+        let path = std::env::temp_dir().join(format!("{}.redb", new_id("aegis-consumes")));
+        let audit_path = path.with_extension("jsonl");
+        let store = Store::open(&path).expect("store");
+        for (host, port, name) in [
+            ("192.0.2.10", 8080u16, "http"),
+            ("192.0.2.10", 22, "ssh"),
+            ("198.51.100.9", 80, "http"),
+        ] {
+            let mut service = Service::new(host, port, "tcp");
+            service.name = Some(name.to_string());
+            store.save_service(&service).expect("service");
+        }
+        store
+            .save_asset(&Asset::new(AssetKind::Ip, "192.0.2.11", "nmap"))
+            .expect("asset");
+
+        let mut scope = TargetScope::new("ENG-2026-051", "local lab");
+        scope.allow_cidr("192.0.2.0/24").expect("cidr");
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let audit = AuditLog::new(audit_path.clone());
+        let mut step = WorkflowStep {
+            id: "probe".to_string(),
+            tool: "httpx".to_string(),
+            profile: None,
+            inputs: BTreeMap::new(),
+            needs: Vec::new(),
+            consumes: vec!["services[where=http|https]".to_string()],
+            produces: Vec::new(),
+        };
+
+        let targets =
+            consumed_targets(&guard, &store, &audit, &step, "httpx:probe").expect("resolve");
+        let urls: Vec<&str> = targets.iter().map(AuthorizedTarget::original).collect();
+        assert_eq!(
+            urls,
+            ["http://192.0.2.10:8080"],
+            "ssh and the out-of-scope service are skipped"
+        );
+
+        step.consumes = vec!["assets[kind=ip]".to_string()];
+        let targets = consumed_targets(&guard, &store, &audit, &step, "nmap:udp").expect("resolve");
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].original(), "192.0.2.11");
+
+        step.consumes = vec!["services[where=https]".to_string()];
+        let targets =
+            consumed_targets(&guard, &store, &audit, &step, "testssl:tls").expect("resolve");
+        assert!(targets.is_empty(), "no HTTPS service was stored");
+
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&audit_path);
     }
 
     #[test]
