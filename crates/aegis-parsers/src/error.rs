@@ -19,4 +19,10 @@ pub enum ParseError {
     },
     #[error(transparent)]
     Pcap(#[from] aegis_pcap::PcapError),
+    #[error("output mapping failed on line {line}: {message}")]
+    Mapping { line: usize, message: String },
+    #[error("invalid declarative parser pattern: {0}")]
+    Pattern(String),
+    #[error("external normalizer failed: {0}")]
+    External(String),
 }

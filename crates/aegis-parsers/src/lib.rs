@@ -17,6 +17,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod declarative;
 pub mod error;
 pub mod jsonl;
 pub mod nmap;
@@ -28,6 +29,7 @@ use std::net::IpAddr;
 use aegis_core::model::{Asset, AssetKind, Finding, Service};
 use aegis_core::registry::OutputFormat;
 
+pub use declarative::parse_declarative;
 pub use error::ParseError;
 pub use jsonl::{parse_ffuf_json, parse_httpx_jsonl, parse_nuclei_jsonl};
 pub use nmap::parse_nmap_xml;
