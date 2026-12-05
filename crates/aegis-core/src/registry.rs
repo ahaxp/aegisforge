@@ -416,6 +416,13 @@ impl ParserSpec {
                     "map field {field:?} looks like a credential literal"
                 ));
             }
+            if expression.ends_with("[*]")
+                && !matches!(self.kind, ParserKind::Jsonl | ParserKind::Json)
+            {
+                return fail(format!(
+                    "map field {field:?}: array expansion [*] is only available for jsonl and json"
+                ));
+            }
         }
         match self.kind {
             ParserKind::RegexLines => {

@@ -350,6 +350,14 @@ parser:
   `csv` maps header column names; `regex_lines` takes a `pattern` entry with
   named groups; `xml_xpath` takes a `record` entry plus relative paths such
   as `address/@addr` and `hostnames/hostname/text()`.
+- `$.answers[*]` expands an array into one record per element, which is how
+  dnsx records every A answer as its own IP asset. A plain `$.answers` joins
+  the array with `, `, so an httpx `tech` list stays evidence on one endpoint
+  instead of becoming three endpoints. Expansion is limited to `jsonl` and
+  `json`.
+- A manifest with a tier A parser declares `fixtures`; the loader refuses a
+  missing file and `crates/aegis-parsers/tests/catalog.rs` runs the parser
+  over it.
 
 **Tier B** stays what v1.0 shipped: one normalizer per structured dialect
 (`nmap-xml`, `httpx-jsonl`, `nuclei-jsonl`, `ffuf-json`, `tshark-json`).

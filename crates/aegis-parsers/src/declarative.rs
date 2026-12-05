@@ -87,7 +87,7 @@ fn json_records(
                 line: index + 1,
                 source,
             })?;
-            records.push(json_record(&value, map));
+            records.extend(json_record(&value, map));
         }
         return Ok(records);
     }
@@ -97,17 +97,54 @@ fn json_records(
         Value::Array(items) => items,
         other => vec![other],
     };
-    Ok(items.iter().map(|item| json_record(item, map)).collect())
+    let mut records = Vec::with_capacity(items.len());
+    for item in &items {
+        records.extend(json_record(item, map));
+    }
+    Ok(records)
 }
 
-fn json_record(value: &Value, map: &BTreeMap<String, String>) -> Record {
-    let mut record = Record::new();
+/// Maps one JSON value to one or more records.
+///
+/// An expression ending in `[*]` expands an array into one record per element,
+/// while every other expression contributes one scalar to each record. The
+/// plain form joins an array with `, ` on purpose: an httpx `tech` list is
+/// evidence, not three separate findings, so expansion is opt-in.
+fn json_record(value: &Value, map: &BTreeMap<String, String>) -> Vec<Record> {
+    let mut rows = vec![Record::new()];
     for (field, expression) in map {
-        if let Some(found) = json_lookup(value, expression).and_then(scalar) {
-            record.insert(field.clone(), found);
+        let (path, expand) = match expression.strip_suffix("[*]") {
+            Some(base) => (base, true),
+            None => (expression.as_str(), false),
+        };
+        let Some(found) = json_lookup(value, path) else {
+            continue;
+        };
+        if expand {
+            if let Value::Array(items) = found {
+                let width = items.len().max(1);
+                while rows.len() < width {
+                    let template = rows[0].clone();
+                    rows.push(template);
+                }
+                for (index, row) in rows.iter_mut().enumerate() {
+                    if let Some(item) = items.get(index).or_else(|| items.last()) {
+                        if let Some(text) = scalar(item) {
+                            row.insert(field.clone(), text);
+                        }
+                    }
+                }
+                continue;
+            }
+            // `[*]` on a scalar is just the scalar.
+        }
+        if let Some(text) = scalar(found) {
+            for row in &mut rows {
+                row.insert(field.clone(), text.clone());
+            }
         }
     }
-    record
+    rows
 }
 
 /// Resolves `$.a.b[0]` style paths against a JSON value.
@@ -727,6 +764,52 @@ mod tests {
             .assets
             .iter()
             .any(|asset| asset.kind == AssetKind::Domain && asset.value == "web.example.com"));
+    }
+
+    #[test]
+    fn array_expansion_emits_one_record_per_element() {
+        let text = r#"{"host":"www.example.com","a":["192.0.2.1","192.0.2.2"]}"#;
+        let parser = spec(
+            ParserKind::Jsonl,
+            EmitKind::Host,
+            &[("hostname", "$.host"), ("ip", "$.a[*]")],
+        );
+        let output = parse_declarative(&parser, text, &context()).expect("parse");
+        assert_eq!(output.assets.len(), 3, "{:?}", output.assets);
+        assert!(output
+            .assets
+            .iter()
+            .any(|asset| asset.kind == AssetKind::Ip && asset.value == "192.0.2.2"));
+        assert_eq!(
+            output
+                .assets
+                .iter()
+                .filter(|asset| asset.kind == AssetKind::Domain)
+                .count(),
+            1,
+            "the repeated hostname is deduplicated"
+        );
+    }
+
+    #[test]
+    fn a_plain_array_field_stays_one_joined_value() {
+        let text = r#"{"url":"https://example.com","tech":["nginx","hsts"]}"#;
+        let parser = spec(
+            ParserKind::Jsonl,
+            EmitKind::ServiceHttp,
+            &[("url", "$.url"), ("tech", "$.tech")],
+        );
+        let output = parse_declarative(&parser, text, &context()).expect("parse");
+        assert_eq!(
+            output.findings.len(),
+            1,
+            "one endpoint, not one per technology"
+        );
+        assert!(output.findings[0]
+            .evidence
+            .as_deref()
+            .unwrap_or_default()
+            .contains("nginx, hsts"));
     }
 
     #[test]
