@@ -29,7 +29,8 @@ use chrono::Utc;
 use crate::app::App;
 use crate::cli::{
     AuditCommand, Cli, Command, EngagementCommand, InitArgs, PcapArgs, PcapCommand, ReportArgs,
-    ReportFormat, ResultsCommand, RunArgs, ScopeCommand, TargetsArgs, ToolsCommand, WorkflowCommand,
+    ReportFormat, ResultsCommand, RunArgs, ScopeCommand, TargetsArgs, ToolsCommand,
+    WorkflowCommand,
 };
 use crate::error::CliError;
 use crate::style;
@@ -384,12 +385,8 @@ fn doctor(app: &App) -> Result<u8, CliError> {
                             privilege.as_str(),
                             &bilingual(
                                 app,
-                                &format!(
-                                    "wymagane przez {tools} — nie można sprawdzić ({reason})"
-                                ),
-                                &format!(
-                                    "required by {tools} — cannot verify here ({reason})"
-                                ),
+                                &format!("wymagane przez {tools} — nie można sprawdzić ({reason})"),
+                                &format!("required by {tools} — cannot verify here ({reason})"),
                             ),
                         );
                     }

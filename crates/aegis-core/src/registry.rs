@@ -1540,12 +1540,12 @@ timeout_secs: 600
         );
         let tool = manifest(&text);
         tool.validate().expect("valid privileges");
-        assert_eq!(
-            tool.privileges,
-            vec![Privilege::NetRaw, Privilege::Root]
-        );
+        assert_eq!(tool.privileges, vec![Privilege::NetRaw, Privilege::Root]);
 
-        let duplicate = text.replace("privileges: [net_raw, root]", "privileges: [net_raw, net_raw]");
+        let duplicate = text.replace(
+            "privileges: [net_raw, root]",
+            "privileges: [net_raw, net_raw]",
+        );
         let error = manifest(&duplicate).validate().expect_err("must fail");
         match error {
             ManifestError::Invalid { message, .. } => {

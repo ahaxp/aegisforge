@@ -621,10 +621,7 @@ mod tests {
         let dir = std::env::temp_dir().join(crate::model::new_id("aegis-process-tree"));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let sentinel = dir.join("descendant-survived.txt");
-        let script = format!(
-            "(sleep 2; echo late > '{}') & sleep 30",
-            sentinel.display()
-        );
+        let script = format!("(sleep 2; echo late > '{}') & sleep 30", sentinel.display());
         let plan = CommandPlan::new("/bin/sh", vec!["-c".to_string(), script]);
         let outcome = run(&plan, Duration::from_millis(300)).expect("run");
         assert_eq!(outcome.status, RunStatus::TimedOut);

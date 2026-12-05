@@ -235,9 +235,8 @@ mod tests {
     #[test]
     fn assignments_and_json_fields_are_redacted() {
         let redactor = Redactor::default();
-        let text = redactor.text(
-            r#"GET /?access_token=abc123&page=2 {"password": "hunter2", "api_key":"k-999"}"#,
-        );
+        let text = redactor
+            .text(r#"GET /?access_token=abc123&page=2 {"password": "hunter2", "api_key":"k-999"}"#);
         assert!(text.contains("access_token=[REDACTED]&page=2"), "{text}");
         assert!(text.contains(r#""password": "[REDACTED]""#), "{text}");
         assert!(text.contains(r#""api_key":"[REDACTED]""#), "{text}");
@@ -252,7 +251,10 @@ mod tests {
         let text = redactor.text(&format!(
             "https://admin:hunter2@example.com/login ghp_abcdefghijklmnopqrstuvwxyz0123456789 {jwt}"
         ));
-        assert!(text.contains("https://[REDACTED]@example.com/login"), "{text}");
+        assert!(
+            text.contains("https://[REDACTED]@example.com/login"),
+            "{text}"
+        );
         assert!(!text.contains("hunter2"));
         assert!(!text.contains("ghp_"));
         assert!(!text.contains("eyJhbGci"));

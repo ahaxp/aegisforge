@@ -344,8 +344,7 @@ mod tests {
         let log = AuditLog::new(&path);
         log.record("scope.allow", "10.0.0.5", "allowed")
             .expect("first");
-        log.record("run.start", "nmap", "running")
-            .expect("second");
+        log.record("run.start", "nmap", "running").expect("second");
         let text = std::fs::read_to_string(&path).expect("read");
         let tampered = text.replacen("\"outcome\":\"allowed\"", "\"outcome\":\"denied\"", 1);
         std::fs::write(&path, tampered).expect("tamper");

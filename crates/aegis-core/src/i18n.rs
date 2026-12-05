@@ -92,11 +92,7 @@ const CATALOG: &[Entry] = &[
         "Łańcuch audytu jest spójny.",
         "The audit chain is intact.",
     ),
-    (
-        "audit.records",
-        "wpisów",
-        "records",
-    ),
+    ("audit.records", "wpisów", "records"),
     (
         "config.created",
         "Utworzono konfigurację.",
