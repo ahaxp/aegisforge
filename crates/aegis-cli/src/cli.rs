@@ -256,6 +256,63 @@ pub enum WorkflowCommand {
         #[arg(long)]
         lab_safe: bool,
     },
+    /// Shows persisted runs and the state of every step.
+    Status {
+        /// Show one run instead of every recorded run.
+        run_id: Option<String>,
+        /// Print machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resumes a specific persisted run, skipping succeeded steps.
+    Resume {
+        /// Run id printed by `aegis workflow status`.
+        run_id: String,
+        /// Wordlist passed to steps that declare {wordlist}.
+        #[arg(long)]
+        wordlist: Option<PathBuf>,
+        /// Run independent steps of the same wave concurrently.
+        #[arg(long)]
+        parallel: bool,
+        /// Render every step without executing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Continue with independent steps after a failure.
+        #[arg(long)]
+        keep_going: bool,
+        /// Confirm that medium- or high-risk profiles may run.
+        #[arg(long)]
+        confirm: bool,
+        /// Refuse intrusive high-risk profiles even with --confirm.
+        #[arg(long)]
+        lab_safe: bool,
+    },
+    /// Resets failed, blocked or interrupted steps of a run and resumes it.
+    Retry {
+        /// Run id printed by `aegis workflow status`.
+        run_id: String,
+        /// Retry only this step instead of every failed step.
+        #[arg(long)]
+        step: Option<String>,
+        /// Wordlist passed to steps that declare {wordlist}.
+        #[arg(long)]
+        wordlist: Option<PathBuf>,
+        /// Run independent steps of the same wave concurrently.
+        #[arg(long)]
+        parallel: bool,
+        /// Render every step without executing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Continue with independent steps after a failure.
+        #[arg(long)]
+        keep_going: bool,
+        /// Confirm that medium- or high-risk profiles may run.
+        #[arg(long)]
+        confirm: bool,
+        /// Refuse intrusive high-risk profiles even with --confirm.
+        #[arg(long)]
+        lab_safe: bool,
+    },
 }
 
 /// Options for `aegis pcap`.

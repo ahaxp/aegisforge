@@ -12,15 +12,13 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use aegis_core::audit::AuditLog;
-use aegis_core::model::{
-    new_id, Artifact, Host, PacketFlow, Platform, RunStatus, Severity, ToolRun,
-};
+use aegis_core::model::{Artifact, Host, PacketFlow, Platform, RunStatus, Severity, ToolRun};
 use aegis_core::registry::{OutputFormat, RiskLevel, ToolManifest};
 use aegis_core::runner;
 use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
 use aegis_core::{
     Config, Lang, Limiter, Privilege, PrivilegeStatus, Redactor, Sandbox, StepState, TargetScope,
-    Workflow, WorkflowState,
+    Workflow, WorkflowRun, WorkflowState,
 };
 use aegis_db::Store;
 use aegis_parsers::{parse_output, parse_profile_output, ParseContext, ParseOutput};
@@ -1506,7 +1504,7 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
             lab_safe,
         } => run_workflow(
             app,
-            WorkflowRun {
+            WorkflowOptions {
                 name: &name,
                 target: target.as_deref(),
                 wordlist,
@@ -1518,6 +1516,30 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
                 confirm,
                 lab_safe,
             },
+        ),
+        WorkflowCommand::Status { run_id, json } => workflow_status(app, run_id, json),
+        WorkflowCommand::Resume {
+            run_id,
+            wordlist,
+            parallel,
+            dry_run,
+            keep_going,
+            confirm,
+            lab_safe,
+        } => resume_workflow(
+            app, &run_id, wordlist, parallel, dry_run, keep_going, confirm, lab_safe,
+        ),
+        WorkflowCommand::Retry {
+            run_id,
+            step,
+            wordlist,
+            parallel,
+            dry_run,
+            keep_going,
+            confirm,
+            lab_safe,
+        } => retry_workflow(
+            app, &run_id, step, wordlist, parallel, dry_run, keep_going, confirm, lab_safe,
         ),
     }
 }
@@ -1547,8 +1569,8 @@ fn execute_job(
     }
 }
 
-/// How `aegis workflow run` was invoked.
-struct WorkflowRun<'a> {
+/// How `aegis workflow` was invoked.
+struct WorkflowOptions<'a> {
     name: &'a str,
     target: Option<&'a str>,
     wordlist: Option<PathBuf>,
@@ -1561,7 +1583,20 @@ struct WorkflowRun<'a> {
     lab_safe: bool,
 }
 
-fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
+fn run_workflow(app: &App, options: WorkflowOptions<'_>) -> Result<u8, CliError> {
+    run_workflow_from(app, options, None)
+}
+
+/// Runs or continues a workflow, persisting every transition.
+///
+/// `resume` carries a stored run: its directory is reused, succeeded steps are
+/// skipped and failed steps keep their attempt history. Without it the run
+/// starts fresh, or `--resume` picks the newest legacy `workflow.json`.
+fn run_workflow_from(
+    app: &App,
+    options: WorkflowOptions<'_>,
+    resume: Option<WorkflowRun>,
+) -> Result<u8, CliError> {
     let registry = app.registry()?;
     let workflows = app.workflows()?;
     let flow: &Workflow = workflows
@@ -1573,17 +1608,32 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
     let store = app.store()?;
     sync_scope(app, &store, &scope)?;
     let audit = app.audit();
-    let (base, mut state) = if options.resume {
-        find_interrupted_run(app, options.name, flow)?
+    let resuming = options.resume || resume.is_some();
+    let (base, mut state, mut record) = if let Some(record) = resume {
+        let base = app.absolute(PathBuf::from(&record.directory));
+        let state = state_from_run(&record);
+        (base, state, record)
+    } else if options.resume {
+        let (base, state) = find_interrupted_run(app, options.name, flow)?;
+        let record = workflow_run_from_state(&base, &state, flow);
+        (base, state, record)
     } else {
-        (
-            app.runs_dir().join(new_id("workflow")),
-            WorkflowState::new(
-                options.name,
-                options.target.map(str::to_string),
-                options.from_store,
-            ),
-        )
+        let run_id = WorkflowRun::new_id();
+        let base = app.runs_dir().join(&run_id);
+        let state = WorkflowState::new(
+            options.name,
+            options.target.map(str::to_string),
+            options.from_store,
+        );
+        let record = WorkflowRun::new(
+            &run_id,
+            options.name,
+            options.target.map(str::to_string),
+            options.from_store,
+            options.dry_run,
+            base.display().to_string(),
+        );
+        (base, state, record)
     };
     let state_path = base.join("workflow.json");
     create_dir(&base)?;
@@ -1596,6 +1646,20 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
     state.from_store = from_store;
     state.finished_at = None;
     state.save(&state_path)?;
+    record.target = target.clone();
+    record.from_store = from_store;
+    record.dry_run |= options.dry_run;
+    record.finished_at = None;
+    for step in &flow.steps {
+        record.steps.entry(step.id.clone()).or_default();
+    }
+    store.save_workflow_run(&record)?;
+    println!(
+        "{} workflow run {} in {}",
+        style::info(),
+        style::heading(&record.id),
+        base.display()
+    );
     let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
     let execution = Execution {
         config: &app.config,
@@ -1624,7 +1688,7 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
         let mut jobs = Vec::with_capacity(wave.len());
         for index in wave {
             let step = &flow.steps[index];
-            if options.resume && state.succeeded(&step.id) {
+            if resuming && state.succeeded(&step.id) {
                 println!(
                     "{} step {} already succeeded, skipping",
                     style::info(),
@@ -1664,6 +1728,12 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
 
     let mut failed = 0usize;
     for jobs in waves {
+        for job in &jobs {
+            record.begin(&flow.steps[job.index].id);
+        }
+        if !jobs.is_empty() {
+            store.save_workflow_run(&record)?;
+        }
         let mut outcomes: Vec<(usize, Vec<Result<Executed, CliError>>)> = Vec::new();
         if options.parallel && jobs.len() > 1 {
             let collected = std::thread::scope(|threads| {
@@ -1741,14 +1811,23 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
                 profile_name
             );
             let mut statuses = Vec::with_capacity(runs.len());
+            let mut run_ids = Vec::with_capacity(runs.len());
+            let mut error = None;
             for result in runs {
                 let executed = result?;
                 print_execution(app, &executed);
+                if error.is_none() {
+                    error = executed.run.error.clone();
+                }
+                run_ids.push(executed.run.id.clone());
                 statuses.push(executed.run.status);
             }
             let step_state = step_state_for(&statuses);
             state.mark(&step.id, step_state);
             state.save(&state_path)?;
+            record.finish(&step.id, step_state, error);
+            record.record_runs(&step.id, run_ids);
+            store.save_workflow_run(&record)?;
             match step_state {
                 StepState::Interrupted => return Ok(EXIT_INTERRUPTED),
                 StepState::Blocked => return Ok(EXIT_SCOPE),
@@ -1764,7 +1843,205 @@ fn run_workflow(app: &App, options: WorkflowRun<'_>) -> Result<u8, CliError> {
     }
     state.finished_at = Some(Utc::now());
     state.save(&state_path)?;
+    record.mark_finished();
+    store.save_workflow_run(&record)?;
     Ok(if failed == 0 { EXIT_OK } else { EXIT_RUN })
+}
+
+/// Rebuilds the legacy JSON state from a persisted run, so resume reuses one
+/// loop instead of two implementations that could disagree.
+fn state_from_run(record: &WorkflowRun) -> WorkflowState {
+    let mut state = WorkflowState::new(&record.name, record.target.clone(), record.from_store);
+    state.started_at = record.started_at;
+    state.finished_at = record.finished_at;
+    for (id, step) in &record.steps {
+        state.mark(id, step.state);
+    }
+    state
+}
+
+/// Describes a legacy `workflow.json` run that predates the store record.
+fn workflow_run_from_state(base: &Path, state: &WorkflowState, flow: &Workflow) -> WorkflowRun {
+    let id = base
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(WorkflowRun::new_id);
+    let mut record = WorkflowRun::new(
+        id,
+        &state.name,
+        state.target.clone(),
+        state.from_store,
+        false,
+        base.display().to_string(),
+    );
+    record.started_at = state.started_at;
+    for (step_id, step_state) in &state.steps {
+        record.finish(step_id, *step_state, None);
+        if let Some(step) = record.steps.get_mut(step_id) {
+            step.attempts = step.attempts.max(1);
+        }
+    }
+    record.finished_at = state.finished_at;
+    for step in &flow.steps {
+        record.steps.entry(step.id.clone()).or_default();
+    }
+    record
+}
+
+/// Prints one persisted run with its step records.
+fn print_workflow_run(run: &WorkflowRun, json: bool) -> Result<(), CliError> {
+    if json {
+        let encoded = serde_json::to_string_pretty(run)
+            .map_err(|error| CliError::Message(format!("cannot encode run: {error}")))?;
+        println!("{encoded}");
+        return Ok(());
+    }
+    let succeeded = run
+        .steps
+        .values()
+        .filter(|step| step.state == StepState::Succeeded)
+        .count();
+    println!(
+        "{} {} — {} ({}/{} steps succeeded)",
+        style::heading(&run.id),
+        run.name,
+        run.started_at.format("%Y-%m-%d %H:%M:%S"),
+        succeeded,
+        run.steps.len()
+    );
+    if let Some(target) = &run.target {
+        println!("  target: {target}");
+    }
+    println!("  directory: {}", run.directory);
+    for (id, step) in &run.steps {
+        let error = step
+            .error
+            .as_deref()
+            .map(|error| format!(" — {error}"))
+            .unwrap_or_default();
+        println!(
+            "  {:<16} {:<11} attempt(s) {}{error}",
+            id,
+            step.state.as_str(),
+            step.attempts
+        );
+    }
+    Ok(())
+}
+
+fn workflow_status(app: &App, run_id: Option<String>, json: bool) -> Result<u8, CliError> {
+    let store = app.store()?;
+    if let Some(id) = run_id {
+        let run = store.load_workflow_run(&id)?.ok_or_else(|| {
+            CliError::Message(format!(
+                "unknown workflow run {id:?}; see `aegis workflow status`"
+            ))
+        })?;
+        print_workflow_run(&run, json)?;
+        return Ok(EXIT_OK);
+    }
+    let runs = store.list_workflow_runs()?;
+    if json {
+        let encoded = serde_json::to_string_pretty(&runs)
+            .map_err(|error| CliError::Message(format!("cannot encode runs: {error}")))?;
+        println!("{encoded}");
+        return Ok(EXIT_OK);
+    }
+    if runs.is_empty() {
+        println!("{} no workflow runs recorded yet", style::warn());
+        return Ok(EXIT_OK);
+    }
+    for run in &runs {
+        print_workflow_run(run, false)?;
+    }
+    Ok(EXIT_OK)
+}
+
+fn resume_workflow(
+    app: &App,
+    run_id: &str,
+    wordlist: Option<PathBuf>,
+    parallel: bool,
+    dry_run: bool,
+    keep_going: bool,
+    confirm: bool,
+    lab_safe: bool,
+) -> Result<u8, CliError> {
+    // The store handle is dropped before the run loop reopens it: redb takes
+    // an exclusive file lock, so two live handles in one process conflict.
+    let run = app.store()?.load_workflow_run(run_id)?.ok_or_else(|| {
+        CliError::Message(format!(
+            "unknown workflow run {run_id:?}; see `aegis workflow status`"
+        ))
+    })?;
+    let name = run.name.clone();
+    let options = WorkflowOptions {
+        name: &name,
+        target: None,
+        wordlist,
+        from_store: run.from_store,
+        parallel,
+        dry_run,
+        keep_going,
+        resume: true,
+        confirm,
+        lab_safe,
+    };
+    run_workflow_from(app, options, Some(run))
+}
+
+fn retry_workflow(
+    app: &App,
+    run_id: &str,
+    step: Option<String>,
+    wordlist: Option<PathBuf>,
+    parallel: bool,
+    dry_run: bool,
+    keep_going: bool,
+    confirm: bool,
+    lab_safe: bool,
+) -> Result<u8, CliError> {
+    let mut run = app.store()?.load_workflow_run(run_id)?.ok_or_else(|| {
+        CliError::Message(format!(
+            "unknown workflow run {run_id:?}; see `aegis workflow status`"
+        ))
+    })?;
+    let reset = match step {
+        Some(step) => {
+            if !run.steps.contains_key(&step) {
+                return Err(CliError::Message(format!(
+                    "run {run_id:?} has no step {step:?}"
+                )));
+            }
+            run.reset(&step);
+            1
+        }
+        None => run.reset_failed(),
+    };
+    if reset == 0 {
+        println!(
+            "{} nothing to retry in {run_id}: no step failed or was blocked",
+            style::warn()
+        );
+        return Ok(EXIT_OK);
+    }
+    run.finished_at = None;
+    app.store()?.save_workflow_run(&run)?;
+    println!("{} reset {reset} step(s) of {run_id}", style::info());
+    let name = run.name.clone();
+    let options = WorkflowOptions {
+        name: &name,
+        target: None,
+        wordlist,
+        from_store: run.from_store,
+        parallel,
+        dry_run,
+        keep_going,
+        resume: true,
+        confirm,
+        lab_safe,
+    };
+    run_workflow_from(app, options, Some(run))
 }
 
 /// Finds the newest run of a workflow that did not finish, for `--resume`.

@@ -275,6 +275,83 @@ fn workflow_resume_reuses_the_run_and_skips_finished_steps() {
 }
 
 #[test]
+fn workflow_status_resume_and_retry_use_the_store() {
+    let lab = lab_dir("stateful");
+    let add = aegis(&lab, &["scope", "add", "127.0.0.1/32"]);
+    assert_eq!(exit_code(&add), 0, "{}", stdout(&add));
+
+    let first = aegis(
+        &lab,
+        &[
+            "workflow",
+            "run",
+            "network-triage",
+            "--target",
+            "127.0.0.1",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(exit_code(&first), 0, "{}", stdout(&first));
+
+    let status = aegis(&lab, &["workflow", "status"]);
+    assert_eq!(exit_code(&status), 0, "{}", stderr(&status));
+    let report = stdout(&status);
+    assert!(report.contains("network-triage"), "{report}");
+    assert!(report.contains("planned"), "{report}");
+    let run_id = report
+        .split_whitespace()
+        .next()
+        .expect("a run id on the first line")
+        .to_string();
+
+    let one = aegis(&lab, &["workflow", "status", &run_id, "--json"]);
+    assert_eq!(exit_code(&one), 0, "{}", stderr(&one));
+    let encoded: serde_json::Value = serde_json::from_str(&stdout(&one)).expect("run json");
+    assert_eq!(encoded["name"], "network-triage");
+    assert_eq!(encoded["dry_run"], true);
+    assert!(encoded["steps"].is_object());
+
+    // Resuming a specific run reuses its directory and counts the attempt.
+    let resumed = aegis(&lab, &["workflow", "resume", &run_id, "--dry-run"]);
+    assert_eq!(
+        exit_code(&resumed),
+        0,
+        "stdout: {}\nstderr: {}",
+        stdout(&resumed),
+        stderr(&resumed)
+    );
+    let after = aegis(&lab, &["workflow", "status", &run_id, "--json"]);
+    let after: serde_json::Value = serde_json::from_str(&stdout(&after)).expect("run json");
+    assert_eq!(after["id"], run_id.as_str());
+    let attempts = after["steps"]
+        .as_object()
+        .expect("steps")
+        .values()
+        .filter_map(|step| step["attempts"].as_u64())
+        .max()
+        .unwrap_or(0);
+    assert!(attempts >= 1, "a resumed step records its attempt: {after}");
+
+    // Nothing failed in a dry run, so retry refuses to invent work.
+    let retry = aegis(&lab, &["workflow", "retry", &run_id]);
+    assert_eq!(exit_code(&retry), 0, "{}", stderr(&retry));
+    assert!(
+        stdout(&retry).contains("nothing to retry"),
+        "{}",
+        stdout(&retry)
+    );
+
+    let unknown = aegis(&lab, &["workflow", "status", "workflow-missing"]);
+    assert_eq!(exit_code(&unknown), 1, "{}", stdout(&unknown));
+    assert!(
+        stderr(&unknown).contains("unknown workflow run"),
+        "{}",
+        stderr(&unknown)
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+#[test]
 fn doctor_reports_the_handbook_checks_and_install_hints() {
     let lab = lab_dir("doctor");
     let output = aegis(&lab, &["doctor"]);
