@@ -156,7 +156,8 @@ resolve_args: ["--resolve", "{target_host}:{target_port}:{target_ip}"]
   `{target_port}`, `{target_url}` and `{target_rule}` are reserved placeholders
   filled from the authorized target; `resolve_args` must use `{target_ip}` at
   least once, otherwise the tool would resolve independently.
-- Redirects are off by default. A profile may not contain `--location`,
+- Redirects are off by default. No argument template — a profile, `resolve_args`,
+  `rate_args` or `no_redirect_args` — may contain `--location`,
   `-fr`, `--follow-redirects` or `-follow-redirects` unless the manifest sets
   `follow_redirects: true`. Short flags such as `-L`, `-r` and `-l` are
   deliberately not classified as redirect flags because tools use them for

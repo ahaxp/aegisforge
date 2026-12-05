@@ -606,6 +606,21 @@ impl ToolManifest {
                 }
             }
         }
+        for (field, args) in [
+            ("resolve_args", &self.resolve_args),
+            ("rate_args", &self.rate_args),
+        ] {
+            for arg in args {
+                if is_redirect_flag(arg) {
+                    return Err(invalid(
+                        &self.id,
+                        &format!(
+                            "{field} entry {arg:?} follows redirects; set follow_redirects: true to allow it"
+                        ),
+                    ));
+                }
+            }
+        }
         for arg in &self.no_redirect_args {
             if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
                 return Err(invalid(
@@ -1106,6 +1121,8 @@ fn is_redirect_flag(arg: &str) -> bool {
     matches!(
         arg,
         "--location"
+            | "--location=true"
+            | "--location=1"
             | "-fr"
             | "-follow-redirects"
             | "--follow-redirects"
@@ -1498,6 +1515,18 @@ timeout_secs: 600
         let plan = tool.render(None, &values()).expect("render");
         assert_eq!(plan.args[plan.args.len() - 2], "--max-redirs");
         assert_eq!(plan.args[plan.args.len() - 1], "0");
+    }
+
+    #[test]
+    fn redirect_flags_cannot_hide_in_supporting_arguments() {
+        let text = NMAP.replace(
+            "default_profile: top1000\n",
+            "default_profile: top1000\n\
+             rate_limit: { requests_per_second: 5 }\n\
+             rate_args: [\"--location\", \"-rate-limit\", \"{rate}\"]\n",
+        );
+        let error = manifest(&text).validate().expect_err("must fail");
+        assert!(error.to_string().contains("follow_redirects"), "{error}");
     }
 
     #[test]
