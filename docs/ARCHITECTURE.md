@@ -200,6 +200,13 @@ next chained record adopts the raw SHA-256 of the legacy line, and
 `aegis audit verify` reports how many legacy records were adopted. A broken
 chain exits 2 and names the first bad line.
 
+The chain is tamper-evident, not tamper-proof. An actor who can rewrite the
+whole file can recompute every hash, and truncating the newest records leaves
+the remaining chain internally valid. It detects a local edit, a reordered or
+missing middle record and accidental corruption. For a stronger integrity
+claim, ship the log off-host or anchor the latest `seq`/`hash` in a signed
+checkpoint outside the workspace.
+
 ## Remaining gaps
 
 These are real and tracked:
