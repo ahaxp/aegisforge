@@ -96,7 +96,9 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
 9. **Explicit binary allow-list.** `allow_binaries` in `aegis.toml` is enforced
    before rendering: when the list is non-empty, a manifest whose binary is not
    listed is refused and recorded as blocked. Entries must be bare names, so a
-   path cannot sneak in.
+   path cannot sneak in. The same list covers the command of a tier C
+   normalizer, because that command is another child process a manifest could
+   otherwise smuggle past the review.
 10. **Evidence, not vibes.** stdout, stderr and the rendered command are
     written to `data/runs/<run id>/`; parsed artifacts are hashed with streamed
     SHA-256, so a multi-gigabyte capture is fingerprinted without being loaded

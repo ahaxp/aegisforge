@@ -1203,6 +1203,18 @@ impl ToolManifest {
         }
     }
 
+    /// External normalizer that would run for one profile, if any.
+    ///
+    /// Tier B parsers are compiled into the binary and tier A parses in
+    /// process, so only a tier C command is a second process that the binary
+    /// allow-list has to see.
+    pub fn external_parser_for<'a>(&self, profile: &'a ToolProfile) -> Option<&'a ParserSpec> {
+        profile
+            .parser
+            .as_ref()
+            .filter(|parser| parser.kind == ParserKind::External)
+    }
+
     /// Path of a declared fixture, relative to the manifest it came from.
     pub fn fixture_path(&self, fixture: &str) -> PathBuf {
         match &self.origin {

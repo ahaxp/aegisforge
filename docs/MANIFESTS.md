@@ -368,7 +368,9 @@ both declare `nmap-xml` and neither needs its own parser.
 `{"tool", "target", "format", "content"}` on stdin and returns
 `{"assets": [], "services": [], "findings": []}` on stdout. The process goes
 through the same shell-free runner as a scanner, with a timeout and a
-process-tree kill, so a stuck normalizer cannot outlive the run.
+process-tree kill, so a stuck normalizer cannot outlive the run. Its command
+must be a bare binary name and must pass `allow_binaries`, so a reviewed tool
+manifest cannot smuggle an unreviewed normalizer past the config.
 
 `format: text` and a manifest without any parser remain valid: the raw
 output is kept as a hashed artifact and nothing is normalized.

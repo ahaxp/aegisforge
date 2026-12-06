@@ -1064,6 +1064,24 @@ impl Execution<'_> {
             });
         }
 
+        // A tier C parser is a second process, so the same allow-list must
+        // cover it; otherwise a reviewed tool manifest could smuggle an
+        // unreviewed binary in through its normalizer command.
+        if let Some(parser) = manifest.external_parser_for(profile) {
+            if let Some(command) = parser.command.as_deref() {
+                if !self.config.binary_allowed(command) {
+                    return self.blocked_run(
+                        manifest,
+                        target,
+                        &format!(
+                            "{ALLOW_LIST_REFUSAL} parser binary {command} is not listed in allow_binaries"
+                        ),
+                        &detail,
+                    );
+                }
+            }
+        }
+
         run.target = authorized
             .map(|target| target.original().to_string())
             .unwrap_or_else(|| target.to_string());
