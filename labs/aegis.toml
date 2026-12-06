@@ -1,5 +1,7 @@
 # Configuration for the local lab only. Every path is relative to this file.
-# Scope is in scope.json and authorizes 127.0.0.1/32 — nothing else.
+# Scope is in scope.json and authorizes loopback only (127.0.0.1/32 and
+# ::1/128 for the `localhost` name) — nothing else. `verify_dns` is on so a
+# pinned binding can turn `localhost` into the addresses a tool is given.
 language = "pl-en"
 db_path = "data/aegis.redb"
 manifests_dir = "../manifests/tools"

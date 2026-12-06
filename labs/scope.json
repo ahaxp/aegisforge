@@ -2,8 +2,8 @@
   "engagement": "LAB-LOCAL-001",
   "authorized_by": "local lab only — loopback sandbox, no third-party systems",
   "expires_at": null,
-  "cidrs": ["127.0.0.1/32"],
+  "cidrs": ["127.0.0.1/32", "::1/128"],
   "ips": [],
   "domains": ["localhost"],
-  "verify_dns": false
+  "verify_dns": true
 }

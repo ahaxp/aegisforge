@@ -75,10 +75,28 @@ fn the_committed_lab_authorizes_loopback_only() {
     let scope: aegis_core::TargetScope =
         serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 
-    assert!(!scope.verify_dns, "the local lab must not resolve names");
+    // `httpx` and `nuclei` default to a pinned binding, so the guard must turn
+    // the name into the addresses the tool is given. The only authorized name
+    // is `localhost`, which the hosts file answers, so the lookup never leaves
+    // the machine. Both families are authorized because `localhost` resolves
+    // to `::1` as well as `127.0.0.1`, and every answer has to be checked.
+    assert!(
+        scope.verify_dns,
+        "the lab's pinned tools need a verified address"
+    );
     assert!(
         scope.cidrs.iter().all(|net| net.addr().is_loopback()),
         "only loopback networks may be authorized: {:?}",
+        scope.cidrs
+    );
+    assert!(
+        scope.cidrs.iter().any(|net| net.addr().is_ipv4()),
+        "IPv4 loopback missing: {:?}",
+        scope.cidrs
+    );
+    assert!(
+        scope.cidrs.iter().any(|net| net.addr().is_ipv6()),
+        "IPv6 loopback missing: {:?}",
         scope.cidrs
     );
     assert!(
