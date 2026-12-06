@@ -259,7 +259,11 @@ target_binding: name
   `follow_redirects: true`. Short flags such as `-L`, `-r` and `-l` are
   deliberately not classified as redirect flags because tools use them for
   unrelated purposes. `no_redirect_args` is appended to disable redirects
-  explicitly when the tool has such a switch.
+  explicitly when the tool has such a switch: `nuclei` follows redirects unless
+  it is passed `-dr`, so its manifest carries `no_redirect_args: ["-dr"]` and a
+  catalog test keeps that line in place. `httpx` and `ffuf` need no entry, they
+  follow only when asked. Whatever a tool still reports, the store re-checks
+  every asset and service against the scope rules before recording it.
 
 ## Rate limits
 

@@ -165,6 +165,22 @@ fn every_bulk_profile_follows_the_page_pattern() {
     );
 }
 
+/// nuclei follows redirects unless it is told not to, and a redirect leaves the
+/// authorized scope after the guard has passed. The manifest must keep the flag
+/// that turns that off, or every scan silently follows a link out of scope.
+#[test]
+fn a_scanner_that_follows_redirects_by_default_carries_the_disable_flag() {
+    let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
+        .expect("tool manifests should load");
+    let nuclei = registry.require("nuclei").expect("nuclei manifest");
+    assert!(!nuclei.follow_redirects, "nuclei must not opt into redirects");
+    assert_eq!(
+        nuclei.no_redirect_args,
+        vec!["-dr".to_string()],
+        "nuclei follows redirects by default; `-dr` must reach every profile"
+    );
+}
+
 /// The handbook asks for 200–300 reviewed manifests covering the ten
 /// engagement domains; a shrinking or runaway catalog is a review failure.
 #[test]

@@ -45,6 +45,10 @@ placeholders:
   output: { kind: output_path, required: true }
 output:
   format: nuclei-jsonl
+# nuclei follows redirects unless told not to, and a redirect leaves the
+# authorized scope after the guard has passed.
+follow_redirects: false
+no_redirect_args: ["-dr"]
 timeout_secs: 3600
 version_arg: "-version"
 tags: [templates, vulnerabilities, web]
