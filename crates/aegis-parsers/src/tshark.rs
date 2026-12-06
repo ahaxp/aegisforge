@@ -15,10 +15,8 @@ use std::collections::BTreeSet;
 use aegis_core::model::{AssetKind, Service};
 use serde_json::Value;
 
-use crate::{ParseContext, ParseError, ParseOutput};
+use crate::{check_output_records, ParseContext, ParseError, ParseOutput};
 
-/// Upper bound on dissected packets read from one run.
-const MAX_LINES: usize = 100_000;
 /// Upper bound on the length of one captured field.
 const MAX_FIELD_LEN: usize = 512;
 
@@ -26,12 +24,8 @@ const MAX_FIELD_LEN: usize = 512;
 pub fn parse_tshark_json(text: &str, context: &ParseContext) -> Result<ParseOutput, ParseError> {
     let mut output = ParseOutput::default();
     let mut services: BTreeSet<(String, u16, String)> = BTreeSet::new();
-    let mut packets = 0usize;
 
     for (index, line) in text.lines().enumerate() {
-        if packets >= MAX_LINES {
-            break;
-        }
         let line = line.trim();
         // EK is JSON-lines; anything else is a notice we do not normalize.
         if line.is_empty() || !line.starts_with('{') {
@@ -44,7 +38,6 @@ pub fn parse_tshark_json(text: &str, context: &ParseContext) -> Result<ParseOutp
         let Some(layers) = record.pointer("/index/_source/layers") else {
             continue;
         };
-        packets += 1;
 
         let source =
             first(layers, "ip", "ip_ip_src").or_else(|| first(layers, "ipv6", "ipv6_ipv6_src"));
@@ -90,6 +83,10 @@ pub fn parse_tshark_json(text: &str, context: &ParseContext) -> Result<ParseOutp
             }
             _ => {}
         }
+        // A capture can contribute several assets and services per packet, so
+        // the shared record cap is checked once per packet: a capture that
+        // expands past it fails loudly instead of keeping a partial map.
+        check_output_records(&output)?;
     }
 
     Ok(output)
@@ -228,5 +225,20 @@ mod tests {
             ParseError::Json { line, .. } => assert_eq!(line, 1),
             other => panic!("unexpected error: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_runaway_packet_count_is_refused() {
+        let mut text = String::new();
+        for index in 0..=crate::MAX_PARSER_RECORDS {
+            let a = index / 65_536;
+            let b = (index / 256) % 256;
+            let c = index % 256;
+            text.push_str(&format!(
+                "{{\"index\":{{\"_source\":{{\"layers\":{{\"ip\":{{\"ip_ip_src\":\"10.{a}.{b}.{c}\"}}}}}}}}}}\n"
+            ));
+        }
+        let error = parse_tshark_json(&text, &context()).expect_err("must fail");
+        assert!(matches!(error, ParseError::Limit(_)), "{error:?}");
     }
 }
