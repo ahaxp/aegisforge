@@ -207,6 +207,67 @@ fn the_handbook_workflows_render_for_a_lab_target() {
     let _ = std::fs::remove_dir_all(&lab);
 }
 
+/// The bulk profile is only worth a manifest if the step really hands it a
+/// file: `web-recon` probes the resolved domains with `httpx -l`, one process
+/// for the page, and the file holds the authorized target.
+#[test]
+fn the_bulk_probe_reads_its_page_from_a_file() {
+    let lab = lab_dir("bulk-probe");
+    let add = aegis(&lab, &["scope", "add", "192.0.2.0/24"]);
+    assert_eq!(exit_code(&add), 0, "{}", stdout(&add));
+    // The last step (ffuf content discovery) needs a wordlist to render at all.
+    let wordlist = lab.join("words.txt");
+    std::fs::write(&wordlist, "admin\n").expect("wordlist");
+
+    let output = aegis(
+        &lab,
+        &[
+            "workflow",
+            "run",
+            "web-recon",
+            "--target",
+            "192.0.2.10",
+            "--wordlist",
+            &wordlist.display().to_string(),
+            "--dry-run",
+        ],
+    );
+    assert_eq!(
+        exit_code(&output),
+        0,
+        "{}\n{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    let text = stdout(&output);
+    assert!(text.contains("httpx/probe_list"), "{text}");
+    assert!(
+        text.contains("-l") && text.contains("targets.txt"),
+        "the bulk profile receives one file: {text}"
+    );
+
+    let mut pages = Vec::new();
+    let mut stack = vec![lab.join("data/runs")];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("runs") {
+            let path = entry.expect("run entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().and_then(|name| name.to_str()) == Some("targets.txt") {
+                pages.push(path);
+            }
+        }
+    }
+    assert!(!pages.is_empty(), "no step wrote a targets file");
+    assert!(
+        pages.iter().any(|path| std::fs::read_to_string(path)
+            .expect("page")
+            .contains("192.0.2.10")),
+        "the file holds the authorized target: {pages:?}"
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
 #[test]
 fn workflow_resume_reuses_the_run_and_skips_finished_steps() {
     let lab = lab_dir("resume");

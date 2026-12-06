@@ -50,6 +50,10 @@ fn every_profile_renders_a_complete_command() {
         "data/runs/example/output.txt".to_string(),
     );
     values.insert(
+        "targets".to_string(),
+        "data/runs/example/targets.txt".to_string(),
+    );
+    values.insert(
         "wordlist".to_string(),
         "/usr/share/wordlists/common.txt".to_string(),
     );

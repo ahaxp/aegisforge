@@ -45,8 +45,17 @@ profiles:
     args: ["-u", "{target}", "-silent", "-json", "-include-response-header", "-o", "{output}"]
     timeout_secs: 120
     parser: *surface_map
+  probe_list:
+    description:
+      en: "A whole page of endpoints from one file, one process for a stored surface."
+      pl: "Cała strona endpointów z jednego pliku, jeden proces dla zapisanej powierzchni."
+    args:
+      ["-l", "{{targets}}", "-silent", "-json", "-tech-detect", "-status-code", "-title", "-web-server", "-o", "{output}"]
+    timeout_secs: 900
+    parser: *surface_map
 placeholders:
-  target: { kind: scope_target, required: true }
+  target: { kind: scope_target, required: false }
+  targets: { kind: targets_file }
   output: { kind: output_path, required: true }
 output:
   format: httpx-jsonl
