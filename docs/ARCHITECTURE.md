@@ -240,10 +240,16 @@ support `$.a.b` and `$.items[0].name`; CSV uses the header; `regex_lines`
 takes a named-group `pattern`; `xml_xpath` takes a `record` element and
 relative paths such as `address/@addr` and `hostnames/hostname/text()`.
 
-Tier C runs through `runner::run_with_input`, which shares the shell-free
-spawn, timeout, output caps and process-tree kill of every other run. The
-JSON contract is covered by an injected runner in tests, so the suite needs
-no script and no network.
+Tier C runs through `runner::run_with_input_sandboxed` in the CLI, which shares
+the shell-free spawn, timeout, sandbox, limiter, output caps and process-tree
+kill of every other run. The JSON contract is covered by an injected runner in
+tests, so the suite needs no script and no network.
+
+Every parser tier bounds its output: at most `MAX_PARSER_RECORDS` records per
+invocation and `MAX_PARSER_FIELD_CHARS` characters per field. The runner's
+64 MiB stdout cap alone is not enough, because compact JSON can expand into
+millions of domain records; an oversized field is truncated and a record
+count over the cap is an error rather than a silently partial parse.
 
 ## Stateful workflows
 

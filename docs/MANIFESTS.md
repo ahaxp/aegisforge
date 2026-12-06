@@ -378,6 +378,12 @@ deadlocks against a `max_concurrency` of one.
 `format: text` and a manifest without any parser remain valid: the raw
 output is kept as a hashed artifact and nothing is normalized.
 
+Parsers bound what they emit: one invocation may produce at most 100 000
+records and one field at most 4 096 characters. A compact JSON document can
+otherwise expand a capped 64 MiB stdout into millions of records; the field
+cap keeps a pasted certificate or blob readable, and a record count over the
+limit is reported as a parse failure instead of a partial success.
+
 `aegis tools validate` rejects an unknown dialect or mapping field, and the
 exhaustive match in `crates/aegis-core/tests/manifests.rs` keeps every
 declared name stable, so a new parser is a deliberate change.

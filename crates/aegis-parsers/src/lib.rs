@@ -41,6 +41,38 @@ pub use tshark::parse_tshark_json;
 
 pub use aegis_pcap::{DnsQuery, HttpRequest, PcapSummary, Talker, MAX_CAPTURE_BYTES};
 
+/// Upper bound on the records one parser invocation may produce.
+///
+/// stdout is already capped by the runner, but a compact 64 MiB document can
+/// still expand into millions of domain records. Refusing an implausible record
+/// count keeps a runaway or hostile tool from exhausting memory.
+pub(crate) const MAX_PARSER_RECORDS: usize = 100_000;
+
+/// Upper bound on one normalized field, in characters.
+///
+/// Evidence needs to stay readable and bounded; a base64 blob or a pasted
+/// certificate does not stop being evidence when its tail is cut.
+pub(crate) const MAX_PARSER_FIELD_CHARS: usize = 4_096;
+
+/// Fails once a parser has collected more records than the cap allows.
+pub(crate) fn check_record_count(records: usize) -> Result<(), ParseError> {
+    if records > MAX_PARSER_RECORDS {
+        return Err(ParseError::Limit(format!(
+            "{records} records (cap {MAX_PARSER_RECORDS})"
+        )));
+    }
+    Ok(())
+}
+
+/// Truncates one field to [`MAX_PARSER_FIELD_CHARS`] without splitting a
+/// multibyte character.
+pub(crate) fn cap_field(text: String) -> String {
+    if text.chars().count() <= MAX_PARSER_FIELD_CHARS {
+        return text;
+    }
+    text.chars().take(MAX_PARSER_FIELD_CHARS).collect()
+}
+
 /// Summarizes a capture already loaded in memory.
 pub fn summarize_pcap(bytes: &[u8]) -> Result<PcapSummary, ParseError> {
     aegis_pcap::summarize_pcap(bytes).map_err(ParseError::from)

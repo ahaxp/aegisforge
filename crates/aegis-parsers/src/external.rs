@@ -25,7 +25,7 @@ use aegis_core::registry::ParserSpec;
 use aegis_core::runner::{self, CommandPlan, RunOutcome};
 use serde::Deserialize;
 
-use crate::{classify_asset, ParseContext, ParseError, ParseOutput};
+use crate::{cap_field, check_record_count, classify_asset, ParseContext, ParseError, ParseOutput};
 
 /// Longest normalizer run when the manifest declares no timeout.
 const DEFAULT_TIMEOUT_SECS: u64 = 30;
@@ -115,29 +115,32 @@ pub fn parse_external_response(
 ) -> Result<ParseOutput, ParseError> {
     let document: Document =
         serde_json::from_str(text).map_err(|source| ParseError::Json { line: 1, source })?;
+    check_record_count(document.assets.len() + document.services.len() + document.findings.len())?;
     let mut output = ParseOutput::default();
     for asset in document.assets {
+        let value = cap_field(asset.value);
         let kind = asset
             .kind
             .as_deref()
             .and_then(asset_kind)
-            .or_else(|| classify_asset(&asset.value));
+            .or_else(|| classify_asset(&value));
         if let Some(kind) = kind {
-            output.push_asset(kind, &asset.value, &context.tool_id);
+            output.push_asset(kind, &value, &context.tool_id);
         }
     }
     for service in document.services {
+        let asset = cap_field(service.asset);
         let mut record = Service::new(
-            service.asset.clone(),
+            asset.clone(),
             service.port,
             service.protocol.unwrap_or_else(|| "tcp".to_string()),
         );
-        record.name = service.name;
-        record.product = service.product;
-        record.version = service.version;
+        record.name = service.name.map(cap_field);
+        record.product = service.product.map(cap_field);
+        record.version = service.version.map(cap_field);
         output.services.push(record);
-        if let Some(kind) = classify_asset(&service.asset) {
-            output.push_asset(kind, &service.asset, &context.tool_id);
+        if let Some(kind) = classify_asset(&asset) {
+            output.push_asset(kind, &asset, &context.tool_id);
         }
     }
     for finding in document.findings {
@@ -147,19 +150,20 @@ pub fn parse_external_response(
             .and_then(Severity::parse)
             .unwrap_or(Severity::Info);
         let mut record = Finding::new(
-            finding.title,
+            cap_field(finding.title),
             severity,
             context.tool_id.clone(),
             context.target.clone(),
         );
         if let Some(description) = finding.description {
-            record = record.with_description(description);
+            record = record.with_description(cap_field(description));
         }
         if let Some(evidence) = finding.evidence {
-            record = record.with_evidence(evidence);
+            record = record.with_evidence(cap_field(evidence));
         }
         if !finding.references.is_empty() {
-            record = record.with_references(finding.references);
+            record =
+                record.with_references(finding.references.into_iter().map(cap_field).collect());
         }
         output.findings.push(record);
     }
@@ -299,6 +303,29 @@ mod tests {
         assert_eq!(output.services[0].product.as_deref(), Some("nginx"));
         assert_eq!(output.findings[0].severity, Severity::Low);
         assert_eq!(output.findings[0].references.len(), 1);
+    }
+
+    #[test]
+    fn a_runaway_normalizer_document_is_refused() {
+        let records: Vec<String> = (0..=crate::MAX_PARSER_RECORDS)
+            .map(|index| format!(r#"{{"value":"https://example.com/{index}"}}"#))
+            .collect();
+        let document = format!(r#"{{"assets":[{}]}}"#, records.join(","));
+        let error = parse_external_response(&document, &ParseContext::new("audit", "example.com"))
+            .expect_err("must fail");
+        assert!(matches!(error, ParseError::Limit(_)), "{error:?}");
+    }
+
+    #[test]
+    fn an_oversized_normalized_field_is_truncated_to_the_cap() {
+        let long = "a".repeat(crate::MAX_PARSER_FIELD_CHARS + 64);
+        let document = format!(r#"{{"assets":[{{"value":"https://example.com/{long}"}}]}}"#);
+        let output = parse_external_response(&document, &ParseContext::new("audit", "example.com"))
+            .expect("parse");
+        assert_eq!(
+            output.assets[0].value.chars().count(),
+            crate::MAX_PARSER_FIELD_CHARS
+        );
     }
 
     #[test]

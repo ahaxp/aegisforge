@@ -23,6 +23,8 @@ pub enum ParseError {
     Mapping { line: usize, message: String },
     #[error("invalid declarative parser pattern: {0}")]
     Pattern(String),
+    #[error("parser output exceeds the cap: {0}")]
+    Limit(String),
     #[error("external normalizer failed: {0}")]
     External(String),
 }

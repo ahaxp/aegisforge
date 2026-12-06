@@ -36,7 +36,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use serde_json::Value;
 
-use crate::{classify_asset, ParseContext, ParseError, ParseOutput};
+use crate::{cap_field, check_record_count, classify_asset, ParseContext, ParseError, ParseOutput};
 
 /// Parses one output document with a manifest's declarative mapping.
 pub fn parse_declarative(
@@ -61,6 +61,7 @@ pub fn parse_declarative(
             })
         }
     };
+    check_record_count(records.len())?;
     let mut output = ParseOutput::default();
     for record in records {
         emit_record(emits, &record, context, &mut output);
@@ -88,6 +89,7 @@ fn json_records(
                 source,
             })?;
             records.extend(json_record(&value, map));
+            check_record_count(records.len())?;
         }
         return Ok(records);
     }
@@ -100,6 +102,7 @@ fn json_records(
     let mut records = Vec::with_capacity(items.len());
     for item in &items {
         records.extend(json_record(item, map));
+        check_record_count(records.len())?;
     }
     Ok(records)
 }
@@ -184,17 +187,21 @@ fn split_index(segment: &str) -> Option<(&str, Option<usize>)> {
 }
 
 fn scalar(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        Value::Bool(flag) => Some(flag.to_string()),
-        Value::Null => None,
+    let text = match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Null => return None,
         Value::Array(items) => {
             let joined: Vec<String> = items.iter().filter_map(scalar).collect();
-            (!joined.is_empty()).then(|| joined.join(", "))
+            if joined.is_empty() {
+                return None;
+            }
+            joined.join(", ")
         }
-        Value::Object(_) => None,
-    }
+        Value::Object(_) => return None,
+    };
+    Some(cap_field(text))
 }
 
 /// Reads a delimited document whose first line names the columns.
@@ -221,9 +228,10 @@ fn csv_records(text: &str, map: &BTreeMap<String, String>) -> Result<Vec<Record>
                     message: format!("unknown column {expression:?} in the header"),
                 });
             };
-            record.insert(field.clone(), values[position].clone());
+            record.insert(field.clone(), cap_field(values[position].clone()));
         }
         records.push(record);
+        check_record_count(records.len())?;
     }
     Ok(records)
 }
@@ -277,11 +285,12 @@ fn regex_records(text: &str, map: &BTreeMap<String, String>) -> Result<Vec<Recor
                 Err(_) => captures.name(group),
             };
             if let Some(value) = value {
-                record.insert(field.clone(), value.as_str().to_string());
+                record.insert(field.clone(), cap_field(value.as_str().to_string()));
             }
         }
         if !record.is_empty() {
             records.push(record);
+            check_record_count(records.len())?;
         }
         if index > 10_000 {
             // A pathological pattern must not turn one capture file into an
@@ -410,7 +419,7 @@ fn xml_value(node: &Node, expression: &str) -> Option<String> {
 
 fn non_empty(value: String) -> Option<String> {
     let trimmed = value.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
+    (!trimmed.is_empty()).then(|| cap_field(trimmed.to_string()))
 }
 
 /// Reads XML records named by the `record` mapping entry.
@@ -435,6 +444,7 @@ fn xml_records(text: &str, map: &BTreeMap<String, String>) -> Result<Vec<Record>
         }
         if !record.is_empty() {
             records.push(record);
+            check_record_count(records.len())?;
         }
     }
     Ok(records)
@@ -828,5 +838,25 @@ mod tests {
             ParseError::Json { line, .. } => assert_eq!(line, 2),
             other => panic!("unexpected error: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_runaway_record_count_is_refused() {
+        let parser = spec(ParserKind::Jsonl, EmitKind::Asset, &[("value", "$.url")]);
+        let text = "{\"url\":\"https://x\"}\n".repeat(crate::MAX_PARSER_RECORDS + 1);
+        let error = parse_declarative(&parser, &text, &context()).expect_err("must fail");
+        assert!(matches!(error, ParseError::Limit(_)), "{error:?}");
+    }
+
+    #[test]
+    fn an_oversized_field_is_truncated_to_the_cap() {
+        let parser = spec(ParserKind::Jsonl, EmitKind::Asset, &[("value", "$.url")]);
+        let long = "a".repeat(crate::MAX_PARSER_FIELD_CHARS + 64);
+        let text = format!("{{\"url\":\"https://example.com/{long}\"}}");
+        let output = parse_declarative(&parser, &text, &context()).expect("parse");
+        assert_eq!(
+            output.assets[0].value.chars().count(),
+            crate::MAX_PARSER_FIELD_CHARS
+        );
     }
 }
