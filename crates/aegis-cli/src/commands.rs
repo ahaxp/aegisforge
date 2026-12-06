@@ -1285,11 +1285,7 @@ impl Execution<'_> {
                 absolute.to_string_lossy().into_owned(),
             );
         }
-        for (key, value) in overrides {
-            if key != "target" && key != "output" {
-                values.entry(key.clone()).or_insert_with(|| value.clone());
-            }
-        }
+        apply_overrides(overrides, &mut values);
         if manifest.placeholders.contains_key("input_pcap") {
             let capture = self.pcap.as_ref().ok_or_else(|| {
                 CliError::Message(format!(
@@ -2716,6 +2712,20 @@ fn inject_params(
     Ok(())
 }
 
+/// Fills the argument slots a `--param` may override.
+///
+/// `target` and `output` stay engine-owned: the guard authorized the first and
+/// the run directory owns the second, so neither a typo nor a manifest input
+/// can point evidence at another path. Every other slot is filled only when
+/// the engine has not resolved it already.
+fn apply_overrides(overrides: &BTreeMap<String, String>, values: &mut BTreeMap<String, String>) {
+    for (key, value) in overrides {
+        if key != "target" && key != "output" {
+            values.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
+}
+
 /// Name and port filter shared by `services[...]` consumption.
 fn service_matches(service: &Service, names: &[String], ports: &[u16]) -> bool {
     if !ports.is_empty() && !ports.contains(&service.port) {
@@ -3766,6 +3776,49 @@ placeholders:
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&audit_path);
         let _ = std::fs::remove_dir_all(&run_dir);
+    }
+
+    #[test]
+    fn a_param_override_cannot_move_evidence_or_reassign_the_target() {
+        let manifest: ToolManifest = serde_yaml::from_str(
+            r#"
+schema_version: 2
+id: overrides
+binary: overrides
+category: web-assessment
+phase: 3
+name: { en: Overrides, pl: Nadpisania }
+description: { en: Exercises overrides., pl: Sprawdza nadpisania. }
+requires_scope: false
+profiles:
+  one:
+    description: { en: One profile., pl: Jeden profil. }
+    args: ["-o", "{output}", "-w", "{wordlist}"]
+placeholders:
+  output: { kind: output_path, required: true }
+  wordlist: { kind: wordlist, required: true }
+"#,
+        )
+        .expect("manifest");
+        manifest.validate().expect("valid");
+
+        let mut values = BTreeMap::new();
+        values.insert("output".to_string(), "/runs/run-1/output.txt".to_string());
+        let mut overrides = BTreeMap::new();
+        overrides.insert("output".to_string(), "../../etc/passwd".to_string());
+        overrides.insert("target".to_string(), "192.0.2.9".to_string());
+        overrides.insert("wordlist".to_string(), "/lists/common.txt".to_string());
+        apply_overrides(&overrides, &mut values);
+
+        assert_eq!(
+            values["output"], "/runs/run-1/output.txt",
+            "the run directory owns the artifact path"
+        );
+        assert_eq!(values["wordlist"], "/lists/common.txt");
+        assert!(
+            !values.contains_key("target"),
+            "the guard authorizes the target, not --param"
+        );
     }
 
     #[test]
