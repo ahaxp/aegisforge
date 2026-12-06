@@ -78,6 +78,29 @@ fn text(lab: &Path, name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// Every file with this name below `root`, sorted, so a test never depends on
+/// the order the filesystem returns entries.
+fn files_named(root: &Path, name: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().and_then(|value| value.to_str()) == Some(name) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
 /// Path of the newest `workflow.json` written under the lab's run directory.
 fn workflow_state_path(lab: &Path) -> PathBuf {
     let mut paths = Vec::new();
@@ -246,24 +269,118 @@ fn the_bulk_probe_reads_its_page_from_a_file() {
         "the bulk profile receives one file: {text}"
     );
 
-    let mut pages = Vec::new();
-    let mut stack = vec![lab.join("data/runs")];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("runs") {
-            let path = entry.expect("run entry").path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.file_name().and_then(|name| name.to_str()) == Some("targets.txt") {
-                pages.push(path);
-            }
-        }
-    }
+    let pages = files_named(&lab.join("data/runs"), "targets.txt");
     assert!(!pages.is_empty(), "no step wrote a targets file");
     assert!(
         pages.iter().any(|path| std::fs::read_to_string(path)
             .expect("page")
             .contains("192.0.2.10")),
         "the file holds the authorized target: {pages:?}"
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+/// A seeded surface is what makes a bulk run reviewable without a scanner: the
+/// two stored HTTP endpoints become one page, fed to a single httpx process,
+/// and a workflow plans against the same rows.
+#[test]
+fn a_seeded_surface_drives_a_batch_probe_without_a_scan() {
+    let lab = lab_dir("seed");
+    let dry = aegis(&lab, &["seed", "--target", "192.0.2.10", "--dry-run"]);
+    assert_eq!(exit_code(&dry), 0, "{}", stdout(&dry));
+    assert!(stdout(&dry).contains("would seed"), "{}", stdout(&dry));
+    let stats = aegis(&lab, &["stats"]);
+    assert_eq!(exit_code(&stats), 0, "{}", stdout(&stats));
+    assert!(
+        stdout(&stats).contains("assets 0"),
+        "a dry seed writes nothing: {}",
+        stdout(&stats)
+    );
+
+    let seed = aegis(&lab, &["seed", "--target", "192.0.2.10"]);
+    assert_eq!(exit_code(&seed), 0, "{}\n{}", stdout(&seed), stderr(&seed));
+    assert!(
+        stdout(&seed).contains("1 asset(s), 3 service(s)"),
+        "{}",
+        stdout(&seed)
+    );
+
+    let targets = aegis(&lab, &["targets"]);
+    assert_eq!(exit_code(&targets), 0, "{}", stdout(&targets));
+    assert!(
+        stdout(&targets).contains("2 endpoint(s)"),
+        "the seeded services are HTTP endpoints: {}",
+        stdout(&targets)
+    );
+
+    // The page param reads the store, so one process covers both endpoints.
+    let bulk = aegis(
+        &lab,
+        &[
+            "run",
+            "httpx",
+            "--profile",
+            "probe_list",
+            "--target",
+            "192.0.2.10",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(exit_code(&bulk), 0, "{}\n{}", stdout(&bulk), stderr(&bulk));
+    let text = stdout(&bulk);
+    assert_eq!(
+        text.matches("httpx -l").count(),
+        1,
+        "one bulk process for the page: {text}"
+    );
+    let page = files_named(&lab.join("data/runs"), "targets.txt")
+        .into_iter()
+        .find(|path| {
+            std::fs::read_to_string(path)
+                .map(|body| body.lines().count() == 2)
+                .unwrap_or(false)
+        })
+        .unwrap_or_else(|| panic!("no two-line page under data/runs"));
+    let body = std::fs::read_to_string(&page).expect("page");
+    assert!(body.contains("192.0.2.10:8080"), "{body}");
+    assert!(body.contains("192.0.2.10:8443"), "{body}");
+
+    // A workflow plans against the same rows instead of the CLI target only.
+    let output = aegis(
+        &lab,
+        &[
+            "workflow",
+            "run",
+            "web-surface-map",
+            "--target",
+            "192.0.2.10",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(
+        exit_code(&output),
+        0,
+        "{}\n{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    assert!(
+        stdout(&output).contains("2 record(s) from services[where=http|https]"),
+        "the store fed the workflow without a scan: {}",
+        stdout(&output)
+    );
+
+    // A domain target seeds its siblings; the lab scope decides what lands.
+    for rule in ["lab.example", "*.lab.example"] {
+        let add = aegis(&lab, &["scope", "add", rule]);
+        assert_eq!(exit_code(&add), 0, "{}", stdout(&add));
+    }
+    let domain = aegis(&lab, &["seed", "--target", "lab.example"]);
+    assert_eq!(exit_code(&domain), 0, "{}", stdout(&domain));
+    assert!(
+        stdout(&domain).contains("3 asset(s), 2 service(s)"),
+        "{}",
+        stdout(&domain)
     );
     let _ = std::fs::remove_dir_all(&lab);
 }

@@ -86,6 +86,7 @@ cargo build --release
 ./target/release/aegis pcap capture.pcap        # ruch, DNS i HTTP bez Wiresharka
 ./target/release/aegis pcap capture.pcap --save # zapisuje przepływy i hosty do bazy
 ./target/release/aegis targets                 # endpointy HTTP w zakresie, odkryte dotąd
+./target/release/aegis seed --target 192.0.2.10 # rekordy labu dla workflow bez skanu
 ./target/release/aegis run httpx --from-store   # jedno uruchomienie na endpoint
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md

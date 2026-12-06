@@ -88,6 +88,7 @@ cargo build --release
 ./target/release/aegis pcap capture.pcap        # traffic, DNS and HTTP without Wireshark
 ./target/release/aegis pcap capture.pcap --save # store the flows and hosts
 ./target/release/aegis targets                 # in-scope HTTP endpoints found so far
+./target/release/aegis seed --target 192.0.2.10 # lab rows for a workflow without a scan
 ./target/release/aegis run httpx --from-store   # one run per endpoint, no copy-pasting
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md

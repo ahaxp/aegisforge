@@ -366,6 +366,12 @@ with its own file. `web-recon` uses `httpx`'s `probe_list` for its `probe`
 step; `nuclei`'s `scan_list` shows the same shape for a tier B parser, where
 the profile only swaps `-u {target}` for `-l {{targets}}`.
 
+To review a bulk step without owning the scanner, `aegis seed --target
+<address|domain>` writes the rows a first pass would have found — an address
+with 8080/8443/22, or a domain with its `www`/`api` siblings and 80/443 — and
+`aegis seed --dry-run` prints them first. Every seeded value passes the scope
+guard, so the store never holds a row the next step would have to deny.
+
 Typed placeholders fail before rendering when the value has the wrong shape.
 For example, `kind: ip` rejects `example.com`, `kind: cidr` rejects `10.0.0.1`
 without a prefix, and `kind: url` rejects `http://user:secret@example.com/`
@@ -532,6 +538,11 @@ every step and its attempt count; `--json` prints the records unchanged.
 - `aegis workflow retry <run_id>` resets failed, blocked and interrupted
   steps and resumes; `--step <id>` retries one step. Nothing failed means
   nothing is invented.
+- `aegis seed --target <address|domain>` writes a small lab surface (an
+  address with 8080/8443/22, or a domain with its `www`/`api` siblings and
+  80/443) so a workflow can be planned against real rows without running a
+  scanner first; `--dry-run` prints them, and every value passes the scope
+  guard. The audit trail records one `store.seed` entry.
 - `aegis workflow run <name> --from-store` runs the workflow once per
   in-scope HTTP endpoint already in the store. The endpoints are recomputed at
   the start of every wave, so a later step sees the hosts an earlier step

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use aegis_core::audit::AuditLog;
 use aegis_core::model::{
-    Artifact, Host, PacketFlow, Platform, RunStatus, Service, Severity, ToolRun,
+    Artifact, Asset, AssetKind, Host, PacketFlow, Platform, RunStatus, Service, Severity, ToolRun,
 };
 use aegis_core::params::ParamSource;
 use aegis_core::registry::{OutputFormat, PlaceholderKind, RateLimit, RiskLevel, ToolManifest};
@@ -35,7 +35,7 @@ use chrono::Utc;
 use crate::app::App;
 use crate::cli::{
     AuditCommand, Cli, Command, EngagementCommand, InitArgs, PcapArgs, PcapCommand, ReportArgs,
-    ReportFormat, ResultsCommand, RunArgs, ScopeCommand, TargetsArgs, ToolsCommand,
+    ReportFormat, ResultsCommand, RunArgs, ScopeCommand, SeedArgs, TargetsArgs, ToolsCommand,
     WorkflowCommand,
 };
 use crate::error::CliError;
@@ -71,6 +71,7 @@ pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
         Command::Tools { command } => tools(&app, command)?,
         Command::Run(args) => run(&app, args)?,
         Command::Targets(args) => targets(&app, args)?,
+        Command::Seed(args) => seed(&app, args)?,
         Command::Workflow { command } => workflow(&app, command)?,
         Command::Pcap(args) => pcap(&app, args)?,
         Command::Report(args) => report(&app, args)?,
@@ -2703,6 +2704,159 @@ fn service_matches(service: &Service, names: &[String], ports: &[u16]) -> bool {
             "http-alt" | "https-alt" => service.is_http(),
             other => name == other,
         })
+}
+
+/// One row `aegis seed` writes into the store.
+///
+/// The surface is deliberately small and fixed: an engagement seeded twice
+/// must render the same plan, otherwise a workflow review cannot be repeated.
+enum SeedRow {
+    /// An asset of a given kind and value.
+    Asset(AssetKind, String),
+    /// A TCP service on one host.
+    Service {
+        name: &'static str,
+        host: String,
+        port: u16,
+    },
+}
+
+impl SeedRow {
+    /// Value the scope guard checks before anything is written.
+    fn value(&self) -> &str {
+        match self {
+            SeedRow::Asset(_, value) => value,
+            SeedRow::Service { host, .. } => host,
+        }
+    }
+
+    /// One line for the operator.
+    fn label(&self) -> String {
+        match self {
+            SeedRow::Asset(kind, value) => format!("asset {} {value}", kind.as_str()),
+            SeedRow::Service { name, host, port } => format!("service {name} {host}:{port}"),
+        }
+    }
+
+    fn write(&self, store: &Store, engagement: &str) -> Result<(), CliError> {
+        match self {
+            SeedRow::Asset(kind, value) => {
+                store.upsert_asset(&Asset::new(*kind, value.clone(), "aegis-seed"))?;
+            }
+            SeedRow::Service { name, host, port } => {
+                let mut service = Service::new(host.clone(), *port, "tcp");
+                service.name = Some((*name).to_string());
+                store.record_service(engagement, &service)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Rows a fresh lab engagement would have discovered for one target.
+///
+/// An address gets its three usual ports; a domain gets its `www` and `api`
+/// siblings plus plain HTTP, which is what makes `consumes` (and therefore a
+/// bulk page) testable without a scanner.
+fn lab_surface(target: &str) -> Result<Vec<SeedRow>, CliError> {
+    if target.parse::<IpAddr>().is_ok() {
+        return Ok(vec![
+            SeedRow::Asset(AssetKind::Ip, target.to_string()),
+            SeedRow::Service {
+                name: "http",
+                host: target.to_string(),
+                port: 8080,
+            },
+            SeedRow::Service {
+                name: "https",
+                host: target.to_string(),
+                port: 8443,
+            },
+            SeedRow::Service {
+                name: "ssh",
+                host: target.to_string(),
+                port: 22,
+            },
+        ]);
+    }
+    let domain = normalize_domain(target).map_err(|_| {
+        CliError::Message(format!(
+            "seed needs an address or a domain, not {target:?}; authorize networks and URLs with `aegis scope add`"
+        ))
+    })?;
+    Ok(vec![
+        SeedRow::Asset(AssetKind::Domain, domain.clone()),
+        SeedRow::Asset(AssetKind::Domain, format!("www.{domain}")),
+        SeedRow::Asset(AssetKind::Domain, format!("api.{domain}")),
+        SeedRow::Service {
+            name: "http",
+            host: domain.clone(),
+            port: 80,
+        },
+        SeedRow::Service {
+            name: "https",
+            host: domain,
+            port: 443,
+        },
+    ])
+}
+
+/// Writes a small lab surface so a workflow can be reviewed without a scan.
+///
+/// Every row passes the scope guard first: a seed must not put a record in the
+/// store that a later `consumes` step would have to deny and audit.
+fn seed(app: &App, args: SeedArgs) -> Result<u8, CliError> {
+    let guard = app.scope()?;
+    let store = app.store()?;
+    sync_scope(app, &store, &guard)?;
+    let target = sanitize_target(&args.target);
+    let mut allowed = Vec::new();
+    let mut denied = Vec::new();
+    for row in lab_surface(&target)? {
+        if guard.check(row.value()).is_allowed() {
+            allowed.push(row);
+        } else {
+            denied.push(row.value().to_string());
+        }
+    }
+    if allowed.is_empty() {
+        println!(
+            "{} nothing for {target} is in scope; run `aegis scope add {target}` first",
+            style::deny()
+        );
+        return Ok(EXIT_SCOPE);
+    }
+    let mut assets = 0usize;
+    let mut services = 0usize;
+    for row in &allowed {
+        match row {
+            SeedRow::Asset(..) => assets += 1,
+            SeedRow::Service { .. } => services += 1,
+        }
+    }
+    let scope_note = if denied.is_empty() {
+        String::new()
+    } else {
+        format!(", {} out of scope", denied.len())
+    };
+    let detail = format!("{target} -> {assets} asset(s), {services} service(s){scope_note}");
+    if args.dry_run {
+        println!("{} would seed {detail}", style::info());
+    } else {
+        let engagement = guard.scope().engagement.clone();
+        for row in &allowed {
+            row.write(&store, &engagement)?;
+        }
+        app.audit().record("store.seed", &detail, "seeded")?;
+        println!("{} seeded {detail}", style::allow());
+    }
+    for row in &allowed {
+        println!("  {}", row.label());
+    }
+    for value in &denied {
+        println!("{} {value} is out of scope, skipped", style::warn());
+    }
+    Ok(EXIT_OK)
 }
 
 fn pcap(app: &App, args: PcapArgs) -> Result<u8, CliError> {

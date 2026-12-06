@@ -56,6 +56,8 @@ pub enum Command {
     Run(RunArgs),
     /// Lists the in-scope HTTP endpoints already discovered in the store.
     Targets(TargetsArgs),
+    /// Seeds the store with a small lab surface so a workflow can run without a scan.
+    Seed(SeedArgs),
     /// Lists and runs multi-step workflows.
     Workflow {
         #[command(subcommand)]
@@ -216,6 +218,17 @@ pub struct TargetsArgs {
     /// Print machine-readable JSON.
     #[arg(long)]
     pub json: bool,
+}
+
+/// Options for `aegis seed`.
+#[derive(Debug, clap::Args)]
+pub struct SeedArgs {
+    /// Target the seeded surface belongs to: an address or a domain.
+    #[arg(long, value_name = "TARGET")]
+    pub target: String,
+    /// Print what would be written and touch nothing.
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 /// Subcommands of `aegis workflow`.
