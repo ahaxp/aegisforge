@@ -321,8 +321,11 @@ A profile with `{target}` runs once per target. A profile with
 target, such as `["-l", "{{targets_file}}"]`: the engine writes the
 authorized target to `targets.txt` in the run directory before the process
 starts and substitutes that path, so the argument never carries a raw string
-the tool would parse itself. The file holds one line per process; a step with
-`consumes` still runs once per stored record, each with its own file.
+the tool would parse itself. The file holds one line per process. A step that
+both `consumes` records and selects a profile reading that file runs **once
+over the whole page**: `targets.txt` gets one line per consumed record, so a
+bulk scanner costs one process instead of one per record. Without a file slot
+the step keeps running once per record, each with its own file.
 
 Typed placeholders fail before rendering when the value has the wrong shape.
 For example, `kind: ip` rejects `example.com`, `kind: cidr` rejects `10.0.0.1`
@@ -473,7 +476,9 @@ steps:
   in-scope record (`services[...]` become `http(s)://host:port`, `assets[kind=…]`
   and `hosts` become the stored value), and `--target` is no longer needed for
   it. A stored row that fell out of scope is denied and audited, never handed
-  to a tool. With nothing stored yet a real run stops with a message naming the
+  to a tool. When the profile reads a page from a `targets_file` placeholder
+  and the tool declares a list param, the step instead runs once over the whole
+  page. With nothing stored yet a real run stops with a message naming the
   step; `--dry-run` plans against `--target` and says so.
 - Every transition (`pending`, `running`, `succeeded`, `failed`, `skipped`,
   `blocked`, `interrupted`) is written to the `workflow_runs` and `step_runs`

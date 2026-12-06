@@ -274,6 +274,11 @@ step with nothing to consume fails loudly instead of silently scanning the
 wrong target (a dry run still renders its command and says the fallback was
 used).
 
+A consumed step runs once per record, unless the profile reads a page: when the
+manifest declares a `targets_file` placeholder and a list param, the records
+become one file and the tool starts once, which is what makes a bulk scanner
+worth wiring into a pipeline.
+
 Progress is durable:
 
 - `aegis workflow run` creates a `WorkflowRun`, writes it to the store and

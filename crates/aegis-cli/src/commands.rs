@@ -923,9 +923,10 @@ struct Executed {
 /// How one run of a profile is requested.
 #[derive(Clone, Copy)]
 struct RunRequest<'a> {
-    /// Target that passed the scope guard; `None` for local analysis and for a
-    /// requested target that has not been authorized yet.
-    authorized: Option<&'a AuthorizedTarget>,
+    /// Records the run covers: empty for local analysis and for a requested
+    /// target, one for a single target, many for a page the profile reads from
+    /// a file.
+    page: &'a [AuthorizedTarget],
     /// Target as written into the run record and the audit line.
     target: &'a str,
     /// Directory the evidence tree grows under.
@@ -984,7 +985,7 @@ impl Execution<'_> {
                 manifest,
                 profile_name,
                 &RunRequest {
-                    authorized: None,
+                    page: &[],
                     target: &target,
                     base_dir,
                     overrides,
@@ -1054,11 +1055,47 @@ impl Execution<'_> {
             manifest,
             profile_name,
             &RunRequest {
-                authorized: Some(authorized),
+                page: std::slice::from_ref(authorized),
                 target: authorized.original(),
                 base_dir,
                 overrides,
                 consumed,
+            },
+        )
+    }
+
+    /// Executes a profile once over a page of authorized targets.
+    ///
+    /// The page reaches the tool as one file, so a bulk profile costs one
+    /// process for the whole page instead of one process per record. Every
+    /// line already passed the scope guard when the page was collected.
+    fn execute_page(
+        &self,
+        manifest: &ToolManifest,
+        profile_name: &str,
+        page: &[AuthorizedTarget],
+        base_dir: &Path,
+        overrides: &BTreeMap<String, String>,
+    ) -> Result<Executed, CliError> {
+        let target = match page {
+            [] => {
+                return Err(CliError::Message(format!(
+                    "{} pages a step but the page is empty",
+                    manifest.id
+                )))
+            }
+            [only] => only.original().to_string(),
+            _ => format!("page of {} targets", page.len()),
+        };
+        self.execute_inner(
+            manifest,
+            profile_name,
+            &RunRequest {
+                page,
+                target: &target,
+                base_dir,
+                overrides,
+                consumed: true,
             },
         )
     }
@@ -1089,12 +1126,18 @@ impl Execution<'_> {
         request: &RunRequest<'_>,
     ) -> Result<Executed, CliError> {
         let RunRequest {
-            authorized,
+            page,
             target,
             base_dir,
             overrides,
             consumed,
         } = *request;
+        // One record behaves exactly like a single authorized target; a longer
+        // page has no `{target}` to render, so the profile must read the file.
+        let single = match page {
+            [only] => Some(only),
+            _ => None,
+        };
         let (_, profile) = manifest.profile(Some(profile_name))?;
         let risk = manifest.risk_for(profile);
         let mut run = ToolRun::planned(manifest.id.clone(), target);
@@ -1161,14 +1204,14 @@ impl Execution<'_> {
             }
         }
 
-        run.target = authorized
-            .map(|target| target.original().to_string())
+        run.target = single
+            .map(|item| item.original().to_string())
             .unwrap_or_else(|| target.to_string());
         let run_dir = base_dir.join(&run.id);
         create_dir(&run_dir)?;
 
         let mut values: BTreeMap<String, String> = BTreeMap::new();
-        if authorized.is_none() {
+        if page.is_empty() {
             values.insert("target".to_string(), target.to_string());
         }
         let rate = manifest
@@ -1185,19 +1228,31 @@ impl Execution<'_> {
         if let Some(path) = &output_path {
             values.insert("output".to_string(), path.to_string_lossy().into_owned());
         }
-        if manifest.placeholders.contains_key("targets_file") {
-            // A list-style profile reads its target from a file. The line comes
-            // from the target that already passed the guard, so the file holds
-            // exactly what the audit trail approved.
-            let path = run_dir.join("targets.txt");
-            let line = authorized
-                .map(|item| item.original().to_string())
-                .unwrap_or_else(|| target.to_string());
-            write_file(&path, format!("{line}\n").as_bytes())?;
-            values.insert(
-                "targets_file".to_string(),
-                path.to_string_lossy().into_owned(),
-            );
+        // A list-style profile reads its targets from a file. The lines come
+        // from the records that already passed the guard, so the file holds
+        // exactly what the audit trail approved: one line per record, or the
+        // single requested target when no record backs this run.
+        for (name, placeholder) in &manifest.placeholders {
+            if name != "targets_file" && placeholder.kind != PlaceholderKind::TargetsFile {
+                continue;
+            }
+            let file_name = if name == "targets_file" {
+                "targets.txt".to_string()
+            } else {
+                format!("{name}.txt")
+            };
+            let path = run_dir.join(file_name);
+            let mut text = String::new();
+            if page.is_empty() {
+                text.push_str(target);
+                text.push('\n');
+            }
+            for item in page {
+                text.push_str(item.original());
+                text.push('\n');
+            }
+            write_file(&path, text.as_bytes())?;
+            values.insert(name.clone(), path.to_string_lossy().into_owned());
         }
         if let Some(wordlist) = &self.wordlist {
             let absolute = std::path::absolute(wordlist).unwrap_or_else(|_| wordlist.clone());
@@ -1240,8 +1295,8 @@ impl Execution<'_> {
             inject_params(manifest, &resolved, &run_dir, &mut values)?;
         }
 
-        let plan = match authorized {
-            Some(authorized) => manifest.render_authorized(Some(profile_name), authorized, &values),
+        let plan = match single {
+            Some(only) => manifest.render_authorized(Some(profile_name), only, &values),
             None => manifest.render(Some(profile_name), &values),
         };
         let plan = match plan {
@@ -1704,6 +1759,9 @@ fn workflow(app: &App, command: WorkflowCommand) -> Result<u8, CliError> {
 enum JobTarget {
     Requested(String),
     Authorized(AuthorizedTarget),
+    /// Every record a step consumes, handed at once to a profile that reads its
+    /// targets from a file.
+    Batch(Vec<AuthorizedTarget>),
 }
 
 fn execute_job(
@@ -1721,7 +1779,19 @@ fn execute_job(
         JobTarget::Authorized(target) => {
             execution.execute_authorized(manifest, profile, target, base_dir, inputs, true)
         }
+        JobTarget::Batch(page) => execution.execute_page(manifest, profile, page, base_dir, inputs),
     }
+}
+
+/// Whether a consumed step runs once over its page instead of once per record.
+///
+/// Two declarations have to meet: the profile reads its input from a file
+/// (`targets_file` is the only slot that can carry many targets), and a list
+/// param says the tool expects a page rather than one target. Without both,
+/// the record is all an argument can hold, so the step keeps running per
+/// record.
+fn batches_consumed_page(manifest: &ToolManifest) -> bool {
+    manifest.reads_target_page() && manifest.params.values().any(|spec| spec.kind.is_list())
 }
 
 /// How `aegis workflow` was invoked.
@@ -1895,6 +1965,17 @@ fn run_workflow_from(
                             )));
                         }
                     }
+                } else if batches_consumed_page(manifest) {
+                    // The profile reads a file, so the page costs one process
+                    // instead of one per record.
+                    println!(
+                        "{} step {} runs once over {} record(s) from {}",
+                        style::info(),
+                        step.id,
+                        consumed.len(),
+                        step.consumes.join(", ")
+                    );
+                    vec![JobTarget::Batch(consumed)]
                 } else {
                     println!(
                         "{} step {} consumes {} record(s) from {}",
@@ -3333,6 +3414,82 @@ placeholders:
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&audit_path);
         let _ = std::fs::remove_dir_all(&run_dir);
+    }
+
+    #[test]
+    fn a_consumed_step_batches_only_when_the_profile_reads_a_file() {
+        let bulk: ToolManifest = serde_yaml::from_str(BULK_PARAMS).expect("manifest");
+        bulk.validate().expect("valid");
+        assert!(bulk.reads_target_page());
+        assert!(
+            batches_consumed_page(&bulk),
+            "a file slot plus a list param batches the page"
+        );
+
+        let one: ToolManifest = serde_yaml::from_str(ONE_URL_PARAMS).expect("manifest");
+        one.validate().expect("valid");
+        assert!(!one.reads_target_page());
+        assert!(
+            !batches_consumed_page(&one),
+            "a single URL slot keeps running per record"
+        );
+    }
+
+    #[test]
+    fn a_page_run_writes_every_record_to_one_file() {
+        use aegis_core::model::new_id;
+
+        let path = std::env::temp_dir().join(format!("{}.redb", new_id("aegis-page")));
+        let audit_path = path.with_extension("jsonl");
+        let base = path.with_extension("run");
+        std::fs::create_dir_all(&base).expect("base dir");
+        let store = Store::open(&path).expect("store");
+        let mut scope = TargetScope::new("ENG-2026-053", "local lab");
+        scope.allow_cidr("192.0.2.0/24").expect("cidr");
+        scope.allow_cidr("2001:db8::/32").expect("ipv6 cidr");
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let audit = AuditLog::new(audit_path.clone());
+        let config = Config::default();
+        let limiter = Limiter::new(4, 0);
+        let execution = Execution {
+            config: &config,
+            scope: Some(&guard),
+            store: &store,
+            audit: &audit,
+            limiter: &limiter,
+            wordlist: None,
+            pcap: None,
+            dry_run: true,
+            confirm: false,
+            lab_safe: false,
+        };
+        let manifest: ToolManifest = serde_yaml::from_str(BULK_PARAMS).expect("manifest");
+        let page = [
+            guard.authorize("http://192.0.2.10:8080").expect("first"),
+            guard
+                .authorize("https://[2001:db8::5]:8443")
+                .expect("second"),
+        ];
+        let executed = execution
+            .execute_page(&manifest, "list", &page, &base, &BTreeMap::new())
+            .expect("page run");
+        assert_eq!(executed.run.target, "page of 2 targets");
+        assert!(
+            executed.run.command.contains("-l"),
+            "one command line for the whole page: {}",
+            executed.run.command
+        );
+        let file = base.join(&executed.run.id).join("targets.txt");
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("targets file"),
+            "http://192.0.2.10:8080\nhttps://[2001:db8::5]:8443\n",
+            "every record is one line of the same file"
+        );
+
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&audit_path);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

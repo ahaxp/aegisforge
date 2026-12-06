@@ -128,7 +128,9 @@ pusty JSON to błąd parsowania, nie cichy sukces.
   `service_http`).
 - `consumes` wyznacza cele kroku: uruchamia się on raz na każdy pasujący
   rekord w scope (`services` jako `http(s)://host:port`, `assets[kind=…]`
-  i `hosts` jako zapisana wartość). Cele są rozwiązywane na początku fali,
+  i `hosts` jako zapisana wartość), a gdy profil czyta stronę celów z pliku
+  (`targets_file`) i narzędzie deklaruje listowy param — raz na całą stronę.
+  Cele są rozwiązywane na początku fali,
   więc krok widzi dane zapisane przez wcześniejsze kroki tego samego biegu,
   a rekord spoza scope jest odrzucany i audytowany.
 - Stan każdego kroku (`pending`, `running`, `succeeded`, `failed`,
