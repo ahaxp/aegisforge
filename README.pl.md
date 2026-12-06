@@ -213,6 +213,7 @@ THM/HTB są w [`labs/README.md`](labs/README.md).
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — projekt, craty i invarianty
 - [`docs/MANIFESTS.md`](docs/MANIFESTS.md) — manifesty i workflow
 - [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — checklista odbioru v1.0 i dowody
+- [`docs/AUDIT-v1.0.md`](docs/AUDIT-v1.0.md) — odpowiedzi na audyt podręcznika v1.0
 - [`SECURITY.md`](SECURITY.md) — autoryzacja i zgłaszanie luk
 
 ## Licencja

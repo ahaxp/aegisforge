@@ -217,6 +217,7 @@ checklist live in [`labs/README.md`](labs/README.md).
 - [`docs/MANIFESTS.md`](docs/MANIFESTS.md) — manifest and workflow reference
 - [`docs/ROADMAP-v1.1.md`](docs/ROADMAP-v1.1.md) — manifest v2, parser tiers and stateful workflows
 - [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — v1.0 acceptance checklist and evidence
+- [`docs/AUDIT-v1.0.md`](docs/AUDIT-v1.0.md) — v1.0 handbook audit findings and their answers
 - [`SECURITY.md`](SECURITY.md) — authorized use and disclosure
 
 ## License
