@@ -316,20 +316,55 @@ Arguments are templates: `{name}` is replaced from the declared placeholders.
 The doubled spelling `{{name}}` means the same slot and is accepted so
 published examples that use it keep working.
 
-A profile with `{target}` runs once per target. A profile with
-`{targets_file}` serves tools whose list flag is the only way to pass a
-target, such as `["-l", "{{targets_file}}"]`: the engine writes the
-authorized target to `targets.txt` in the run directory before the process
-starts and substitutes that path, so the argument never carries a raw string
-the tool would parse itself. The file holds one line per process. A step that
-both `consumes` records and selects a profile reading that file runs **once
-over the whole page**: `targets.txt` gets one line per consumed record, so a
-bulk scanner costs one process instead of one per record. Without a file slot
-the step keeps running once per record, each with its own file. `httpx`
-`probe_list` is the reference: `["-l", "{{targets}}", …]` plus
-`targets: { kind: targets_file }` and a `targets` param, used by the `probe`
-step of `web-recon`; `nuclei` `scan_list` shows the same shape for a tier B
-parser, where the profile only swaps `-u {target}` for `-l {{targets}}`.
+### The bulk pattern: `target` and `targets`
+
+A tool that can scan one endpoint or a whole page declares exactly one shape.
+`httpx` (`probe`, `headers`, `probe_list`) and `nuclei` (`scan`, `cves`,
+`scan_list`) are the reference pair:
+
+```yaml
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
+  output:
+    type: path
+    scope: run_dir
+    required: true
+profiles:
+  probe:
+    args: ["-u", "{target}", "-silent", "-o", "{output}"]        # one endpoint
+  probe_list:
+    args: ["-l", "{{targets}}", "-silent", "-o", "{output}"]     # the whole page
+placeholders:
+  target: { kind: scope_target, required: false }
+  targets: { kind: targets_file }
+  output: { kind: output_path, required: true }
+```
+
+- `target` stays a `scope_target` but is **not** required: a required
+  placeholder has to appear in every profile, and the page profile has no
+  `{target}`. `requires_scope` still holds, because `targets_file` carries the
+  scope obligation; every run that renders `{target}` reaches it through the
+  engine, which authorizes the target first.
+- `targets` is the page: `kind: targets_file` and never required, plus a list
+  param of the same name with a `source`. The param is what tells the engine
+  the tool expects many targets instead of one.
+- A profile uses either `{target}` or `{{targets}}`, never both. The catalog
+  test `every_bulk_profile_follows_the_page_pattern` enforces all of this for
+  any manifest that declares a `targets_file` slot, so a third bulk tool
+  cannot invent a different vocabulary.
+
+A profile with `{target}` runs once per target. The page profile receives one
+file instead: the engine writes the authorized targets to `targets.txt` in the
+run directory before the process starts and substitutes that path, so the
+argument never carries a raw string the tool would parse itself. The file holds
+one line per process, and a step that both `consumes` records and selects a
+page profile runs **once over the whole page** — one line per consumed record,
+one process. Without a file slot the step keeps running once per record, each
+with its own file. `web-recon` uses `httpx`'s `probe_list` for its `probe`
+step; `nuclei`'s `scan_list` shows the same shape for a tier B parser, where
+the profile only swaps `-u {target}` for `-l {{targets}}`.
 
 Typed placeholders fail before rendering when the value has the wrong shape.
 For example, `kind: ip` rejects `example.com`, `kind: cidr` rejects `10.0.0.1`

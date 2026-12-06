@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use aegis_core::registry::PlaceholderKind;
 use aegis_core::{OutputFormat, ParserTier, ToolRegistry, Workflow};
 
 fn manifests_root() -> PathBuf {
@@ -85,6 +86,82 @@ fn every_profile_renders_a_complete_command() {
     assert!(
         rendered >= 30,
         "expected every reviewed profile to be exercised, found {rendered}"
+    );
+}
+
+/// One vocabulary for a tool that scans either one endpoint or a page: `target`
+/// for the single case, `targets` for the file. Without this test each new bulk
+/// manifest would pick its own names and the engine's page detection would
+/// drift with them.
+#[test]
+fn every_bulk_profile_follows_the_page_pattern() {
+    let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
+        .expect("tool manifests should load");
+    let mut checked = 0usize;
+    for tool in registry.iter() {
+        let page_slots: Vec<&str> = tool
+            .placeholders
+            .iter()
+            .filter(|(_, spec)| spec.kind == PlaceholderKind::TargetsFile)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if page_slots.is_empty() {
+            continue;
+        }
+        checked += 1;
+        assert_eq!(
+            page_slots,
+            vec!["targets"],
+            "{}: the page slot is named `targets`",
+            tool.id
+        );
+        let page = &tool.placeholders["targets"];
+        assert!(
+            !page.required,
+            "{}: the page slot is never required",
+            tool.id
+        );
+
+        let target = tool.placeholders.get("target").unwrap_or_else(|| {
+            panic!("{}: the bulk pattern needs a `target` placeholder", tool.id)
+        });
+        assert_eq!(target.kind, PlaceholderKind::ScopeTarget, "{}", tool.id);
+        assert!(
+            !target.required,
+            "{}: `target` must be optional so the page profile can omit it",
+            tool.id
+        );
+
+        let param = tool
+            .params
+            .get("targets")
+            .unwrap_or_else(|| panic!("{}: the page slot needs a `targets` param", tool.id));
+        assert!(
+            param.kind.is_list(),
+            "{}: `targets` must be a list, not {}",
+            tool.id,
+            param.kind.as_str()
+        );
+        assert!(
+            param.source.is_some(),
+            "{}: `targets` needs a source, otherwise nothing fills the page",
+            tool.id
+        );
+
+        for (name, profile) in &tool.profiles {
+            let args = profile.args.join(" ");
+            let single = args.contains("{target}");
+            let page_use = args.contains("{targets}");
+            assert!(
+                single ^ page_use,
+                "{}:{name} must use either {{target}} or {{{{targets}}}}, not both and not neither",
+                tool.id
+            );
+        }
+    }
+    assert!(
+        checked >= 2,
+        "expected at least httpx and nuclei to follow the pattern, found {checked}"
     );
 }
 

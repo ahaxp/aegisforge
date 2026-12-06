@@ -17,6 +17,10 @@ params:
   targets:
     type: url_list
     source: "services[where=http|https]"
+  output:
+    type: path
+    scope: run_dir
+    required: true
 profiles:
   scan:
     description:
