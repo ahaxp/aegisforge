@@ -16,7 +16,7 @@ use aegis_core::model::{
     Artifact, Host, PacketFlow, Platform, RunStatus, Service, Severity, ToolRun,
 };
 use aegis_core::params::ParamSource;
-use aegis_core::registry::{OutputFormat, RateLimit, RiskLevel, ToolManifest};
+use aegis_core::registry::{OutputFormat, PlaceholderKind, RateLimit, RiskLevel, ToolManifest};
 use aegis_core::runner::{self, CommandPlan, RunOutcome};
 use aegis_core::scope::{
     normalize_domain, sanitize_target, AuthorizedTarget, DenialReason, ScopeGuard,
@@ -920,6 +920,23 @@ struct Executed {
     output_path: Option<PathBuf>,
 }
 
+/// How one run of a profile is requested.
+#[derive(Clone, Copy)]
+struct RunRequest<'a> {
+    /// Target that passed the scope guard; `None` for local analysis and for a
+    /// requested target that has not been authorized yet.
+    authorized: Option<&'a AuthorizedTarget>,
+    /// Target as written into the run record and the audit line.
+    target: &'a str,
+    /// Directory the evidence tree grows under.
+    base_dir: &'a Path,
+    /// Placeholder values supplied by a workflow step.
+    overrides: &'a BTreeMap<String, String>,
+    /// One record of a per-record step: that record, not the store query, is
+    /// the page a param source would otherwise produce.
+    consumed: bool,
+}
+
 /// Runs tier C normalizers under the workspace sandbox and limiter.
 ///
 /// The scanner's own permit is released before parsing starts, so a normalizer
@@ -963,7 +980,17 @@ impl Execution<'_> {
         if !manifest.requires_scope_for(profile) {
             // Local evidence analysis: nothing leaves the machine, so there is
             // no network target for the scope guard to authorize.
-            return self.execute_inner(manifest, profile_name, None, &target, base_dir, overrides);
+            return self.execute_inner(
+                manifest,
+                profile_name,
+                &RunRequest {
+                    authorized: None,
+                    target: &target,
+                    base_dir,
+                    overrides,
+                    consumed: false,
+                },
+            );
         }
         let guard = self.scope.ok_or_else(|| {
             CliError::Message(format!(
@@ -983,7 +1010,14 @@ impl Execution<'_> {
                         pinned_summary(&authorized)
                     ),
                 )?;
-                self.execute_authorized(manifest, profile_name, &authorized, base_dir, overrides)
+                self.execute_authorized(
+                    manifest,
+                    profile_name,
+                    &authorized,
+                    base_dir,
+                    overrides,
+                    false,
+                )
             }
             Err(denied) => {
                 let reason = denied.reason().unwrap_or(DenialReason::Invalid);
@@ -1003,6 +1037,10 @@ impl Execution<'_> {
     /// This is the only path that renders `{target}`: it substitutes the
     /// verified address (or appends the declared resolve mapping), so the
     /// tool never performs a second, independent DNS lookup.
+    ///
+    /// `consumed` marks a run that is one record of a per-record step. Such a
+    /// run takes its input from that record, so a param `source` is not
+    /// resolved: the record, not the store-wide query, is the page.
     fn execute_authorized(
         &self,
         manifest: &ToolManifest,
@@ -1010,14 +1048,18 @@ impl Execution<'_> {
         authorized: &AuthorizedTarget,
         base_dir: &Path,
         overrides: &BTreeMap<String, String>,
+        consumed: bool,
     ) -> Result<Executed, CliError> {
         self.execute_inner(
             manifest,
             profile_name,
-            Some(authorized),
-            authorized.original(),
-            base_dir,
-            overrides,
+            &RunRequest {
+                authorized: Some(authorized),
+                target: authorized.original(),
+                base_dir,
+                overrides,
+                consumed,
+            },
         )
     }
 
@@ -1044,11 +1086,15 @@ impl Execution<'_> {
         &self,
         manifest: &ToolManifest,
         profile_name: &str,
-        authorized: Option<&AuthorizedTarget>,
-        target: &str,
-        base_dir: &Path,
-        overrides: &BTreeMap<String, String>,
+        request: &RunRequest<'_>,
     ) -> Result<Executed, CliError> {
+        let RunRequest {
+            authorized,
+            target,
+            base_dir,
+            overrides,
+            consumed,
+        } = *request;
         let (_, profile) = manifest.profile(Some(profile_name))?;
         let risk = manifest.risk_for(profile);
         let mut run = ToolRun::planned(manifest.id.clone(), target);
@@ -1183,6 +1229,15 @@ impl Execution<'_> {
                 "input_pcap".to_string(),
                 absolute.to_string_lossy().into_owned(),
             );
+        }
+        // A param with a `source` is a value, not a promise: it is read from
+        // the store and filled into the argument slot that names it, so the
+        // manifest never renders a command with a hole in it.
+        if !consumed {
+            let resolved = param_values(
+                self.scope, self.store, self.audit, manifest, target, &detail,
+            )?;
+            inject_params(manifest, &resolved, &run_dir, &mut values)?;
         }
 
         let plan = match authorized {
@@ -1485,6 +1540,7 @@ fn run_from_store(
             endpoint,
             &app.runs_dir(),
             &BTreeMap::new(),
+            true,
         )?;
         print_execution(app, &executed);
         match executed.run.status {
@@ -1663,7 +1719,7 @@ fn execute_job(
             execution.execute(manifest, profile, target, base_dir, inputs)
         }
         JobTarget::Authorized(target) => {
-            execution.execute_authorized(manifest, profile, target, base_dir, inputs)
+            execution.execute_authorized(manifest, profile, target, base_dir, inputs, true)
         }
     }
 }
@@ -2374,6 +2430,20 @@ fn consumed_targets(
             }
         }
     }
+    authorized_candidates(guard, audit, candidates, context)
+}
+
+/// Authorizes every candidate, recording an allow or a refusal per value.
+///
+/// Shared by `consumes` and by param sources: both read rows from the store,
+/// and both must refuse a row that drifted out of scope instead of handing it
+/// to a tool.
+fn authorized_candidates(
+    guard: &ScopeGuard,
+    audit: &AuditLog,
+    candidates: BTreeSet<String>,
+    context: &str,
+) -> Result<Vec<AuthorizedTarget>, CliError> {
     let mut targets = Vec::with_capacity(candidates.len());
     for candidate in candidates {
         let candidate = sanitize_target(&candidate);
@@ -2398,6 +2468,132 @@ fn consumed_targets(
         }
     }
     Ok(targets)
+}
+
+/// Values a manifest's params take from the sources they declare.
+///
+/// Only a param with `source` is resolved: a param without one is filled by
+/// the engine (an output path) or by the step's `inputs`. Records come from
+/// the store and every candidate passes the scope guard, exactly like a
+/// `consumes` entry, so a param cannot widen the engagement by accident.
+fn param_values(
+    guard: Option<&ScopeGuard>,
+    store: &Store,
+    audit: &AuditLog,
+    manifest: &ToolManifest,
+    target: &str,
+    context: &str,
+) -> Result<BTreeMap<String, Vec<String>>, CliError> {
+    let mut resolved = BTreeMap::new();
+    for (name, spec) in &manifest.params {
+        let Some(raw) = spec.source.as_deref() else {
+            continue;
+        };
+        let source = ParamSource::parse(raw).map_err(|message| {
+            CliError::Message(format!("{} param {name}: {message}", manifest.id))
+        })?;
+        if source == ParamSource::Target {
+            resolved.insert(name.clone(), vec![target.to_string()]);
+            continue;
+        }
+        let guard = guard.ok_or_else(|| {
+            CliError::Message(format!(
+                "{} param {name:?} reads the store, which needs an engagement scope; run `aegis init` first",
+                manifest.id
+            ))
+        })?;
+        let mut candidates: BTreeSet<String> = BTreeSet::new();
+        match source {
+            ParamSource::Services { names, ports } => {
+                for service in store.list_services()? {
+                    if service_matches(&service, &names, &ports) {
+                        candidates.insert(service.http_url());
+                    }
+                }
+            }
+            ParamSource::Assets { kind } => {
+                for asset in store.list_assets()? {
+                    if asset.kind == kind {
+                        candidates.insert(asset.value);
+                    }
+                }
+            }
+            ParamSource::Hosts => {
+                for host in store.list_hosts()? {
+                    candidates.insert(host.ip_address);
+                }
+            }
+            ParamSource::Findings { .. } => {
+                return Err(CliError::Message(format!(
+                    "{} param {name}: findings are not a command-line argument; report them instead",
+                    manifest.id
+                )));
+            }
+            ParamSource::Target => unreachable!("handled above"),
+        }
+        let detail = format!("{context} param {name}");
+        let authorized = authorized_candidates(guard, audit, candidates, &detail)?;
+        resolved.insert(
+            name.clone(),
+            authorized
+                .iter()
+                .map(|item| item.original().to_string())
+                .collect(),
+        );
+    }
+    Ok(resolved)
+}
+
+/// Fills resolved param values into the placeholders that name them.
+///
+/// A value list reaches a command line in one of two ways: the whole page goes
+/// into a `targets_file` placeholder (the tool reads a file), or exactly one
+/// value fills one argument. Anything else is reported with the param name,
+/// because silently dropping records would hide a broken manifest. A value the
+/// operator supplied as a step input wins over the resolved one.
+fn inject_params(
+    manifest: &ToolManifest,
+    resolved: &BTreeMap<String, Vec<String>>,
+    run_dir: &Path,
+    values: &mut BTreeMap<String, String>,
+) -> Result<(), CliError> {
+    for (name, page) in resolved {
+        let Some(placeholder) = manifest.placeholders.get(name) else {
+            // The param documents the workflow interface; `consumes` decides
+            // what the step reads, so it has no argument slot of its own.
+            continue;
+        };
+        if placeholder.kind == PlaceholderKind::TargetsFile {
+            if page.is_empty() {
+                continue;
+            }
+            let path = run_dir.join(format!("{name}.txt"));
+            let mut text = String::with_capacity(page.iter().map(|line| line.len() + 1).sum());
+            for line in page {
+                text.push_str(line);
+                text.push('\n');
+            }
+            write_file(&path, text.as_bytes())?;
+            values
+                .entry(name.clone())
+                .or_insert_with(|| path.to_string_lossy().into_owned());
+            continue;
+        }
+        match page.as_slice() {
+            [only] => {
+                values.entry(name.clone()).or_insert_with(|| only.clone());
+            }
+            [] => {}
+            page => {
+                return Err(CliError::Message(format!(
+                    "{} param {name:?} resolved {} values but placeholder {name:?} takes one; declare the placeholder as kind: targets_file to pass the page as a file",
+                    manifest.id,
+                    page.len()
+                )))
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Name and port filter shared by `services[...]` consumption.
@@ -3011,6 +3207,132 @@ mod tests {
         drop(store);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&audit_path);
+    }
+
+    const BULK_PARAMS: &str = r#"
+schema_version: 2
+id: bulk-probe
+binary: bulk-probe
+category: web-assessment
+phase: 3
+name: { en: Bulk probe, pl: Masowa sonda }
+description: { en: Probes a page., pl: Sonduje stronę. }
+requires_scope: true
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
+profiles:
+  list:
+    description: { en: Read the page from a file., pl: Czyta stronę z pliku. }
+    args: ["-l", "{targets}"]
+placeholders:
+  targets: { kind: targets_file, required: true }
+"#;
+
+    const ONE_URL_PARAMS: &str = r#"
+schema_version: 2
+id: one-url
+binary: one-url
+category: web-assessment
+phase: 3
+name: { en: One URL, pl: Jeden URL }
+description: { en: Probes one endpoint., pl: Sonduje jeden endpoint. }
+requires_scope: false
+params:
+  targets:
+    type: url_list
+    source: "services[where=http;port=8080]"
+profiles:
+  single:
+    description: { en: One endpoint., pl: Jeden endpoint. }
+    args: ["-u", "{targets}"]
+placeholders:
+  targets: { kind: url, required: true }
+"#;
+
+    #[test]
+    fn param_sources_fill_the_arguments_they_name() {
+        use aegis_core::model::new_id;
+
+        let path = std::env::temp_dir().join(format!("{}.redb", new_id("aegis-params")));
+        let audit_path = path.with_extension("jsonl");
+        let run_dir = path.with_extension("run");
+        std::fs::create_dir_all(&run_dir).expect("run dir");
+        let store = Store::open(&path).expect("store");
+        for (host, port, name) in [
+            ("192.0.2.10", 8080u16, "http"),
+            ("192.0.2.10", 22, "ssh"),
+            ("2001:db8::5", 8443, "https"),
+        ] {
+            let mut service = Service::new(host, port, "tcp");
+            service.name = Some(name.to_string());
+            store.save_service(&service).expect("service");
+        }
+
+        let mut scope = TargetScope::new("ENG-2026-052", "local lab");
+        scope.allow_cidr("192.0.2.0/24").expect("cidr");
+        scope.allow_cidr("2001:db8::/32").expect("ipv6 cidr");
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let audit = AuditLog::new(audit_path.clone());
+
+        let bulk: ToolManifest = serde_yaml::from_str(BULK_PARAMS).expect("manifest");
+        bulk.validate().expect("valid");
+        let resolved = param_values(
+            Some(&guard),
+            &store,
+            &audit,
+            &bulk,
+            "192.0.2.10",
+            "bulk-probe:list",
+        )
+        .expect("resolve");
+        assert_eq!(
+            resolved["targets"],
+            ["http://192.0.2.10:8080", "https://[2001:db8::5]:8443"],
+            "ssh yields no URL and the page keeps its order"
+        );
+        let mut values = BTreeMap::new();
+        inject_params(&bulk, &resolved, &run_dir, &mut values).expect("inject");
+        let page = PathBuf::from(values.get("targets").expect("file value"));
+        assert_eq!(
+            std::fs::read_to_string(&page).expect("page"),
+            "http://192.0.2.10:8080\nhttps://[2001:db8::5]:8443\n"
+        );
+        let plan = bulk.render(None, &values).expect("render");
+        assert_eq!(
+            plan.args,
+            ["-l".to_string(), page.to_string_lossy().into_owned()]
+        );
+
+        let one: ToolManifest = serde_yaml::from_str(ONE_URL_PARAMS).expect("manifest");
+        one.validate().expect("valid");
+        let resolved = param_values(Some(&guard), &store, &audit, &one, "192.0.2.10", "one-url")
+            .expect("resolve");
+        let mut values = BTreeMap::new();
+        inject_params(&one, &resolved, &run_dir, &mut values)
+            .expect("one value fills one argument");
+        assert_eq!(values["targets"], "http://192.0.2.10:8080");
+
+        let mut wide = resolved.clone();
+        wide.insert(
+            "targets".to_string(),
+            vec![
+                "http://192.0.2.10:8080".to_string(),
+                "http://192.0.2.11".to_string(),
+            ],
+        );
+        let error = inject_params(&one, &wide, &run_dir, &mut BTreeMap::new())
+            .expect_err("a page cannot fill one argument");
+        assert!(
+            error.to_string().contains("takes one"),
+            "the refusal names the slot: {error}"
+        );
+
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&audit_path);
+        let _ = std::fs::remove_dir_all(&run_dir);
     }
 
     #[test]

@@ -207,8 +207,10 @@ field is required only when a v2 feature is used.
   `int`), the store query that produces it (`services[where=http|https]`,
   `assets[kind=url]`, `hosts`, `findings[severity>=high]`, `target`), the
   directory a path belongs to, and whether it is required. The expression
-  grammar lives in `aegis-core::params`; parsing it is a validation step, so
-  a typo fails the catalog instead of silently matching nothing.
+  grammar lives in `aegis-core::params`: it is parsed at load time, so a typo
+  fails the catalog instead of silently matching nothing, and the same
+  expression is resolved at run time, where every record passes the scope
+  guard and lands in the placeholder that names the param.
 - **Profile overrides.** `risk_level`, `requires_scope`, `timeout_s`,
   `rate_limit: {rps, concurrency}`, `privileges` and `parser` may be set per
   profile. `risk_for`, `requires_scope_for`, `rate_limit_for` and

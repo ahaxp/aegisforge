@@ -144,6 +144,32 @@ params:
 - Quote a source expression in YAML (`"services[where=http|https]"`); an
   unquoted one opens a nested flow sequence.
 
+A param with a `source` is a value, not a promise: the engine resolves it when
+the step runs, authorizes every record exactly like a `consumes` entry, and
+fills it into the placeholder **of the same name**. A `targets_file`
+placeholder receives the whole page, one value per line; every other
+placeholder takes exactly one value, and a longer page is refused with the
+param name instead of being truncated. A value supplied as a step `input` wins
+over the resolved one, and a param without a matching placeholder only
+documents the workflow interface (`consumes` decides what the step reads).
+
+```yaml
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
+placeholders:
+  targets: { kind: targets_file, required: true }   # written to <run>/targets.txt
+profiles:
+  list:
+    description: { en: Read the page from a file., pl: Czyta stronę z pliku. }
+    args: ["-l", "{targets}"]
+```
+
+A param whose name matches a placeholder must fit that slot: a list can only
+fill a file (`targets_file`) or a single-value slot of the same shape, and a
+mismatch fails `tools validate` instead of the run.
+
 Every profile can override the tool defaults, which is how one manifest
 carries a gentle default and a slower, riskier technique:
 
