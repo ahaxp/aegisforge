@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use aegis_core::model::{
-    Artifact, Asset, Engagement, Finding, Host, PacketFlow, Platform, RuleKind, ScopeRule, Service,
-    Severity, ToolRun,
+    Artifact, Asset, AssetKind, Engagement, Finding, Host, PacketFlow, Platform, RuleKind,
+    ScopeRule, Service, Severity, ToolRun,
 };
 use aegis_core::{StepRun, TargetScope, WorkflowRun};
 use chrono::Utc;
@@ -114,6 +114,15 @@ impl Store {
         Ok(true)
     }
 
+    /// Removes one asset, keyed by its `kind:value` pair.
+    ///
+    /// Returns whether the row existed. Only `aegis seed --clear` uses this: an
+    /// engagement keeps every observation it ever made, so removal has to be
+    /// asked for explicitly and by a caller that knows what it wrote.
+    pub fn remove_asset(&self, kind: AssetKind, value: &str) -> Result<bool, DbError> {
+        remove(&self.db, schema::ASSETS, &asset_key(kind, value))
+    }
+
     /// Lists assets ordered by value.
     pub fn list_assets(&self) -> Result<Vec<Asset>, DbError> {
         let mut assets: Vec<Asset> = read_all(&self.db, schema::ASSETS, "assets")?;
@@ -124,6 +133,11 @@ impl Store {
     /// Records a service observation.
     pub fn save_service(&self, service: &Service) -> Result<(), DbError> {
         put(&self.db, schema::SERVICES, "services", &service.id, service)
+    }
+
+    /// Removes one service by id. Returns whether the row existed.
+    pub fn remove_service(&self, id: &str) -> Result<bool, DbError> {
+        remove(&self.db, schema::SERVICES, id)
     }
 
     /// Lists services ordered by asset and port.
@@ -277,6 +291,13 @@ impl Store {
         }
         put(&self.db, schema::HOSTS, "hosts", &key, host)?;
         Ok(true)
+    }
+
+    /// Removes one host by engagement and address.
+    ///
+    /// Returns whether the row existed.
+    pub fn remove_host(&self, engagement: &str, ip: &str) -> Result<bool, DbError> {
+        remove(&self.db, schema::HOSTS, &format!("{engagement}:{ip}"))
     }
 
     /// Lists hosts ordered by engagement and address.
@@ -598,6 +619,25 @@ fn scope_rules_of(scope: &TargetScope) -> Vec<ScopeRule> {
         ));
     }
     rules
+}
+
+fn remove(db: &Database, table: TableDefinition<&str, &str>, key: &str) -> Result<bool, DbError> {
+    let transaction = db.begin_write()?;
+    let removed = {
+        let mut writer = match transaction.open_table(table) {
+            Ok(writer) => writer,
+            // A table that was never written has nothing to remove; redb
+            // aborts the transaction when it is dropped here.
+            Err(redb::TableError::TableDoesNotExist(_)) => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        // The guard returned by `remove` borrows `writer`, so it must be
+        // dropped before the block ends and `writer` goes away.
+        let existed = writer.remove(key)?.is_some();
+        existed
+    };
+    transaction.commit()?;
+    Ok(removed)
 }
 
 fn read_all<T: DeserializeOwned>(
