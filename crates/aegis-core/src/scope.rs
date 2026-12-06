@@ -862,6 +862,29 @@ fn canonical_net(net: IpNet) -> IpNet {
     }
 }
 
+/// Removes URL credentials from a target before it reaches a log or a record.
+///
+/// [`AuthorizedTarget::original`] is already sanitized, but a denied or invalid
+/// target never produces one and a run record or audit line must not keep a
+/// password that the operator embedded in a URL. This only strips userinfo; it
+/// does not validate and never changes the host that will be authorized.
+pub fn sanitize_target(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let (scheme, rest) = match trimmed.split_once("://") {
+        Some((scheme, rest)) => (Some(scheme), rest),
+        None => (None, trimmed),
+    };
+    let (authority, path) = split_path(rest);
+    let host = match authority.rsplit_once('@') {
+        Some((_, host)) => host,
+        None => authority,
+    };
+    match scheme {
+        Some(scheme) => format!("{scheme}://{host}{path}"),
+        None => format!("{host}{path}"),
+    }
+}
+
 fn parse_target(raw: &str) -> Result<ParsedTarget, ScopeDecision> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -1463,6 +1486,20 @@ mod tests {
             .expect("authorized");
         assert_eq!(target.original(), "https://192.0.2.10:8443/login?q=1");
         assert_eq!(target.url(), "https://192.0.2.10:8443/login?q=1");
+    }
+
+    #[test]
+    fn sanitizing_removes_credentials_even_from_a_refused_target() {
+        assert_eq!(
+            sanitize_target("  https://user:secret@example.com:8443/a?b=c  "),
+            "https://example.com:8443/a?b=c"
+        );
+        assert_eq!(sanitize_target("user:secret@example.com"), "example.com");
+        assert_eq!(sanitize_target("10.0.0.0/24"), "10.0.0.0/24");
+        assert_eq!(
+            sanitize_target("https://[2001:db8::5]:8443/x"),
+            "https://[2001:db8::5]:8443/x"
+        );
     }
 
     #[test]

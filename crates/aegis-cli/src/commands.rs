@@ -18,7 +18,9 @@ use aegis_core::model::{
 use aegis_core::params::ParamSource;
 use aegis_core::registry::{OutputFormat, RateLimit, RiskLevel, ToolManifest};
 use aegis_core::runner::{self, CommandPlan, RunOutcome};
-use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
+use aegis_core::scope::{
+    normalize_domain, sanitize_target, AuthorizedTarget, DenialReason, ScopeGuard,
+};
 use aegis_core::workflow::WorkflowStep;
 use aegis_core::{
     Config, Lang, Limiter, Privilege, PrivilegeStatus, Redactor, Sandbox, StepState, TargetScope,
@@ -955,10 +957,13 @@ impl Execution<'_> {
         overrides: &BTreeMap<String, String>,
     ) -> Result<Executed, CliError> {
         let (_, profile) = manifest.profile(Some(profile_name))?;
+        // URL credentials are stripped before the target reaches an audit line,
+        // a run record or a refusal message; the host is unchanged.
+        let target = sanitize_target(target);
         if !manifest.requires_scope_for(profile) {
             // Local evidence analysis: nothing leaves the machine, so there is
             // no network target for the scope guard to authorize.
-            return self.execute_inner(manifest, profile_name, None, target, base_dir, overrides);
+            return self.execute_inner(manifest, profile_name, None, &target, base_dir, overrides);
         }
         let guard = self.scope.ok_or_else(|| {
             CliError::Message(format!(
@@ -967,7 +972,7 @@ impl Execution<'_> {
             ))
         })?;
         let detail = format!("{}:{} -> {target}", manifest.id, profile_name);
-        match guard.authorize(target) {
+        match guard.authorize(&target) {
             Ok(authorized) => {
                 self.audit.record(
                     "scope.allow",
@@ -985,7 +990,7 @@ impl Execution<'_> {
                 self.audit.record("scope.deny", &detail, reason.as_str())?;
                 self.blocked_run(
                     manifest,
-                    target,
+                    &target,
                     reason.as_str(),
                     &format!("{detail} ({})", reason.as_str()),
                 )
@@ -2278,6 +2283,7 @@ fn in_scope_endpoints(
 ) -> Result<Vec<AuthorizedTarget>, CliError> {
     let mut endpoints = Vec::new();
     for endpoint in store.http_endpoints()? {
+        let endpoint = sanitize_target(&endpoint);
         let detail = format!("{context} -> {endpoint}");
         match guard.authorize(&endpoint) {
             Ok(authorized) => {
@@ -2356,6 +2362,7 @@ fn consumed_targets(
     }
     let mut targets = Vec::with_capacity(candidates.len());
     for candidate in candidates {
+        let candidate = sanitize_target(&candidate);
         let detail = format!("{context} -> {candidate}");
         match guard.authorize(&candidate) {
             Ok(authorized) => {

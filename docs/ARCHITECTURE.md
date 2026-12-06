@@ -394,7 +394,9 @@ messages in one language, while the report can be bilingual.
   argument vector of another tool.
 - Secrets never enter `command_argv`, evidence files or reports: credentials
   are rejected in URL placeholders and `Redactor` strips values and known
-  credential shapes before anything is persisted.
+  credential shapes before anything is persisted. A target URL is sanitized
+  before it is authorized, so `user:password@` cannot reach an audit line, a
+  run record or a refusal message even when the guard then denies it.
 - Every allow and deny leaves an audit record, and every record is chained to
   the one before it.
 - Every user-facing message exists in Polish and English; the catalog test
