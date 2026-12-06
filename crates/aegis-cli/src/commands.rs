@@ -1228,12 +1228,26 @@ impl Execution<'_> {
         if let Some(path) = &output_path {
             values.insert("output".to_string(), path.to_string_lossy().into_owned());
         }
+        // A param with a `source` is a value, not a promise: it is read from
+        // the store and filled into the argument slot that names it, so the
+        // manifest never renders a command with a hole in it. This runs before
+        // the file block so a resolved page wins over the single target.
+        if !consumed {
+            let resolved = param_values(
+                self.scope, self.store, self.audit, manifest, target, &detail,
+            )?;
+            inject_params(manifest, &resolved, &run_dir, &mut values)?;
+        }
         // A list-style profile reads its targets from a file. The lines come
         // from the records that already passed the guard, so the file holds
         // exactly what the audit trail approved: one line per record, or the
         // single requested target when no record backs this run.
         for (name, placeholder) in &manifest.placeholders {
             if name != "targets_file" && placeholder.kind != PlaceholderKind::TargetsFile {
+                continue;
+            }
+            if values.contains_key(name) {
+                // A param source already wrote its page into this slot.
                 continue;
             }
             let file_name = if name == "targets_file" {
@@ -1284,15 +1298,6 @@ impl Execution<'_> {
                 "input_pcap".to_string(),
                 absolute.to_string_lossy().into_owned(),
             );
-        }
-        // A param with a `source` is a value, not a promise: it is read from
-        // the store and filled into the argument slot that names it, so the
-        // manifest never renders a command with a hole in it.
-        if !consumed {
-            let resolved = param_values(
-                self.scope, self.store, self.audit, manifest, target, &detail,
-            )?;
-            inject_params(manifest, &resolved, &run_dir, &mut values)?;
         }
 
         let plan = match single {
