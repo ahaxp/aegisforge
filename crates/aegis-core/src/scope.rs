@@ -338,13 +338,7 @@ impl AuthorizedTarget {
         let mut values = BTreeMap::new();
         values.insert("target_ip".to_string(), self.target_ip());
         values.insert("target_host".to_string(), self.host.clone());
-        values.insert(
-            "target_hostport".to_string(),
-            match self.port() {
-                Some(port) => format!("{}:{port}", self.host),
-                None => self.host.clone(),
-            },
-        );
+        values.insert("target_hostport".to_string(), self.target_hostport());
         values.insert(
             "target_port".to_string(),
             self.port().map(|port| port.to_string()).unwrap_or_default(),
@@ -363,9 +357,10 @@ impl AuthorizedTarget {
 
     /// Host and port in `host:port` form, for resolve-style mappings.
     pub fn target_hostport(&self) -> String {
+        let host = bracket_host(&self.host);
         match self.port() {
-            Some(port) => format!("{}:{port}", self.host),
-            None => self.host.clone(),
+            Some(port) => format!("{host}:{port}"),
+            None => host,
         }
     }
 
@@ -400,7 +395,7 @@ impl AuthorizedTarget {
 
     fn render_url(&self, host: &str) -> String {
         let scheme = self.scheme.as_deref().unwrap_or("http");
-        let mut rendered = format!("{scheme}://{host}");
+        let mut rendered = format!("{scheme}://{}", bracket_host(host));
         if let Some(port) = self.port {
             rendered.push(':');
             rendered.push_str(&port.to_string());
@@ -1506,5 +1501,25 @@ mod tests {
         let guard = ScopeGuard::new(scope).expect("guard");
         let target = guard.authorize("198.51.100.7").expect("authorized");
         assert_eq!(target.rule(), "cidr:198.51.100.0/24");
+    }
+
+    #[test]
+    fn ipv6_url_targets_keep_brackets_in_every_rendering() {
+        let mut scope = TargetScope::new("ENG-2026-043", "client");
+        scope.allow_cidr("2001:db8::/32").expect("cidr");
+        let guard = ScopeGuard::new(scope).expect("guard");
+        let target = guard
+            .authorize("https://[2001:db8::5]:8443/login")
+            .expect("authorized");
+        assert_eq!(target.url(), "https://[2001:db8::5]:8443/login");
+        assert_eq!(target.target_hostport(), "[2001:db8::5]:8443");
+        assert_eq!(
+            target.tool_target(TargetBinding::Resolve),
+            "https://[2001:db8::5]:8443/login"
+        );
+        assert_eq!(
+            target.tool_target(TargetBinding::Pinned),
+            "https://[2001:db8::5]:8443/login"
+        );
     }
 }
