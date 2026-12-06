@@ -106,6 +106,12 @@ pub enum PlaceholderKind {
     Int,
     /// A path under the run directory, chosen by the engine.
     OutputPath,
+    /// A file the engine fills with the authorized target.
+    ///
+    /// For tools whose only input is a list flag, such as a profile with
+    /// `["-l", "{{targets_file}}"]`: the engine writes the file and passes its
+    /// path, so the tool never receives a target on the command line.
+    TargetsFile,
     /// A path to a wordlist or other input file.
     Wordlist,
     /// A local capture file read by an analysis tool (no network target).
@@ -126,6 +132,7 @@ impl PlaceholderKind {
             PlaceholderKind::Path => "path",
             PlaceholderKind::Int => "int",
             PlaceholderKind::OutputPath => "output_path",
+            PlaceholderKind::TargetsFile => "targets_file",
             PlaceholderKind::Wordlist => "wordlist",
             PlaceholderKind::InputPcap => "input_pcap",
             PlaceholderKind::Value => "value",
@@ -804,21 +811,28 @@ impl ToolManifest {
             }
         }
 
+        // A bulk profile has no `{target}` at all: it receives the authorized
+        // page of targets as a file, so that file carries the scope obligation.
         let scope_placeholders = self
             .placeholders
             .values()
-            .filter(|spec| spec.kind == PlaceholderKind::ScopeTarget)
+            .filter(|spec| {
+                matches!(
+                    spec.kind,
+                    PlaceholderKind::ScopeTarget | PlaceholderKind::TargetsFile
+                )
+            })
             .count();
         if self.requires_scope && scope_placeholders == 0 {
             return Err(invalid(
                 &self.id,
-                "requires_scope is true but no scope_target placeholder is declared",
+                "requires_scope is true but neither a scope_target nor a targets_file placeholder is declared",
             ));
         }
         if !self.requires_scope && scope_placeholders > 0 {
             return Err(invalid(
                 &self.id,
-                "requires_scope is false but a scope_target placeholder is declared",
+                "requires_scope is false but a scope_target or targets_file placeholder is declared",
             ));
         }
         self.validate_binding()?;
@@ -1368,10 +1382,7 @@ impl ToolManifest {
         while let Some(start) = rest.find('{') {
             rendered.push_str(&rest[..start]);
             let tail = &rest[start..];
-            let end = tail
-                .find('}')
-                .ok_or_else(|| ManifestError::UnclosedPlaceholder(arg.to_string()))?;
-            let name = &tail[1..end];
+            let (name, consumed) = template_token(arg, tail)?;
             let kind = if reserved.contains(name) {
                 PlaceholderKind::Value
             } else {
@@ -1388,7 +1399,7 @@ impl ToolManifest {
             }
             validate_value(name, kind, value)?;
             rendered.push_str(value);
-            rest = &tail[end + 1..];
+            rest = &tail[consumed..];
         }
         rendered.push_str(rest);
         Ok(rendered)
@@ -1667,13 +1678,29 @@ fn placeholder_names(arg: &str) -> Result<Vec<String>, ManifestError> {
     let mut rest = arg;
     while let Some(start) = rest.find('{') {
         let tail = &rest[start..];
-        let end = tail
-            .find('}')
-            .ok_or_else(|| ManifestError::UnclosedPlaceholder(arg.to_string()))?;
-        names.push(tail[1..end].to_string());
-        rest = &tail[end + 1..];
+        let (name, consumed) = template_token(arg, tail)?;
+        names.push(name.to_string());
+        rest = &tail[consumed..];
     }
     Ok(names)
+}
+
+/// Reads one template slot at the head of `tail`.
+///
+/// `{name}` and `{{name}}` mean the same placeholder. The doubled form is
+/// accepted because published manifest examples use it and because it reads
+/// better next to a tool argument that itself contains a brace.
+fn template_token<'a>(arg: &str, tail: &'a str) -> Result<(&'a str, usize), ManifestError> {
+    let (open, close) = if tail.starts_with("{{") {
+        (2, "}}")
+    } else {
+        (1, "}")
+    };
+    let body = &tail[open..];
+    let end = body
+        .find(close)
+        .ok_or_else(|| ManifestError::UnclosedPlaceholder(arg.to_string()))?;
+    Ok((&body[..end], open + end + close.len()))
 }
 
 fn validate_value(name: &str, kind: PlaceholderKind, value: &str) -> Result<(), ManifestError> {
@@ -1703,6 +1730,7 @@ fn validate_value(name: &str, kind: PlaceholderKind, value: &str) -> Result<(), 
                 | PlaceholderKind::Path
                 | PlaceholderKind::Int
                 | PlaceholderKind::InputPcap
+                | PlaceholderKind::TargetsFile
         )
     {
         return reject("a value of this kind cannot start with '-' (argument injection)");
@@ -1755,7 +1783,10 @@ fn validate_value(name: &str, kind: PlaceholderKind, value: &str) -> Result<(), 
                 return reject("a capture path cannot start with '-' (argument injection)");
             }
         }
-        PlaceholderKind::OutputPath | PlaceholderKind::Wordlist | PlaceholderKind::Value => {}
+        PlaceholderKind::OutputPath
+        | PlaceholderKind::TargetsFile
+        | PlaceholderKind::Wordlist
+        | PlaceholderKind::Value => {}
     }
     Ok(())
 }
@@ -1853,6 +1884,54 @@ timeout_secs: 600
                 "data/runs/x/nmap.xml",
                 "192.0.2.10"
             ]
+        );
+    }
+
+    #[test]
+    fn doubled_braces_name_the_same_placeholder() {
+        let text = NMAP.replace("{output}", "{{output}}");
+        let tool = manifest(&text);
+        tool.validate().expect("the doubled form must validate");
+        let plan = tool.render(Some("top1000"), &values()).expect("render");
+        assert!(
+            plan.args.iter().any(|arg| arg == "data/runs/x/nmap.xml"),
+            "{:?}",
+            plan.args
+        );
+    }
+
+    #[test]
+    fn a_bulk_profile_takes_its_targets_from_a_file() {
+        let text = r#"
+id: bulk
+binary: bulk
+category: web
+phase: 1
+name: { en: Bulk, pl: Bulk }
+description: { en: bulk reader, pl: czytnik listy }
+requires_scope: true
+default_profile: list
+profiles:
+  list:
+    description: { en: read the list, pl: czytaj listę }
+    args: ["-l", "{{targets_file}}"]
+placeholders:
+  targets_file: { kind: targets_file, required: true }
+timeout_secs: 60
+"#;
+        let tool = manifest(text);
+        tool.validate()
+            .expect("a targets_file placeholder satisfies requires_scope");
+        let mut values = BTreeMap::new();
+        values.insert(
+            "targets_file".to_string(),
+            "data/runs/x/targets.txt".to_string(),
+        );
+        let plan = tool.render(Some("list"), &values).expect("render");
+        assert_eq!(plan.args, ["-l", "data/runs/x/targets.txt"]);
+        assert!(
+            tool.render(Some("list"), &BTreeMap::new()).is_err(),
+            "a required targets file cannot be missing"
         );
     }
 

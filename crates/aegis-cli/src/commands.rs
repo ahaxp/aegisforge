@@ -1139,6 +1139,20 @@ impl Execution<'_> {
         if let Some(path) = &output_path {
             values.insert("output".to_string(), path.to_string_lossy().into_owned());
         }
+        if manifest.placeholders.contains_key("targets_file") {
+            // A list-style profile reads its target from a file. The line comes
+            // from the target that already passed the guard, so the file holds
+            // exactly what the audit trail approved.
+            let path = run_dir.join("targets.txt");
+            let line = authorized
+                .map(|item| item.original().to_string())
+                .unwrap_or_else(|| target.to_string());
+            write_file(&path, format!("{line}\n").as_bytes())?;
+            values.insert(
+                "targets_file".to_string(),
+                path.to_string_lossy().into_owned(),
+            );
+        }
         if let Some(wordlist) = &self.wordlist {
             let absolute = std::path::absolute(wordlist).unwrap_or_else(|_| wordlist.clone());
             values.insert(

@@ -474,6 +474,13 @@
           "type": "string"
         },
         {
+          "description": "A file the engine fills with the authorized target.\n\nFor tools whose only input is a list flag, such as a profile with `[\"-l\", \"{{targets_file}}\"]`: the engine writes the file and passes its path, so the tool never receives a target on the command line.",
+          "enum": [
+            "targets_file"
+          ],
+          "type": "string"
+        },
+        {
           "description": "A path to a wordlist or other input file.",
           "enum": [
             "wordlist"

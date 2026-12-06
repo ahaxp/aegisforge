@@ -281,9 +281,22 @@ probe, so the result is advisory. The engine never elevates a child.
 | `path` | a filesystem path | cannot start with `-`; no control characters |
 | `int` | a signed decimal integer | parsed as an integer; no units or decimals |
 | `output_path` | file inside `data/runs/<run>/` | engine-owned: the operator never supplies it, and the file name is fixed per dialect |
+| `targets_file` | file holding the authorized target | engine-owned: written as `targets.txt` in the run directory; satisfies `requires_scope` for a list-style profile |
 | `wordlist` | path to a wordlist | resolved to an absolute native path |
 | `input_pcap` | local `.pcap`/`.pcapng` file | must exist; resolved absolute; cannot start with `-` |
 | `value` | any operator literal | no control characters; ≤ 4096 bytes |
+
+Arguments are templates: `{name}` is replaced from the declared placeholders.
+The doubled spelling `{{name}}` means the same slot and is accepted so
+published examples that use it keep working.
+
+A profile with `{target}` runs once per target. A profile with
+`{targets_file}` serves tools whose list flag is the only way to pass a
+target, such as `["-l", "{{targets_file}}"]`: the engine writes the
+authorized target to `targets.txt` in the run directory before the process
+starts and substitutes that path, so the argument never carries a raw string
+the tool would parse itself. The file holds one line per process; a step with
+`consumes` still runs once per stored record, each with its own file.
 
 Typed placeholders fail before rendering when the value has the wrong shape.
 For example, `kind: ip` rejects `example.com`, `kind: cidr` rejects `10.0.0.1`
