@@ -378,24 +378,61 @@ fn a_seeded_surface_drives_a_batch_probe_without_a_scan() {
     let domain = aegis(&lab, &["seed", "--target", "lab.example"]);
     assert_eq!(exit_code(&domain), 0, "{}", stdout(&domain));
     assert!(
-        stdout(&domain).contains("3 asset(s), 2 service(s)"),
-        "{}",
+        stdout(&domain).contains("3 asset(s), 0 service(s)"),
+        "a domain seed writes the family, not services: {}",
         stdout(&domain)
     );
+
+    // With `target_binding: name` the passive steps accept an offline lab, and
+    // the three seeded domains reach the bulk probe as one page.
+    let wordlist = lab.join("words.txt");
+    std::fs::write(&wordlist, "admin\n").expect("wordlist");
+    let run = aegis(
+        &lab,
+        &[
+            "workflow",
+            "run",
+            "web-recon",
+            "--target",
+            "lab.example",
+            "--wordlist",
+            &wordlist.display().to_string(),
+            "--dry-run",
+        ],
+    );
+    assert_eq!(exit_code(&run), 0, "{}\n{}", stdout(&run), stderr(&run));
+    let text = stdout(&run);
+    assert_eq!(
+        text.matches("httpx -l").count(),
+        1,
+        "the seeded page costs one process: {text}"
+    );
+    let page = files_named(&lab.join("data/runs"), "targets.txt")
+        .into_iter()
+        .find(|path| {
+            std::fs::read_to_string(path)
+                .map(|body| body.lines().count() == 3)
+                .unwrap_or(false)
+        })
+        .unwrap_or_else(|| panic!("no three-line page under data/runs"));
+    let body = std::fs::read_to_string(&page).expect("page");
+    for host in ["lab.example", "www.lab.example", "api.lab.example"] {
+        assert!(body.contains(host), "{host} is missing from {body}");
+    }
 
     // Clearing withdraws the surface and nothing else, so a real engagement
     // never inherits synthetic rows.
     let dry_clear = aegis(&lab, &["seed", "--clear", "--dry-run"]);
     assert_eq!(exit_code(&dry_clear), 0, "{}", stdout(&dry_clear));
     assert!(
-        stdout(&dry_clear).contains("would clear 4 asset(s), 5 service(s), 1 host(s)"),
+        stdout(&dry_clear).contains("would clear 4 asset(s), 3 service(s), 1 host(s)"),
         "{}",
         stdout(&dry_clear)
     );
     let clear = aegis(&lab, &["seed", "--clear"]);
     assert_eq!(exit_code(&clear), 0, "{}", stdout(&clear));
     assert!(
-        stdout(&clear).contains("cleared 4 asset(s), 5 service(s), 1 host(s)"),
+        stdout(&clear).contains("cleared 4 asset(s), 3 service(s), 1 host(s)"),
         "{}",
         stdout(&clear)
     );

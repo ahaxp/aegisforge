@@ -16,7 +16,9 @@ use aegis_core::model::{
     Artifact, Asset, AssetKind, Host, PacketFlow, Platform, RunStatus, Service, Severity, ToolRun,
 };
 use aegis_core::params::ParamSource;
-use aegis_core::registry::{OutputFormat, PlaceholderKind, RateLimit, RiskLevel, ToolManifest};
+use aegis_core::registry::{
+    OutputFormat, PlaceholderKind, RateLimit, RiskLevel, ToolManifest, ToolProfile,
+};
 use aegis_core::runner::{self, CommandPlan, RunOutcome};
 use aegis_core::scope::{
     normalize_domain, sanitize_target, AuthorizedTarget, DenialReason, ScopeGuard,
@@ -1795,13 +1797,15 @@ fn execute_job(
 
 /// Whether a consumed step runs once over its page instead of once per record.
 ///
-/// Two declarations have to meet: the profile reads its input from a file
-/// (`targets_file` is the only slot that can carry many targets), and a list
-/// param says the tool expects a page rather than one target. Without both,
-/// the record is all an argument can hold, so the step keeps running per
-/// record.
-fn batches_consumed_page(manifest: &ToolManifest) -> bool {
-    manifest.reads_target_page() && manifest.params.values().any(|spec| spec.kind.is_list())
+/// Two declarations have to meet: the selected profile reads its input from a
+/// file (`targets_file` is the only slot that can carry many targets), and a
+/// list param says the tool expects a page rather than one target. Without
+/// both, the record is all an argument can hold, so the step keeps running per
+/// record — which is why a tool with a bulk sibling still scans per record
+/// through its single-target profile.
+fn batches_consumed_page(manifest: &ToolManifest, profile: &ToolProfile) -> bool {
+    manifest.profile_reads_target_page(profile)
+        && manifest.params.values().any(|spec| spec.kind.is_list())
 }
 
 /// How `aegis workflow` was invoked.
@@ -1934,7 +1938,7 @@ fn run_workflow_from(
                 continue;
             }
             let manifest = registry.require(&step.tool)?;
-            let (profile_name, _) = manifest.profile(step.profile.as_deref())?;
+            let (profile_name, profile) = manifest.profile(step.profile.as_deref())?;
             let targets = if !step.consumes.is_empty() {
                 let context = format!("{}:{}", manifest.id, profile_name);
                 let consumed = consumed_targets(&scope, &store, &audit, step, &context)?;
@@ -1975,7 +1979,7 @@ fn run_workflow_from(
                             )));
                         }
                     }
-                } else if batches_consumed_page(manifest) {
+                } else if batches_consumed_page(manifest, profile) {
                     // The profile reads a file, so the page costs one process
                     // instead of one per record.
                     println!(
@@ -2764,8 +2768,10 @@ impl SeedRow {
 /// Rows a fresh lab engagement would have discovered for one target.
 ///
 /// An address gets its three usual ports; a domain gets its `www` and `api`
-/// siblings plus plain HTTP, which is what makes `consumes` (and therefore a
-/// bulk page) testable without a scanner.
+/// siblings, which is what makes `consumes` (and therefore a bulk page)
+/// testable without a scanner. A domain seed writes no services on purpose: a
+/// pinned scanner cannot connect to a name in an engagement without DNS, so
+/// seeding one would only produce rows the next step has to refuse.
 fn lab_surface(target: &str) -> Result<Vec<SeedRow>, CliError> {
     if target.parse::<IpAddr>().is_ok() {
         return Ok(vec![
@@ -2796,16 +2802,6 @@ fn lab_surface(target: &str) -> Result<Vec<SeedRow>, CliError> {
         SeedRow::Asset(AssetKind::Domain, domain.clone()),
         SeedRow::Asset(AssetKind::Domain, format!("www.{domain}")),
         SeedRow::Asset(AssetKind::Domain, format!("api.{domain}")),
-        SeedRow::Service {
-            name: "http",
-            host: domain.clone(),
-            port: 80,
-        },
-        SeedRow::Service {
-            name: "https",
-            host: domain,
-            port: 443,
-        },
     ])
 }
 
@@ -3664,19 +3660,33 @@ placeholders:
     fn a_consumed_step_batches_only_when_the_profile_reads_a_file() {
         let bulk: ToolManifest = serde_yaml::from_str(BULK_PARAMS).expect("manifest");
         bulk.validate().expect("valid");
+        let (_, list) = bulk.profile(None).expect("profile");
         assert!(bulk.reads_target_page());
         assert!(
-            batches_consumed_page(&bulk),
+            batches_consumed_page(&bulk, list),
             "a file slot plus a list param batches the page"
         );
 
         let one: ToolManifest = serde_yaml::from_str(ONE_URL_PARAMS).expect("manifest");
         one.validate().expect("valid");
+        let (_, single) = one.profile(None).expect("profile");
         assert!(!one.reads_target_page());
         assert!(
-            !batches_consumed_page(&one),
+            !batches_consumed_page(&one, single),
             "a single URL slot keeps running per record"
         );
+
+        // nuclei declares both shapes, so the same tool batches or not
+        // depending on which profile the step selects.
+        let nuclei: ToolManifest = serde_yaml::from_str(include_str!(
+            "../../../manifests/tools/03_web_assessment/nuclei.yaml"
+        ))
+        .expect("manifest");
+        nuclei.validate().expect("valid");
+        let (_, scan) = nuclei.profile(Some("scan")).expect("scan");
+        let (_, page) = nuclei.profile(Some("scan_list")).expect("scan_list");
+        assert!(!batches_consumed_page(&nuclei, scan));
+        assert!(batches_consumed_page(&nuclei, page));
     }
 
     #[test]
