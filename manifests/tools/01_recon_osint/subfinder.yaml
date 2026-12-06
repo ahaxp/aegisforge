@@ -12,6 +12,7 @@ description:
 install: { brew: subfinder }
 risk_level: low
 requires_scope: true
+target_binding: name
 default_profile: enum
 profiles:
   enum:

@@ -1059,6 +1059,14 @@ impl ToolManifest {
                     ));
                 }
             }
+            TargetBinding::Name => {
+                if !self.resolve_args.is_empty() {
+                    return Err(invalid(
+                        &self.id,
+                        "resolve_args is set but target_binding is name; a name binding maps nothing",
+                    ));
+                }
+            }
             TargetBinding::Resolve => {
                 if !self.requires_scope {
                     return Err(invalid(
@@ -1225,6 +1233,25 @@ impl ToolManifest {
         self.placeholders
             .values()
             .any(|spec| spec.kind == PlaceholderKind::TargetsFile)
+    }
+
+    /// Whether this profile reads its targets from a page file.
+    ///
+    /// Only such a profile may take a whole consumed page at once; a profile
+    /// that renders `{target}` can carry one record, so a step selecting it
+    /// keeps running once per record even if the tool has a bulk sibling.
+    pub fn profile_reads_target_page(&self, profile: &ToolProfile) -> bool {
+        profile.args.iter().any(|arg| {
+            placeholder_names(arg)
+                .unwrap_or_default()
+                .iter()
+                .any(|name| {
+                    self.placeholders
+                        .get(name)
+                        .map(|spec| spec.kind == PlaceholderKind::TargetsFile)
+                        .unwrap_or(false)
+                })
+        })
     }
 
     /// Rate limit that applies to one profile; the profile wins.
@@ -2563,6 +2590,49 @@ placeholders:
   targets: { kind: targets_file, required: true }
   target: { kind: scope_target, required: true }
 "#;
+
+    const NAME_BINDING: &str = r#"
+id: passive
+binary: passive
+category: recon
+phase: 1
+name: { en: Passive, pl: Pasywne }
+description: { en: Passive lookups., pl: Pasywne zapytania. }
+requires_scope: true
+target_binding: name
+profiles:
+  enum:
+    description: { en: Enumeration., pl: Enumeracja. }
+    args: ["-d", "{target}"]
+placeholders:
+  target: { kind: scope_target, required: true }
+"#;
+
+    #[test]
+    fn a_name_binding_keeps_the_host_without_dns_and_pinned_still_refuses() {
+        let tool = manifest(NAME_BINDING);
+        tool.validate()
+            .expect("a name binding is a valid declaration");
+
+        let mut scope = crate::scope::TargetScope::new("ENG-2026-061", "offline lab");
+        scope.allow_domain("lab.example").expect("domain rule");
+        let guard = crate::scope::ScopeGuard::new(scope).expect("guard");
+        let target = guard.authorize("lab.example").expect("authorized");
+        assert!(!target.is_pinned(), "an offline lab resolves nothing");
+
+        let plan = tool
+            .render_authorized(None, &target, &BTreeMap::new())
+            .expect("the name binding needs no address");
+        assert_eq!(plan.args, ["-d", "lab.example"]);
+
+        let pinned =
+            manifest(&NAME_BINDING.replace("target_binding: name", "target_binding: pinned"));
+        pinned.validate().expect("valid");
+        let error = pinned
+            .render_authorized(None, &target, &BTreeMap::new())
+            .expect_err("pinned needs an address the target does not have");
+        assert!(error.to_string().contains("no verified address"), "{error}");
+    }
 
     #[test]
     fn a_param_must_fit_the_placeholder_it_names() {

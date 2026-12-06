@@ -234,10 +234,20 @@ target_binding: pinned
 # TLS/SNI needs the host name; map it to the verified address explicitly.
 target_binding: resolve
 resolve_args: ["--resolve", "{target_host}:{target_port}:{target_ip}"]
+
+# A passive tool whose own query is the name:
+# no address is needed, so nothing is pinned.
+target_binding: name
 ```
 
 - `pinned` is correct for most scanners. It substitutes the verified address
-  for `{target}` (and keeps the original host available to the engine).
+  for `{target}` (and keeps the original host available to the engine). A
+  target without a verified address is refused, not silently downgraded.
+- `name` keeps the host name and pins nothing: `subfinder -d domain` and
+  `dnsx -d domain` ask the name itself, so there is no second lookup to
+  prevent and an offline lab (`verify_dns: false`) can still run them. Use it
+  for passive enumeration only — a scanner that connects to the host must keep
+  `pinned` or `resolve`.
 - `resolve` keeps the host name in `{target}` and appends `resolve_args` after
   the profile arguments. `{target_ip}`, `{target_host}`, `{target_hostport}`,
   `{target_port}`, `{target_url}` and `{target_rule}` are reserved placeholders
@@ -539,10 +549,11 @@ every step and its attempt count; `--json` prints the records unchanged.
   steps and resumes; `--step <id>` retries one step. Nothing failed means
   nothing is invented.
 - `aegis seed --target <address|domain>` writes a small lab surface (an
-  address with 8080/8443/22, or a domain with its `www`/`api` siblings and
-  80/443) so a workflow can be planned against real rows without running a
-  scanner first; `--dry-run` prints them, and every value passes the scope
-  guard. The audit trail records one `store.seed` entry. `aegis seed --clear`
+  address with 8080/8443/22, or a domain with its `www`/`api` siblings) so a
+  workflow can be planned against real rows without running a scanner first;
+  `--dry-run` prints them, and every value passes the scope guard. A domain
+  seed writes no services: a pinned scanner cannot connect to a name in an
+  engagement without DNS, so seed an address when you need endpoints. The audit trail records one `store.seed` entry. `aegis seed --clear`
   removes exactly what a seed wrote — assets whose `source_tool` is
   `aegis-seed`, services with the `seed-svc-` id prefix, and hosts that no
   scan ever named — so a lab surface cannot leak into a real engagement.

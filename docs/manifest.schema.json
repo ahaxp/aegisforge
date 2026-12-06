@@ -605,6 +605,13 @@
             "resolve"
           ],
           "type": "string"
+        },
+        {
+          "description": "Keep the host name and pin nothing.\n\nOnly for a passive tool whose own query *is* that name, such as `subfinder -d domain` or `dnsx -d domain`. Such a tool never asks the system for an address, so there is no second lookup to prevent, and an engagement without DNS (an offline lab) can still run it.",
+          "enum": [
+            "name"
+          ],
+          "type": "string"
         }
       ]
     },

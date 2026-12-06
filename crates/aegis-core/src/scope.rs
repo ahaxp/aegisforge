@@ -223,6 +223,13 @@ pub enum TargetBinding {
     /// Keep the host name for TLS/SNI and add a resolve-style mapping such as
     /// `--resolve host:port:ip`. The manifest declares the mapping arguments.
     Resolve,
+    /// Keep the host name and pin nothing.
+    ///
+    /// Only for a passive tool whose own query *is* that name, such as
+    /// `subfinder -d domain` or `dnsx -d domain`. Such a tool never asks the
+    /// system for an address, so there is no second lookup to prevent, and an
+    /// engagement without DNS (an offline lab) can still run it.
+    Name,
 }
 
 impl TargetBinding {
@@ -231,6 +238,7 @@ impl TargetBinding {
         match self {
             TargetBinding::Pinned => "pinned",
             TargetBinding::Resolve => "resolve",
+            TargetBinding::Name => "name",
         }
     }
 }
@@ -325,7 +333,7 @@ impl AuthorizedTarget {
     pub fn tool_target(&self, binding: TargetBinding) -> String {
         match binding {
             TargetBinding::Pinned => self.pinned_value(),
-            TargetBinding::Resolve => self.host_value(),
+            TargetBinding::Resolve | TargetBinding::Name => self.host_value(),
         }
     }
 
