@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, ManifestError};
 use crate::i18n::Lang;
-use crate::params::ParamSpec;
+use crate::params::{ParamKind, ParamSpec};
 use crate::privilege::Privilege;
 use crate::redact::looks_like_secret;
 use crate::runner::CommandPlan;
@@ -880,6 +880,10 @@ impl ToolManifest {
     }
 
     /// Validates every declared parameter and its source expression.
+    ///
+    /// A param named after a placeholder feeds that argument at run time, so
+    /// the two kinds must agree; otherwise the mismatch would only surface
+    /// once a value exists, halfway through an engagement.
     fn validate_params(&self) -> Result<(), ManifestError> {
         for (name, spec) in &self.params {
             if !is_placeholder_name(name) {
@@ -890,6 +894,18 @@ impl ToolManifest {
             }
             spec.validate(name)
                 .map_err(|message| invalid(&self.id, &message))?;
+            if let Some(placeholder) = self.placeholders.get(name) {
+                if !param_kind_fits(spec.kind, placeholder.kind) {
+                    return Err(invalid(
+                        &self.id,
+                        &format!(
+                            "param {name:?} is {} but placeholder {name:?} is {}; a value of that shape cannot fill that argument",
+                            spec.kind.as_str(),
+                            placeholder.kind.as_str()
+                        ),
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -1664,6 +1680,58 @@ fn is_redirect_flag(arg: &str) -> bool {
             | "--follow-redirects=true"
             | "--follow-redirects=1"
     )
+}
+
+/// Whether a param of one kind can fill a placeholder of another.
+///
+/// The vocabularies are deliberately separate: `params` describes the *value*
+/// (a list of URLs, a run-directory path), `placeholders` describes the
+/// *argument slot* (one URL, one file of them). A `[*_]list` value only reaches
+/// a command line as a file, so `targets_file` is the one slot that accepts a
+/// list; everything else takes exactly one value.
+fn param_kind_fits(param: ParamKind, placeholder: PlaceholderKind) -> bool {
+    match param {
+        ParamKind::UrlList => matches!(
+            placeholder,
+            PlaceholderKind::Url
+                | PlaceholderKind::ScopeTarget
+                | PlaceholderKind::TargetsFile
+                | PlaceholderKind::Value
+        ),
+        ParamKind::DomainList => matches!(
+            placeholder,
+            PlaceholderKind::Domain
+                | PlaceholderKind::ScopeTarget
+                | PlaceholderKind::TargetsFile
+                | PlaceholderKind::Value
+        ),
+        ParamKind::IpList => matches!(
+            placeholder,
+            PlaceholderKind::Ip
+                | PlaceholderKind::Cidr
+                | PlaceholderKind::ScopeTarget
+                | PlaceholderKind::TargetsFile
+                | PlaceholderKind::Value
+        ),
+        ParamKind::Path => matches!(
+            placeholder,
+            PlaceholderKind::Path
+                | PlaceholderKind::OutputPath
+                | PlaceholderKind::Wordlist
+                | PlaceholderKind::InputPcap
+                | PlaceholderKind::TargetsFile
+                | PlaceholderKind::Value
+        ),
+        ParamKind::String => matches!(
+            placeholder,
+            PlaceholderKind::Value
+                | PlaceholderKind::Path
+                | PlaceholderKind::OutputPath
+                | PlaceholderKind::Wordlist
+                | PlaceholderKind::InputPcap
+        ),
+        ParamKind::Int => matches!(placeholder, PlaceholderKind::Int | PlaceholderKind::Value),
+    }
 }
 
 fn is_shell_metacharacter(c: char) -> bool {
@@ -2458,6 +2526,48 @@ placeholders:
         assert_eq!(limit.requests_per_second, Some(20));
         assert_eq!(limit.max_concurrency, Some(10));
         assert_eq!(tool.parser_tier(profile), Some(ParserTier::Generic));
+    }
+
+    const PARAM_FILL: &str = r#"
+schema_version: 2
+id: fill
+binary: fill
+category: web-assessment
+phase: 1
+name: { en: Fill, pl: Fill }
+description: { en: Fill., pl: Wypełnij. }
+requires_scope: true
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
+  target:
+    type: domain_list
+    source: target
+profiles:
+  list:
+    description: { en: Read a page of targets., pl: Czyta stronę celów. }
+    args: ["-l", "{targets}", "{target}"]
+placeholders:
+  targets: { kind: targets_file, required: true }
+  target: { kind: scope_target, required: true }
+"#;
+
+    #[test]
+    fn a_param_must_fit_the_placeholder_it_names() {
+        manifest(PARAM_FILL)
+            .validate()
+            .expect("a list of URLs fills a targets file and a scope target");
+
+        let broken = PARAM_FILL.replace(
+            "{ kind: targets_file, required: true }",
+            "{ kind: int, required: true }",
+        );
+        let error = manifest(&broken).validate().expect_err("must fail");
+        assert!(
+            error.to_string().contains("cannot fill that argument"),
+            "the mismatch names the param: {error}"
+        );
     }
 
     #[test]
