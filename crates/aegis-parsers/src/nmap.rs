@@ -9,7 +9,7 @@ use aegis_core::model::{AssetKind, Service};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
-use crate::{ParseContext, ParseError, ParseOutput};
+use crate::{cap_field, check_output_records, ParseContext, ParseError, ParseOutput};
 
 /// Parses an Nmap XML document into assets and open services.
 pub fn parse_nmap_xml(text: &str, context: &ParseContext) -> Result<ParseOutput, ParseError> {
@@ -81,6 +81,7 @@ pub fn parse_nmap_xml(text: &str, context: &ParseContext) -> Result<ParseOutput,
                                 record.version = details.version;
                             }
                             output.services.push(record);
+                            check_output_records(&output)?;
                         }
                     } else {
                         port = None;
@@ -94,6 +95,7 @@ pub fn parse_nmap_xml(text: &str, context: &ParseContext) -> Result<ParseOutput,
                     for name in &host_names {
                         output.push_asset(AssetKind::Domain, name, &context.tool_id);
                     }
+                    check_output_records(&output)?;
                     host_address = None;
                     host_names.clear();
                 }
@@ -125,7 +127,7 @@ fn attribute(element: &BytesStart<'_>, name: &str) -> Result<Option<String>, Par
             let value = attribute
                 .normalized_value(XmlVersion::Implicit1_0)
                 .map_err(|error| ParseError::XmlAttribute(error.to_string()))?;
-            return Ok(Some(value.into_owned()));
+            return Ok(Some(cap_field(value.into_owned())));
         }
     }
     Ok(None)
@@ -195,5 +197,34 @@ mod tests {
     fn malformed_xml_is_an_error() {
         let context = ParseContext::new("nmap", "192.0.2.10");
         assert!(parse_nmap_xml("<nmaprun><host></nmaprun>", &context).is_err());
+    }
+
+    /// Builds a complete XML document with `hosts` unique host elements.
+    fn xml_with_hosts(hosts: usize) -> String {
+        let mut xml = String::from("<nmaprun>");
+        for index in 0..hosts {
+            let a = index / 65_536;
+            let b = (index / 256) % 256;
+            let c = index % 256;
+            xml.push_str(&format!(
+                "<host><address addr=\"10.{a}.{b}.{c}\" addrtype=\"ipv4\"/></host>"
+            ));
+        }
+        xml.push_str("</nmaprun>");
+        xml
+    }
+
+    #[test]
+    fn a_runaway_host_count_is_refused() {
+        let context = ParseContext::new("nmap", "10.0.0.0/16");
+        // A document just under the cap parses normally, so the test proves the
+        // limit rather than a generic failure.
+        let output = parse_nmap_xml(&xml_with_hosts(crate::MAX_PARSER_RECORDS), &context)
+            .expect("a document at the cap is accepted");
+        assert_eq!(output.assets.len(), crate::MAX_PARSER_RECORDS);
+
+        let error = parse_nmap_xml(&xml_with_hosts(crate::MAX_PARSER_RECORDS + 1), &context)
+            .expect_err("one host over the cap must fail");
+        assert!(matches!(error, ParseError::Limit(_)), "{error:?}");
     }
 }

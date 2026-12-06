@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use aegis_core::model::{Finding, Severity};
 use serde::Deserialize;
 
-use crate::{classify_asset, ParseContext, ParseError, ParseOutput};
+use crate::{
+    cap_field, check_output_records, classify_asset, ParseContext, ParseError, ParseOutput,
+};
 
 #[derive(Debug, Deserialize)]
 struct HttpxRecord {
@@ -42,10 +44,12 @@ pub fn parse_httpx_jsonl(text: &str, context: &ParseContext) -> Result<ParseOutp
         let Some(url) = record.url.clone() else {
             continue;
         };
+        let url = cap_field(url);
         output.push_asset(aegis_core::model::AssetKind::Url, &url, &context.tool_id);
         if let Some(host) = &record.host {
-            if let Some(kind) = classify_asset(host) {
-                output.push_asset(kind, host, &context.tool_id);
+            let host = cap_field(host.clone());
+            if let Some(kind) = classify_asset(&host) {
+                output.push_asset(kind, &host, &context.tool_id);
             }
         }
         let status = record
@@ -54,23 +58,25 @@ pub fn parse_httpx_jsonl(text: &str, context: &ParseContext) -> Result<ParseOutp
             .unwrap_or_else(|| "unknown".to_string());
         let mut details = vec![format!("status {status}")];
         if let Some(title) = record.title.as_ref().filter(|title| !title.is_empty()) {
-            details.push(format!("title {title:?}"));
+            details.push(format!("title {:?}", cap_field(title.clone())));
         }
         if let Some(webserver) = &record.webserver {
-            details.push(format!("server {webserver}"));
+            details.push(format!("server {}", cap_field(webserver.clone())));
         }
         if !record.tech.is_empty() {
-            details.push(format!("tech {}", record.tech.join(", ")));
+            let tech: Vec<String> = record.tech.iter().cloned().map(cap_field).collect();
+            details.push(format!("tech {}", tech.join(", ")));
         }
         let finding = Finding::new(
-            format!("HTTP endpoint {url}"),
+            cap_field(format!("HTTP endpoint {url}")),
             Severity::Info,
             context.tool_id.clone(),
             context.target.clone(),
         )
         .with_description(format!("Reachable HTTP endpoint ({status})."))
-        .with_evidence(format!("{}\n{}", details.join("; "), line));
+        .with_evidence(cap_field(format!("{}\n{}", details.join("; "), line)));
         output.findings.push(finding);
+        check_output_records(&output)?;
     }
     Ok(output)
 }
@@ -172,26 +178,30 @@ pub fn parse_nuclei_jsonl(text: &str, context: &ParseContext) -> Result<ParseOut
             description.push_str(&format!(" [tags: {}]", tags.join(", ")));
         }
         let mut finding = Finding::new(
-            format!("{title} ({template})"),
+            cap_field(format!("{title} ({template})")),
             severity,
             context.tool_id.clone(),
             context.target.clone(),
         )
-        .with_description(description)
-        .with_evidence(location.clone())
+        .with_description(cap_field(description))
+        .with_evidence(cap_field(location.clone()))
         .with_references(
             info.reference
                 .map(StringOrVec::into_vec)
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .into_iter()
+                .map(cap_field)
+                .collect(),
         );
         if let Some(matcher) = &record.matcher_name {
-            let description = format!("{} [matcher: {matcher}]", finding.description);
+            let description = cap_field(format!("{} [matcher: {matcher}]", finding.description));
             finding = finding.with_description(description);
         }
         output.findings.push(finding);
         if let Some(kind) = classify_asset(&location) {
             output.push_asset(kind, &location, &context.tool_id);
         }
+        check_output_records(&output)?;
     }
     Ok(output)
 }
@@ -229,13 +239,16 @@ pub fn parse_ffuf_json(text: &str, context: &ParseContext) -> Result<ParseOutput
         let Some(url) = result.url.clone() else {
             continue;
         };
+        let url = cap_field(url);
         output.push_asset(aegis_core::model::AssetKind::Url, &url, &context.tool_id);
-        let payload = result
-            .input
-            .iter()
-            .map(|(key, value)| format!("{key}={value}"))
-            .collect::<Vec<_>>()
-            .join("&");
+        let payload = cap_field(
+            result
+                .input
+                .iter()
+                .map(|(key, value)| format!("{key}={value}"))
+                .collect::<Vec<_>>()
+                .join("&"),
+        );
         let status = result
             .status
             .map(|status| status.to_string())
@@ -251,10 +264,10 @@ pub fn parse_ffuf_json(text: &str, context: &ParseContext) -> Result<ParseOutput
             evidence.push(format!("lines {lines}"));
         }
         if let Some(content_type) = &result.content_type {
-            evidence.push(format!("content-type {content_type}"));
+            evidence.push(format!("content-type {}", cap_field(content_type.clone())));
         }
         let finding = Finding::new(
-            format!("Discovered path {url}"),
+            cap_field(format!("Discovered path {url}")),
             Severity::Info,
             context.tool_id.clone(),
             context.target.clone(),
@@ -262,10 +275,11 @@ pub fn parse_ffuf_json(text: &str, context: &ParseContext) -> Result<ParseOutput
         .with_description(if payload.is_empty() {
             "Content discovery hit.".to_string()
         } else {
-            format!("Content discovery hit for {payload}.")
+            cap_field(format!("Content discovery hit for {payload}."))
         })
-        .with_evidence(evidence.join("; "));
+        .with_evidence(cap_field(evidence.join("; ")));
         output.findings.push(finding);
+        check_output_records(&output)?;
     }
     Ok(output)
 }
@@ -341,5 +355,28 @@ mod tests {
     fn empty_scanner_output_is_empty_not_an_error() {
         let output = parse_httpx_jsonl("\n\n", &context()).expect("parse");
         assert!(output.is_empty());
+    }
+
+    #[test]
+    fn a_runaway_httpx_line_count_is_refused() {
+        let mut text = String::new();
+        for index in 0..=crate::MAX_PARSER_RECORDS {
+            text.push_str(&format!(
+                "{{\"url\":\"https://example.com/{index}\",\"status_code\":200}}\n"
+            ));
+        }
+        let error = parse_httpx_jsonl(&text, &context()).expect_err("must fail");
+        assert!(matches!(error, ParseError::Limit(_)), "{error:?}");
+    }
+
+    #[test]
+    fn an_oversized_httpx_field_is_truncated_to_the_cap() {
+        let long = "a".repeat(crate::MAX_PARSER_FIELD_CHARS + 64);
+        let text = format!("{{\"url\":\"https://example.com/{long}\"}}");
+        let output = parse_httpx_jsonl(&text, &context()).expect("parse");
+        assert_eq!(
+            output.findings[0].title.chars().count(),
+            crate::MAX_PARSER_FIELD_CHARS
+        );
     }
 }

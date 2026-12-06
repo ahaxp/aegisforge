@@ -64,6 +64,12 @@ pub(crate) fn check_record_count(records: usize) -> Result<(), ParseError> {
     Ok(())
 }
 
+/// Fails once a [`ParseOutput`] holds more than the record cap across all
+/// three record lists.
+pub(crate) fn check_output_records(output: &ParseOutput) -> Result<(), ParseError> {
+    check_record_count(output.assets.len() + output.services.len() + output.findings.len())
+}
+
 /// Truncates one field to [`MAX_PARSER_FIELD_CHARS`] without splitting a
 /// multibyte character.
 pub(crate) fn cap_field(text: String) -> String {
