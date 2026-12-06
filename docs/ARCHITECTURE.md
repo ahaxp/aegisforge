@@ -89,7 +89,9 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    DNS, because a discovered name need not resolve). An out-of-scope record is
    dropped, counted in the run output and recorded in the audit log as
    `ingest.out_of_scope`; findings are kept, because their target is the
-   authorized input.
+   authorized input. A page of targets is filled the same way a single target
+   is: under `pinned`, `targets.txt` holds the verified addresses, so the tool
+   still performs no DNS lookup of its own.
 7. **Risk gate.** Every manifest declares `risk_level: info|low|medium|high`
    (medium when omitted). A real run of a medium- or high-risk profile needs
    `--confirm`; `--lab-safe` refuses high-risk profiles even with confirmation.

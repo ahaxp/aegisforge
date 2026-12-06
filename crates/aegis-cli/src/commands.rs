@@ -1268,8 +1268,11 @@ impl Execution<'_> {
                 text.push_str(target);
                 text.push('\n');
             }
+            // One line per record, in the same form `{target}` would take for
+            // this manifest: a pinned profile gets addresses, so the tool does
+            // not resolve the page again on its own.
             for item in page {
-                text.push_str(item.original());
+                text.push_str(&item.tool_target(manifest.target_binding));
                 text.push('\n');
             }
             write_file(&path, text.as_bytes())?;
@@ -3847,6 +3850,57 @@ placeholders:
             std::fs::read_to_string(&file).expect("targets file"),
             "http://192.0.2.10:8080\nhttps://[2001:db8::5]:8443\n",
             "every record is one line of the same file"
+        );
+
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&audit_path);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_page_is_written_with_the_addresses_the_guard_pinned() {
+        use aegis_core::model::new_id;
+
+        let path = std::env::temp_dir().join(format!("{}.redb", new_id("aegis-pinned")));
+        let audit_path = path.with_extension("jsonl");
+        let base = path.with_extension("run");
+        std::fs::create_dir_all(&base).expect("base dir");
+        let store = Store::open(&path).expect("store");
+        let mut scope = TargetScope::new("ENG-2026-054", "local lab");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+        let guard = ScopeGuard::with_resolver(scope, |_| {
+            Some(vec!["10.20.0.77".parse().expect("pinned ip")])
+        })
+        .expect("guard");
+        let audit = AuditLog::new(audit_path.clone());
+        let config = Config::default();
+        let limiter = Limiter::new(4, 0);
+        let execution = Execution {
+            config: &config,
+            scope: Some(&guard),
+            store: &store,
+            audit: &audit,
+            limiter: &limiter,
+            wordlist: None,
+            pcap: None,
+            dry_run: true,
+            confirm: false,
+            lab_safe: false,
+        };
+        let manifest: ToolManifest = serde_yaml::from_str(BULK_PARAMS).expect("manifest");
+        let page = [guard
+            .authorize("https://app.example.com:8443/login")
+            .expect("authorized")];
+        let executed = execution
+            .execute_page(&manifest, "list", &page, &base, &BTreeMap::new())
+            .expect("page run");
+        let file = base.join(&executed.run.id).join("targets.txt");
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("targets file"),
+            "https://10.20.0.77:8443/login\n",
+            "the page carries the pinned address, not a name the tool would resolve again"
         );
 
         drop(store);
