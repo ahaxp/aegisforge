@@ -54,7 +54,11 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    construct the owned, pinned target the runner receives.
 2. **Deny beats allow.** `deny_cidrs`, `deny_ips` and `deny_domains` are
    checked first, both for the target and for every address an allowed name
-   resolves to, so a wide allow cannot re-open the VPN gateway inside it.
+   resolves to, so a wide allow cannot re-open the VPN gateway inside it. A
+   network target is denied when any deny network or denied address touches it,
+   not only when a deny rule covers the whole range: authorizing `10.0.0.0/24`
+   must not sweep the denied `10.0.0.64/26` slice just because the target is
+   wider.
 3. **DNS is resolved exactly once.** An allowed domain is resolved through the
    system resolver (`verify_dns`, on by default). Every A/AAAA answer must be
    inside an authorized CIDR/IP and outside every deny rule; the answers are

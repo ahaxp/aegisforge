@@ -555,6 +555,16 @@ impl ScopeGuard {
             || self.scope.deny_cidrs.iter().any(|net| net.contains(&ip))
     }
 
+    /// Whether any deny rule touches the target network.
+    fn network_is_denied(&self, net: &IpNet) -> bool {
+        self.scope.deny_ips.iter().any(|ip| net.contains(ip))
+            || self
+                .scope
+                .deny_cidrs
+                .iter()
+                .any(|deny| intersects(deny, net))
+    }
+
     fn authorize_ip(&self, parsed: &ParsedTarget) -> Result<AuthorizedTarget, ScopeDecision> {
         let ip = parsed.ip.ok_or_else(|| ScopeDecision::Denied {
             reason: DenialReason::Invalid,
@@ -594,7 +604,11 @@ impl ScopeGuard {
             reason: DenialReason::Invalid,
             target: parsed.original.clone(),
         })?;
-        if self.scope.deny_cidrs.iter().any(|deny| covers(deny, &net)) {
+        // A deny rule protects its addresses even when the target network is
+        // broader: authorizing `10.0.0.0/24` must not scan the denied
+        // `10.0.0.64/26` slice, and a denied single address inside the range
+        // is just as binding.
+        if self.network_is_denied(&net) {
             return Err(ScopeDecision::Denied {
                 reason: DenialReason::DeniedByRule,
                 target: net.to_string(),
@@ -1102,6 +1116,12 @@ fn covers(outer: &IpNet, inner: &IpNet) -> bool {
         && outer.addr().is_ipv4() == inner.addr().is_ipv4()
 }
 
+/// Whether two networks share at least one address, family included.
+fn intersects(left: &IpNet, right: &IpNet) -> bool {
+    left.addr().is_ipv4() == right.addr().is_ipv4()
+        && (left.contains(&right.network()) || right.contains(&left.network()))
+}
+
 fn strip_scheme(target: &str) -> Option<&str> {
     match target.split_once("://") {
         Some((scheme, rest)) => {
@@ -1223,6 +1243,29 @@ mod tests {
         assert!(guard.check("10.20.0.128/25").is_allowed());
         assert!(!guard.check("10.0.0.0/8").is_allowed());
         assert!(!guard.check("10.20.0.0/16").is_allowed());
+    }
+
+    #[test]
+    fn a_network_target_may_not_touch_a_deny_rule() {
+        let mut scope = TargetScope::new("ENG-2026-044", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope
+            .deny_cidrs
+            .push("10.20.0.64/26".parse().expect("deny cidr"));
+        scope.deny_ips.push("10.20.0.200".parse().expect("deny ip"));
+        let guard = ScopeGuard::new(scope).expect("guard");
+
+        assert_eq!(
+            guard.check("10.20.0.0/25").reason(),
+            Some(DenialReason::DeniedByRule),
+            "a target overlapping the denied /26 must be refused"
+        );
+        assert_eq!(
+            guard.check("10.20.0.0/24").reason(),
+            Some(DenialReason::DeniedByRule),
+            "a denied address inside the range must be refused"
+        );
+        assert!(guard.check("10.20.0.128/26").is_allowed());
     }
 
     #[test]

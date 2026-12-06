@@ -157,6 +157,7 @@ reading the whole tree.
 | --- | --- |
 | One DNS resolution; every answer checked; verified addresses pinned | `scope::tests::authorize_resolves_a_name_exactly_once_and_pins_every_answer`, `every_resolved_address_must_be_inside_the_networks`, `a_denied_resolved_address_beats_the_name_rule` |
 | IPv4-mapped IPv6 cannot bypass an IPv4 deny rule | `scope::tests::ipv4_mapped_targets_are_checked_as_ipv4`, `ipv4_mapped_networks_are_canonicalized_on_both_sides` |
+| A network target never includes a denied address or slice | `scope::tests::a_network_target_may_not_touch_a_deny_rule` |
 | Typed placeholders reject a mismatch before spawn | `registry::tests::typed_placeholders_reject_a_mismatched_value`, `target_values_cannot_look_like_flags`, `url_parameters_never_carry_credentials` |
 | Redirects are off unless a manifest opts in | `registry::tests::redirect_following_flags_are_refused_by_default`, `redirect_flags_cannot_hide_in_supporting_arguments` |
 | Medium/high risk needs `--confirm`; `--lab-safe` blocks real high-risk runs | `aegis-cli/tests/scope_refusal.rs::medium_risk_needs_confirm_and_lab_safe_refuses_high_risk` |
