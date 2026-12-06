@@ -68,7 +68,8 @@ aegisforge/
 ├── config/                     # przykładowa konfiguracja
 ├── labs/                       # lab tylko na loopbacku: compose, zakres, fixtury
 │   ├── docker-compose.yml      # przypięte obrazy, porty tylko 127.0.0.1
-│   ├── scope.json              # autoryzuje 127.0.0.1/32
+│   ├── scope.json              # autoryzuje tylko pętlę zwrotną, obie rodziny
+│   ├── wordlist.txt            # wordlista dla kroku ffuf w web-recon
 │   ├── sample_outputs/         # fixture XML Nmapa do testów offline
 │   └── sample_pcaps/           # fixture pcap dla natywnego czytnika
 └── docs/                       # architektura i dokumentacja manifestów

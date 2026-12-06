@@ -2,10 +2,12 @@
 
 Ten katalog zawiera wyłącznie cele lokalne i dane offline. Nic tutaj nie
 wysyła ruchu do internetu: zakres zaangażowania w `labs/scope.json`
-autoryzuje wyłącznie `127.0.0.1/32`.
+autoryzuje wyłącznie pętlę zwrotną w obu rodzinach adresów
+(`127.0.0.1/32` i `::1/128`) oraz nazwę `localhost`.
 This directory holds local targets and offline evidence only. Nothing here
 sends traffic to the internet: the engagement scope in `labs/scope.json`
-authorizes `127.0.0.1/32` and nothing else.
+authorizes loopback only, in both address families (`127.0.0.1/32` and
+`::1/128`), plus the name `localhost`.
 
 ## Poziom 1 — testy automatyczne / Tier 1 — automated tests
 
@@ -24,7 +26,7 @@ nor Docker:
 | `crates/aegis-cli/tests/scope_refusal.rs` | Cel poza zakresem kończy się kodem `3`, a `nmap` (celowo niezainstalowany) nie jest uruchamiany; katalog `data/runs` nie powstaje. / An out-of-scope target exits `3`, `nmap` (deliberately absent) is never spawned, and no `data/runs` directory is created. |
 | `crates/aegis-core/tests/manifests.rs` | 200–300 manifestów, dziesięć domen, opisy `pl` i `en`, stabilna nazwa każdego parsera. / 200–300 manifests, ten domains, `pl` and `en` text, a stable name for every parser. |
 | `crates/aegis-parsers/tests/offline.rs` | Przykładowy XML Nmapa i `labs/sample_pcaps/http_dns.pcap` bez sieci; uszkodzone dane kończą się błędem, nie paniką. / The Nmap XML sample and `labs/sample_pcaps/http_dns.pcap` offline; malformed input is an error, not a panic. |
-| `crates/aegis-core/tests/lab_compose.rs` | `labs/docker-compose.yml` publikuje wyłącznie porty na `127.0.0.1` i autoryzuje tylko pętlę zwrotną. / `labs/docker-compose.yml` publishes loopback ports only and the scope authorizes loopback only. |
+| `crates/aegis-core/tests/lab_compose.rs` | `labs/docker-compose.yml` publikuje wyłącznie porty na `127.0.0.1` i autoryzuje tylko pętlę zwrotną w obu rodzinach, bo nazwa `localhost` ma oba adresy. / `labs/docker-compose.yml` publishes loopback ports only and the scope authorizes loopback only, in both families, because the name `localhost` has both addresses. |
 
 Dowody offline bez celu / Offline evidence without a target:
 
@@ -58,6 +60,48 @@ narzędzia, a raport trafia do `labs/reports/` (poza repozytorium).
 `--dry-run` renders every step, so it works without `httpx`, `nikto` and
 `nuclei` installed. Without the flag the real tools run and the report lands
 in `labs/reports/` (outside version control).
+
+### Pełny `web-recon` bez `--dry-run` / Full `web-recon` without `--dry-run`
+
+`web-recon` zaczyna od pasywnej enumeracji, a pętla zwrotna nie ma subdomen
+do odkrycia, więc pięć narzędzi odkrywczych (`subfinder`, `dnsx`, `httpx`,
+`nuclei`, `ffuf`) uruchamia się na podstawionych binariach: przyjmują
+argumenty z manifestu i piszą plik wskazany przez `-o`. Guard, baza i parsery
+są prawdziwe.
+
+Cel podawaj w formie absolutnej `localhost.`: parser uznaje gołą nazwę za
+domenę tylko wtedy, gdy zawiera kropkę, a reguła `localhost` normalizuje się
+do tej samej nazwy. `httpx` i `nuclei` mają domyślny binding `pinned`, więc
+`labs/scope.json` włącza `verify_dns` i autoryzuje obie rodziny pętli
+(`127.0.0.1/32`, `::1/128`); nazwę `localhost` odpowiada plik hosts, więc
+żadne zapytanie nie opuszcza maszyny.
+
+`web-recon` starts with passive enumeration, and loopback has no subdomain to
+discover, so the five discovery tools (`subfinder`, `dnsx`, `httpx`, `nuclei`,
+`ffuf`) run as stand-ins that accept the manifest flags and write the `-o`
+file. The guard, the store and the parsers are the real ones.
+
+Pass the target in its absolute form, `localhost.`: the parser treats a bare
+host as a domain only when it contains a dot, and the `localhost` rule
+normalizes to the same name. `httpx` and `nuclei` default to a pinned binding,
+so `labs/scope.json` enables `verify_dns` and authorizes both loopback families
+(`127.0.0.1/32`, `::1/128`); the hosts file answers `localhost`, so no query
+leaves the machine.
+
+```bash
+# podstawione subfinder/dnsx/httpx/nuclei/ffuf w PATH / stand-in scanners on PATH
+aegis --config labs/aegis.toml workflow run web-recon --target localhost. \
+  --wordlist labs/wordlist.txt --confirm
+```
+
+Przebieg kończy się kodem `0` po pięciu krokach. `nuclei` dostaje `-dr`
+z `no_redirect_args`, więc nie podąży za przekierowaniem poza zaangażowanie;
+`labs/data/runs/workflow-*/templates/run-*/command.txt` kończy się tym
+argumentem.
+The run finishes with code `0` after all five steps. `nuclei` is passed `-dr`
+from `no_redirect_args`, so it never follows a redirect out of the engagement;
+`labs/data/runs/workflow-*/templates/run-*/command.txt` ends with that
+argument.
 
 Polecenia z podręcznika działają wprost / The handbook commands work directly:
 

@@ -446,7 +446,12 @@ Three tiers separate automated tests from live lab targets; see
 2. **Local Docker lab**: `labs/docker-compose.yml` publishes the
    intentionally vulnerable Juice Shop and DVWA images on `127.0.0.1` only,
    and a test fails if a mapping escapes loopback. `labs/scope.json`
-   authorizes `127.0.0.1/32`, so the same scope guard protects the lab.
+   authorizes loopback only, in both families (`127.0.0.1/32`, `::1/128`),
+   with `verify_dns: true`: `httpx` and `nuclei` default to a pinned binding,
+   so the guard resolves `localhost` once and puts the addresses on the
+   command line. That name is answered by the hosts file, so the resolution
+   never leaves the machine, and `labs/README.md` runs the whole `web-recon`
+   chain against it without `--dry-run`.
 3. **THM / HTB**: only a room address is added to the engagement scope,
    and the scope check is run before any tool. Nothing in this repository
    targets third-party systems on its own.

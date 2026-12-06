@@ -58,7 +58,7 @@ out — and `crates/aegis-cli/tests/handbook_commands.rs`
 run before anything was discovered instead of scanning a guessed target.
 
 The end-to-end run was performed against the loopback lab (`labs/scope.json`
-authorizes `127.0.0.1/32`) with Nmap 7.92 from the Windows zip (connect mode,
+authorizes loopback only) with Nmap 7.92 from the Windows zip (connect mode,
 no Npcap), httpx 1.6.9 and a local server on `127.0.0.1:8080`:
 
 ```
@@ -146,6 +146,38 @@ last successful step.
 and keeps both languages in `--lang pl-en`. `aegis report --lang pl-en --format
 html` is the manual check, and `html_escapes_tool_output` keeps the renderer
 escaping tool output while the Polish text passes through unchanged.
+
+## `web-recon` end to end on the loopback lab
+
+`labs/aegis.toml` runs the full `web-recon` chain — subfinder, dnsx, httpx,
+nuclei, ffuf — without `--dry-run`. Passive enumeration has nothing to find on
+loopback, so the five discovery binaries were stand-ins that accept the
+manifest flags and write the `-o` file; the scope guard, the store and the
+parsers are the real ones.
+
+The target is `localhost.` in its absolute form: the declarative parser treats
+a bare host as a domain only when it contains a dot, and the `localhost` scope
+rule normalizes to the same name. `httpx` and `nuclei` default to a pinned
+binding, so `labs/scope.json` enables `verify_dns` and authorizes both loopback
+families (`127.0.0.1/32`, `::1/128`); the hosts file answers `localhost`, so no
+query leaves the machine.
+
+```
+$ aegis --config labs/aegis.toml workflow run web-recon --target localhost. \
+    --wordlist labs/wordlist.txt --confirm
+INFO subdomains (subfinder/enum)    succeeded
+INFO resolve    (dnsx/resolve_a)    succeeded
+INFO probe      (httpx/probe_list)  succeeded · services 1
+INFO templates  (nuclei/scan)       succeeded · findings 1
+INFO content    (ffuf/content)      succeeded · findings 1
+$ cat labs/data/runs/workflow-*/templates/run-*/command.txt
+nuclei -u http://127.0.0.1:8080 -silent -jsonl -severity low,medium,high,critical -o "…\nuclei.jsonl" -dr
+```
+
+The argv recorded by the stand-in process ended with the same `-dr`, so the
+flag is in the spawned command line, not only in the rendered plan. On the lab
+run the store then held `runs 5 · assets 5 · services 1 · findings 3`, with the
+nuclei and ffuf records at severity `low` and the httpx endpoint at `info`.
 
 ## Scope Guard 2.0 evidence
 
