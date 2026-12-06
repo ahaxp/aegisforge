@@ -224,9 +224,17 @@ pub struct TargetsArgs {
 #[derive(Debug, clap::Args)]
 pub struct SeedArgs {
     /// Target the seeded surface belongs to: an address or a domain.
-    #[arg(long, value_name = "TARGET")]
-    pub target: String,
-    /// Print what would be written and touch nothing.
+    #[arg(
+        long,
+        value_name = "TARGET",
+        conflicts_with = "clear",
+        required_unless_present = "clear"
+    )]
+    pub target: Option<String>,
+    /// Remove every row a previous seed wrote, before a real engagement.
+    #[arg(long)]
+    pub clear: bool,
+    /// Print what would be written or removed and touch nothing.
     #[arg(long)]
     pub dry_run: bool,
 }

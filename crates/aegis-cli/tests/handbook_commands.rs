@@ -382,6 +382,34 @@ fn a_seeded_surface_drives_a_batch_probe_without_a_scan() {
         "{}",
         stdout(&domain)
     );
+
+    // Clearing withdraws the surface and nothing else, so a real engagement
+    // never inherits synthetic rows.
+    let dry_clear = aegis(&lab, &["seed", "--clear", "--dry-run"]);
+    assert_eq!(exit_code(&dry_clear), 0, "{}", stdout(&dry_clear));
+    assert!(
+        stdout(&dry_clear).contains("would clear 4 asset(s), 5 service(s), 1 host(s)"),
+        "{}",
+        stdout(&dry_clear)
+    );
+    let clear = aegis(&lab, &["seed", "--clear"]);
+    assert_eq!(exit_code(&clear), 0, "{}", stdout(&clear));
+    assert!(
+        stdout(&clear).contains("cleared 4 asset(s), 5 service(s), 1 host(s)"),
+        "{}",
+        stdout(&clear)
+    );
+    let stats = aegis(&lab, &["stats"]);
+    assert_eq!(exit_code(&stats), 0, "{}", stdout(&stats));
+    assert!(stdout(&stats).contains("assets 0"), "{}", stdout(&stats));
+    assert!(stdout(&stats).contains("services 0"), "{}", stdout(&stats));
+    let again = aegis(&lab, &["seed", "--clear"]);
+    assert_eq!(exit_code(&again), 0, "{}", stdout(&again));
+    assert!(
+        stdout(&again).contains("nothing to clear"),
+        "{}",
+        stdout(&again)
+    );
     let _ = std::fs::remove_dir_all(&lab);
 }
 

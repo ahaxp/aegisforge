@@ -542,7 +542,10 @@ every step and its attempt count; `--json` prints the records unchanged.
   address with 8080/8443/22, or a domain with its `www`/`api` siblings and
   80/443) so a workflow can be planned against real rows without running a
   scanner first; `--dry-run` prints them, and every value passes the scope
-  guard. The audit trail records one `store.seed` entry.
+  guard. The audit trail records one `store.seed` entry. `aegis seed --clear`
+  removes exactly what a seed wrote — assets whose `source_tool` is
+  `aegis-seed`, services with the `seed-svc-` id prefix, and hosts that no
+  scan ever named — so a lab surface cannot leak into a real engagement.
 - `aegis workflow run <name> --from-store` runs the workflow once per
   in-scope HTTP endpoint already in the store. The endpoints are recomputed at
   the start of every wave, so a later step sees the hosts an earlier step

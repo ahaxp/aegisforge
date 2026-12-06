@@ -49,6 +49,10 @@ const ALLOW_LIST_REFUSAL: &str = "allow_binaries:";
 const RISK_GATE_REFUSAL: &str = "risk_gate:";
 /// Prefix stored in `ToolRun::error` when `--lab-safe` refuses a profile.
 const LAB_SAFE_REFUSAL: &str = "lab_safe:";
+/// `source_tool` of a row written by `aegis seed`.
+const SEED_TOOL: &str = "aegis-seed";
+/// Id prefix of a seeded service: deterministic, and the marker `--clear` uses.
+const SEED_SERVICE_PREFIX: &str = "seed-svc-";
 
 const EXIT_OK: u8 = 0;
 const EXIT_CONFIG: u8 = 2;
@@ -2741,11 +2745,15 @@ impl SeedRow {
     fn write(&self, store: &Store, engagement: &str) -> Result<(), CliError> {
         match self {
             SeedRow::Asset(kind, value) => {
-                store.upsert_asset(&Asset::new(*kind, value.clone(), "aegis-seed"))?;
+                store.upsert_asset(&Asset::new(*kind, value.clone(), SEED_TOOL))?;
             }
             SeedRow::Service { name, host, port } => {
                 let mut service = Service::new(host.clone(), *port, "tcp");
+                // A deterministic id keeps a repeated seed from duplicating the
+                // row and lets `--clear` name exactly what this command wrote.
+                service.id = format!("{SEED_SERVICE_PREFIX}{}-{port}", seed_slug(host));
                 service.name = Some((*name).to_string());
+                service.product = Some(SEED_TOOL.to_string());
                 store.record_service(engagement, &service)?;
             }
         }
@@ -2801,15 +2809,92 @@ fn lab_surface(target: &str) -> Result<Vec<SeedRow>, CliError> {
     ])
 }
 
+/// Turns a host into an id-safe slug: `2001:db8::5` becomes `2001-db8--5`.
+fn seed_slug(host: &str) -> String {
+    host.chars()
+        .map(|character| match character {
+            'a'..='z' | '0'..='9' => character,
+            'A'..='Z' => character.to_ascii_lowercase(),
+            _ => '-',
+        })
+        .collect()
+}
+
+/// Removes every row `aegis seed` wrote, and nothing else.
+///
+/// The markers are what makes that safe: a seeded asset names `aegis-seed` as
+/// its source tool, a seeded service carries the `seed-svc-` id prefix, and a
+/// host is only removed when no scan has learned a name or an OS for it. A row
+/// a real tool wrote never matches any of the three.
+fn clear_seed(app: &App, store: &Store, dry_run: bool) -> Result<u8, CliError> {
+    let assets: Vec<Asset> = store
+        .list_assets()?
+        .into_iter()
+        .filter(|asset| asset.source_tool == SEED_TOOL)
+        .collect();
+    let services: Vec<Service> = store
+        .list_services()?
+        .into_iter()
+        .filter(|service| service.id.starts_with(SEED_SERVICE_PREFIX))
+        .collect();
+    let seeded_addresses: BTreeSet<&str> = assets
+        .iter()
+        .filter(|asset| asset.kind == AssetKind::Ip)
+        .map(|asset| asset.value.as_str())
+        .collect();
+    let hosts: Vec<Host> = store
+        .list_hosts()?
+        .into_iter()
+        .filter(|host| {
+            seeded_addresses.contains(host.ip_address.as_str())
+                && host.hostname.is_none()
+                && host.os_family.is_none()
+        })
+        .collect();
+    let (asset_count, service_count, host_count) = (assets.len(), services.len(), hosts.len());
+    if asset_count + service_count + host_count == 0 {
+        println!(
+            "{} nothing to clear; the store holds no seeded rows",
+            style::info()
+        );
+        return Ok(EXIT_OK);
+    }
+    let summary =
+        format!("{asset_count} asset(s), {service_count} service(s), {host_count} host(s)");
+    if dry_run {
+        println!("{} would clear {summary}", style::info());
+        return Ok(EXIT_OK);
+    }
+    let detail = format!("cleared {summary}");
+    for asset in &assets {
+        store.remove_asset(asset.kind, &asset.value)?;
+    }
+    for service in &services {
+        store.remove_service(&service.id)?;
+    }
+    for host in &hosts {
+        store.remove_host(&host.engagement_id, &host.ip_address)?;
+    }
+    app.audit().record("store.seed", &detail, "cleared")?;
+    println!("{} {detail}", style::allow());
+    Ok(EXIT_OK)
+}
+
 /// Writes a small lab surface so a workflow can be reviewed without a scan.
 ///
 /// Every row passes the scope guard first: a seed must not put a record in the
 /// store that a later `consumes` step would have to deny and audit.
 fn seed(app: &App, args: SeedArgs) -> Result<u8, CliError> {
-    let guard = app.scope()?;
     let store = app.store()?;
+    if args.clear {
+        return clear_seed(app, &store, args.dry_run);
+    }
+    let target = args.target.as_deref().ok_or_else(|| {
+        CliError::Message("seed needs --target <address|domain>, or --clear".to_string())
+    })?;
+    let guard = app.scope()?;
     sync_scope(app, &store, &guard)?;
-    let target = sanitize_target(&args.target);
+    let target = sanitize_target(target);
     let mut allowed = Vec::new();
     let mut denied = Vec::new();
     for row in lab_surface(&target)? {
