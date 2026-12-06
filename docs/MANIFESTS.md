@@ -325,10 +325,11 @@ the tool would parse itself. The file holds one line per process. A step that
 both `consumes` records and selects a profile reading that file runs **once
 over the whole page**: `targets.txt` gets one line per consumed record, so a
 bulk scanner costs one process instead of one per record. Without a file slot
-the step keeps running once per record, each with its own file. The `httpx`
-`probe_list` profile is the reference: `["-l", "{{targets}}", …]` plus
+the step keeps running once per record, each with its own file. `httpx`
+`probe_list` is the reference: `["-l", "{{targets}}", …]` plus
 `targets: { kind: targets_file }` and a `targets` param, used by the `probe`
-step of `web-recon`.
+step of `web-recon`; `nuclei` `scan_list` shows the same shape for a tier B
+parser, where the profile only swaps `-u {target}` for `-l {{targets}}`.
 
 Typed placeholders fail before rendering when the value has the wrong shape.
 For example, `kind: ip` rejects `example.com`, `kind: cidr` rejects `10.0.0.1`

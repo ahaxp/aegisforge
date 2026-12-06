@@ -11,7 +11,12 @@ description:
 install: { apt: nuclei, brew: nuclei }
 risk_level: medium
 requires_scope: true
+schema_version: 2
 default_profile: scan
+params:
+  targets:
+    type: url_list
+    source: "services[where=http|https]"
 profiles:
   scan:
     description:
@@ -24,8 +29,15 @@ profiles:
       en: "CVE templates only, for a fast known-vulnerability pass."
       pl: "Wyłącznie szablony CVE, szybki przegląd znanych podatności."
     args: ["-u", "{target}", "-t", "cves/", "-jsonl", "-silent", "-o", "{output}"]
+  scan_list:
+    description:
+      en: "The same template set against a whole page of endpoints from one file."
+      pl: "Ten sam zestaw szablonów przeciwko całej stronie endpointów z jednego pliku."
+    args:
+      ["-l", "{{targets}}", "-silent", "-jsonl", "-severity", "low,medium,high,critical", "-o", "{output}"]
 placeholders:
-  target: { kind: scope_target, required: true }
+  target: { kind: scope_target, required: false }
+  targets: { kind: targets_file }
   output: { kind: output_path, required: true }
 output:
   format: nuclei-jsonl
