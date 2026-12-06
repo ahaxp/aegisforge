@@ -2286,12 +2286,7 @@ fn consumed_targets(
                     if !service_matches(&service, &names, &ports) {
                         continue;
                     }
-                    candidates.insert(format!(
-                        "{}://{}:{}",
-                        service_scheme(&service),
-                        service.asset,
-                        service.port
-                    ));
+                    candidates.insert(service_url(&service));
                 }
             }
             ParamSource::Assets { kind } => {
@@ -2343,6 +2338,16 @@ fn consumed_targets(
         }
     }
     Ok(targets)
+}
+
+/// Builds an HTTP(S) URL for a stored service, bracketing an IPv6 literal so
+/// `https://[2001:db8::5]:8443` is a URL rather than a colon-soup.
+fn service_url(service: &Service) -> String {
+    let host = match service.asset.parse::<IpAddr>() {
+        Ok(IpAddr::V6(ip)) => format!("[{ip}]"),
+        _ => service.asset.clone(),
+    };
+    format!("{}://{host}:{}", service_scheme(service), service.port)
 }
 
 /// Scheme used for a stored service: TLS ports and TLS-flavoured names get
@@ -2914,6 +2919,7 @@ mod tests {
             ("192.0.2.10", 8080u16, "http"),
             ("192.0.2.10", 22, "ssh"),
             ("198.51.100.9", 80, "http"),
+            ("2001:db8::5", 8443, "https"),
         ] {
             let mut service = Service::new(host, port, "tcp");
             service.name = Some(name.to_string());
@@ -2925,6 +2931,7 @@ mod tests {
 
         let mut scope = TargetScope::new("ENG-2026-051", "local lab");
         scope.allow_cidr("192.0.2.0/24").expect("cidr");
+        scope.allow_cidr("2001:db8::/32").expect("ipv6 cidr");
         let guard = ScopeGuard::new(scope).expect("guard");
         let audit = AuditLog::new(audit_path.clone());
         let mut step = WorkflowStep {
@@ -2942,7 +2949,7 @@ mod tests {
         let urls: Vec<&str> = targets.iter().map(AuthorizedTarget::original).collect();
         assert_eq!(
             urls,
-            ["http://192.0.2.10:8080"],
+            ["http://192.0.2.10:8080", "https://[2001:db8::5]:8443"],
             "ssh and the out-of-scope service are skipped"
         );
 
@@ -2954,7 +2961,8 @@ mod tests {
         step.consumes = vec!["services[where=https]".to_string()];
         let targets =
             consumed_targets(&guard, &store, &audit, &step, "testssl:tls").expect("resolve");
-        assert!(targets.is_empty(), "no HTTPS service was stored");
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].original(), "https://[2001:db8::5]:8443");
 
         drop(store);
         let _ = std::fs::remove_file(&path);
