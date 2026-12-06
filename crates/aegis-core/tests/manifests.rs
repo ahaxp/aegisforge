@@ -173,7 +173,10 @@ fn a_scanner_that_follows_redirects_by_default_carries_the_disable_flag() {
     let registry = ToolRegistry::load_dir(&manifests_root().join("tools"))
         .expect("tool manifests should load");
     let nuclei = registry.require("nuclei").expect("nuclei manifest");
-    assert!(!nuclei.follow_redirects, "nuclei must not opt into redirects");
+    assert!(
+        !nuclei.follow_redirects,
+        "nuclei must not opt into redirects"
+    );
     assert_eq!(
         nuclei.no_redirect_args,
         vec!["-dr".to_string()],
