@@ -1464,6 +1464,28 @@ impl Execution<'_> {
             }
         }
 
+        // The guard authorized the input target; a web tool can still report a
+        // host it reached on its own, so every record is reviewed once more
+        // before it becomes evidence.
+        let (parsed, refused) = keep_reported_in_scope(parsed, self.scope);
+        if !refused.is_empty() {
+            self.audit.record(
+                "ingest.out_of_scope",
+                &detail,
+                &format!(
+                    "{} not recorded: {}",
+                    refused.len(),
+                    summarize_records(&refused)
+                ),
+            )?;
+            println!(
+                "{} {} reported record(s) outside the engagement, not recorded: {}",
+                style::warn(),
+                refused.len(),
+                summarize_records(&refused)
+            );
+        }
+
         for asset in &parsed.assets {
             self.store.upsert_asset(asset)?;
         }
@@ -3336,6 +3358,49 @@ fn pinned_summary(target: &AuthorizedTarget) -> String {
         .join(",")
 }
 
+/// Drops the records a tool reported for a surface the engagement never
+/// authorized.
+///
+/// Findings stay: their target is the authorized input, and a redirect to an
+/// outside host can be exactly the observation worth keeping. Assets and
+/// services do not — they would become a page the next step consumes and a row
+/// every report repeats.
+fn keep_reported_in_scope(
+    parsed: ParseOutput,
+    guard: Option<&ScopeGuard>,
+) -> (ParseOutput, Vec<String>) {
+    let Some(guard) = guard else {
+        return (parsed, Vec::new());
+    };
+    let mut kept = ParseOutput::default();
+    let mut refused = Vec::new();
+    for asset in parsed.assets {
+        if guard.review(&asset.value).is_allowed() {
+            kept.assets.push(asset);
+        } else {
+            refused.push(format!("{} {}", asset.kind.as_str(), asset.value));
+        }
+    }
+    for service in parsed.services {
+        if guard.review(&service.asset).is_allowed() {
+            kept.services.push(service);
+        } else {
+            refused.push(format!("service {}:{}", service.asset, service.port));
+        }
+    }
+    kept.findings = parsed.findings;
+    (kept, refused)
+}
+
+/// Shows the first few refused records and counts the rest.
+fn summarize_records(records: &[String]) -> String {
+    let shown: Vec<&str> = records.iter().take(3).map(String::as_str).collect();
+    match records.len().checked_sub(shown.len()) {
+        Some(rest) if rest > 0 => format!("{}, +{} more", shown.join(", "), rest),
+        _ => shown.join(", "),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use aegis_core::model::Severity;
@@ -3369,6 +3434,50 @@ mod tests {
         let second = ExternalRunner::run(&normalizer, &plan, b"again", Duration::from_secs(30))
             .expect("second normalizer");
         assert!(second.stdout_text().contains("again"));
+    }
+
+    #[test]
+    fn a_reported_host_outside_the_engagement_is_not_recorded() {
+        use aegis_core::model::{Asset, AssetKind, Service};
+
+        let mut scope = aegis_core::TargetScope::new("ENG-2026-048", "client");
+        scope.allow_cidr("192.0.2.0/24").expect("cidr");
+        scope.allow_domain("lab.example").expect("domain");
+        let guard = ScopeGuard::new(scope).expect("guard");
+
+        let mut parsed = ParseOutput::default();
+        for (kind, value) in [
+            (AssetKind::Url, "http://192.0.2.10:8080/admin"),
+            (AssetKind::Url, "http://cdn.example.net/beacon.js"),
+            (AssetKind::Domain, "lab.example"),
+            (AssetKind::Domain, "cdn.example.net"),
+        ] {
+            parsed.assets.push(Asset::new(kind, value, "httpx"));
+        }
+        parsed
+            .services
+            .push(Service::new("192.0.2.10", 8080, "tcp"));
+        parsed
+            .services
+            .push(Service::new("cdn.example.net", 443, "tcp"));
+
+        let (kept, refused) = keep_reported_in_scope(parsed, Some(&guard));
+        assert_eq!(kept.assets.len(), 2, "{:?}", kept.assets);
+        assert_eq!(kept.services.len(), 1);
+        assert_eq!(refused.len(), 3);
+        assert!(refused.iter().any(|row| row.contains("cdn.example.net")));
+        assert!(refused
+            .iter()
+            .any(|row| row == "service cdn.example.net:443"));
+
+        // Without a guard an offline engagement ingests what it reported.
+        let mut local = ParseOutput::default();
+        local
+            .assets
+            .push(Asset::new(AssetKind::Ip, "203.0.113.9", "nmap"));
+        let (kept, refused) = keep_reported_in_scope(local, None);
+        assert_eq!(kept.assets.len(), 1);
+        assert!(refused.is_empty());
     }
 
     #[test]

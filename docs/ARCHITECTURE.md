@@ -83,6 +83,13 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    authorized scope after the guard has passed. A manifest must opt in with
    `follow_redirects: true`; otherwise known redirect flags are refused at load
    time and `no_redirect_args` can be appended to tell the tool explicitly.
+   Even then a tool can report a host it reached through a link, a certificate
+   or a crawl, so every asset and service a parser produces is reviewed by the
+   guard once more before it is recorded (`ScopeGuard::review`: rules only, no
+   DNS, because a discovered name need not resolve). An out-of-scope record is
+   dropped, counted in the run output and recorded in the audit log as
+   `ingest.out_of_scope`; findings are kept, because their target is the
+   authorized input.
 7. **Risk gate.** Every manifest declares `risk_level: info|low|medium|high`
    (medium when omitted). A real run of a medium- or high-risk profile needs
    `--confirm`; `--lab-safe` refuses high-risk profiles even with confirmation.
