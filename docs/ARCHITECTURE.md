@@ -260,10 +260,13 @@ writes), which validation checks against `ParamSource` and `EmitKind`.
 `consumes` is not documentation: it resolves the step's targets from the
 store. `services[where=http|https]` yields one `http(s)://host:port` per
 matching service, while `assets[kind=domain]` and `hosts` yield the stored
-value. Each candidate goes through the scope guard on its own, so a stale row
-is denied and audited rather than passed to a binary, and a step with nothing
-to consume fails loudly instead of silently scanning the wrong target (a dry
-run still renders its command and says the fallback was used).
+value. `Service::is_http`, `Service::http_scheme` and `Service::http_url` are
+the only implementation, so `--from-store` and `consumes` produce the same URL
+and bracket an IPv6 literal. Each candidate goes through the scope guard on its
+own, so a stale row is denied and audited rather than passed to a binary, and a
+step with nothing to consume fails loudly instead of silently scanning the
+wrong target (a dry run still renders its command and says the fallback was
+used).
 
 Progress is durable:
 

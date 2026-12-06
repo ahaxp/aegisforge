@@ -330,7 +330,7 @@ impl Store {
         Ok(self
             .list_services()?
             .into_iter()
-            .filter(is_http_service)
+            .filter(Service::is_http)
             .collect())
     }
 
@@ -338,12 +338,7 @@ impl Store {
     pub fn http_endpoints(&self) -> Result<Vec<String>, DbError> {
         let mut endpoints = std::collections::BTreeSet::new();
         for service in self.http_services()? {
-            let scheme = if matches!(service.port, 443 | 8443) {
-                "https"
-            } else {
-                "http"
-            };
-            endpoints.insert(format!("{scheme}://{}:{}", service.asset, service.port));
+            endpoints.insert(service.http_url());
         }
         Ok(endpoints.into_iter().collect())
     }
@@ -549,15 +544,6 @@ fn get<T: DeserializeOwned>(
         source,
     })?;
     Ok(Some(parsed))
-}
-
-fn is_http_service(service: &Service) -> bool {
-    let name = service
-        .name
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    name.contains("http") || matches!(service.port, 80 | 443 | 8000 | 8080 | 8443)
 }
 
 /// Flattens an engagement file into the rows of the `scope_rules` table.

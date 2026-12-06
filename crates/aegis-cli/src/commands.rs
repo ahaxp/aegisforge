@@ -2325,7 +2325,7 @@ fn consumed_targets(
                     if !service_matches(&service, &names, &ports) {
                         continue;
                     }
-                    candidates.insert(service_url(&service));
+                    candidates.insert(service.http_url());
                 }
             }
             ParamSource::Assets { kind } => {
@@ -2379,51 +2379,6 @@ fn consumed_targets(
     Ok(targets)
 }
 
-/// Builds an HTTP(S) URL for a stored service, bracketing an IPv6 literal so
-/// `https://[2001:db8::5]:8443` is a URL rather than a colon-soup.
-fn service_url(service: &Service) -> String {
-    let host = match service.asset.parse::<IpAddr>() {
-        Ok(IpAddr::V6(ip)) => format!("[{ip}]"),
-        _ => service.asset.clone(),
-    };
-    format!("{}://{host}:{}", service_scheme(service), service.port)
-}
-
-/// Scheme used for a stored service: TLS ports and TLS-flavoured names get
-/// `https`, everything else `http`.
-fn service_scheme(service: &Service) -> &'static str {
-    let name = service
-        .name
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if matches!(service.port, 443 | 8443)
-        || name.contains("https")
-        || name.contains("ssl")
-        || name.contains("tls")
-    {
-        "https"
-    } else {
-        "http"
-    }
-}
-
-/// True when a stored service looks like an HTTP endpoint at all: a service
-/// name that says so, or one of the usual web ports. An `ssh` row must not be
-/// picked up by `services[where=http]` just because it is a TCP service.
-fn is_http_service(service: &Service) -> bool {
-    let name = service
-        .name
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    name.contains("http")
-        || matches!(
-            service.port,
-            80 | 443 | 3000 | 5000 | 8000 | 8080 | 8443 | 8888
-        )
-}
-
 /// Name and port filter shared by `services[...]` consumption.
 fn service_matches(service: &Service, names: &[String], ports: &[u16]) -> bool {
     if !ports.is_empty() && !ports.contains(&service.port) {
@@ -2440,9 +2395,9 @@ fn service_matches(service: &Service, names: &[String], ports: &[u16]) -> bool {
     names
         .iter()
         .any(|wanted| match wanted.to_ascii_lowercase().as_str() {
-            "http" => is_http_service(service) && service_scheme(service) == "http",
-            "https" => is_http_service(service) && service_scheme(service) == "https",
-            "http-alt" | "https-alt" => is_http_service(service),
+            "http" => service.is_http() && service.http_scheme() == "http",
+            "https" => service.is_http() && service.http_scheme() == "https",
+            "http-alt" | "https-alt" => service.is_http(),
             other => name == other,
         })
 }

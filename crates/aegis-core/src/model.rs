@@ -4,6 +4,7 @@
 //! friendly: no borrowed lifetimes in the domain layer, per the workspace
 //! rule described in `docs/ARCHITECTURE.md`.
 
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Utc};
@@ -272,6 +273,54 @@ impl Service {
             (Some(product), None) => format!("{name} ({product})"),
             _ => name,
         }
+    }
+
+    /// Whether this record looks like an HTTP(S) endpoint at all.
+    ///
+    /// A service name that says so is enough; otherwise one of the usual web
+    /// ports must match. An `ssh` row must never be picked up by a step that
+    /// consumes `services[where=http]` just because it is a TCP service.
+    pub fn is_http(&self) -> bool {
+        let name = self
+            .name
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        name.contains("http")
+            || matches!(
+                self.port,
+                80 | 443 | 3000 | 5000 | 8000 | 8080 | 8443 | 8888
+            )
+    }
+
+    /// Scheme for an HTTP URL built from this service.
+    pub fn http_scheme(&self) -> &'static str {
+        let name = self
+            .name
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if matches!(self.port, 443 | 8443)
+            || name.contains("https")
+            || name.contains("ssl")
+            || name.contains("tls")
+        {
+            "https"
+        } else {
+            "http"
+        }
+    }
+
+    /// URL for this service, bracketing an IPv6 literal host.
+    ///
+    /// The CLI and the store both build step targets from this method, so a
+    /// record discovered by one path produces the same URL on the other.
+    pub fn http_url(&self) -> String {
+        let host = match self.asset.parse::<IpAddr>() {
+            Ok(IpAddr::V6(ip)) => format!("[{ip}]"),
+            _ => self.asset.clone(),
+        };
+        format!("{}://{host}:{}", self.http_scheme(), self.port)
     }
 }
 
@@ -606,5 +655,30 @@ mod tests {
         run.finish(RunStatus::Succeeded, Some(0), None);
         assert_eq!(run.status, RunStatus::Succeeded);
         assert!(run.finished_at.is_some());
+    }
+
+    #[test]
+    fn http_services_render_one_url_the_same_way_everywhere() {
+        let mut tls = Service::new("2001:db8::5", 8443, "tcp");
+        tls.name = Some("https".to_string());
+        assert!(tls.is_http());
+        assert_eq!(tls.http_scheme(), "https");
+        assert_eq!(tls.http_url(), "https://[2001:db8::5]:8443");
+
+        let mut ssh = Service::new("192.0.2.10", 22, "tcp");
+        ssh.name = Some("ssh".to_string());
+        assert!(!ssh.is_http());
+
+        let mut plain = Service::new("10.20.0.5", 80, "tcp");
+        plain.name = Some("http".to_string());
+        assert_eq!(plain.http_url(), "http://10.20.0.5:80");
+
+        // A TLS-flavoured name wins over the port, so `--from-store` and a
+        // `consumes` step agree on a non-standard HTTPS port.
+        let mut custom = Service::new("10.20.0.5", 9443, "tcp");
+        custom.name = Some("https-alt".to_string());
+        assert!(custom.is_http());
+        assert_eq!(custom.http_scheme(), "https");
+        assert_eq!(custom.http_url(), "https://10.20.0.5:9443");
     }
 }
