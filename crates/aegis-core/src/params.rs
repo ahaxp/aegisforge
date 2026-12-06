@@ -39,6 +39,17 @@ pub enum ParamKind {
 }
 
 impl ParamKind {
+    /// Whether the kind carries many values at once.
+    ///
+    /// A list only reaches a command line as a file, so this is also the signal
+    /// that a tool can take a page of targets instead of one target.
+    pub fn is_list(self) -> bool {
+        matches!(
+            self,
+            ParamKind::UrlList | ParamKind::DomainList | ParamKind::IpList
+        )
+    }
+
     /// Stable spelling used in manifests and diagnostics.
     pub fn as_str(self) -> &'static str {
         match self {

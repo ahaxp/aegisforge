@@ -1216,6 +1216,17 @@ impl ToolManifest {
         all.into_iter().collect()
     }
 
+    /// Whether the tool reads a page of targets from a file.
+    ///
+    /// A step that consumes many records can then run once over the whole page,
+    /// because the argument is a file holding every target rather than a single
+    /// target.
+    pub fn reads_target_page(&self) -> bool {
+        self.placeholders
+            .values()
+            .any(|spec| spec.kind == PlaceholderKind::TargetsFile)
+    }
+
     /// Rate limit that applies to one profile; the profile wins.
     pub fn rate_limit_for<'a>(&'a self, profile: &'a ToolProfile) -> Option<&'a RateLimit> {
         profile.rate_limit.as_ref().or(self.rate_limit.as_ref())
