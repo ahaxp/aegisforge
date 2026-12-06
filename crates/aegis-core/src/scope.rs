@@ -558,6 +558,108 @@ impl ScopeGuard {
         }
     }
 
+    /// Reviews a value a tool reported, without resolving or pinning it.
+    ///
+    /// A parser can meet a name that a redirect, a crawl or a certificate
+    /// pulled in, and the store must not keep a surface nobody authorized. The
+    /// check is rule-only on purpose: a discovered name need not resolve — a
+    /// subdomain listed in a certificate is evidence even when it has no A
+    /// record — so a DNS lookup here would throw away what the engagement
+    /// allowed. Nothing on this path can reach a tool: only
+    /// [`ScopeGuard::authorize`] builds an [`AuthorizedTarget`].
+    pub fn review(&self, raw: &str) -> ScopeDecision {
+        let parsed = match parse_target(raw) {
+            Ok(parsed) => parsed,
+            Err(denial) => return denial,
+        };
+        if let Some(expires) = self.scope.expires_at {
+            if Utc::now() > expires {
+                return ScopeDecision::Denied {
+                    reason: DenialReason::Expired,
+                    target: parsed.original.clone(),
+                };
+            }
+        }
+        if let Some(ip) = parsed.ip {
+            return self.review_ip(ip);
+        }
+        if let Some(net) = parsed.network {
+            return self.review_net(net);
+        }
+        let domain = match normalize_domain(&parsed.host) {
+            Ok(domain) => domain,
+            Err(_) => {
+                return ScopeDecision::Denied {
+                    reason: DenialReason::Invalid,
+                    target: parsed.original,
+                }
+            }
+        };
+        if matching_domain(&self.denied_domains, &domain).is_some() {
+            return ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                target: domain,
+            };
+        }
+        match matching_domain(&self.domains, &domain) {
+            Some(rule) => ScopeDecision::Allowed {
+                rule,
+                target: domain,
+            },
+            None => ScopeDecision::Denied {
+                reason: DenialReason::NotListed,
+                target: domain,
+            },
+        }
+    }
+
+    fn review_ip(&self, ip: IpAddr) -> ScopeDecision {
+        if self.denied_ip(ip) {
+            return ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                target: ip.to_string(),
+            };
+        }
+        let rule = if self.scope.ips.contains(&ip) {
+            format!("ip:{ip}")
+        } else if let Some(net) = self.scope.cidrs.iter().find(|net| net.contains(&ip)) {
+            format!("cidr:{net}")
+        } else {
+            return ScopeDecision::Denied {
+                reason: DenialReason::NotListed,
+                target: ip.to_string(),
+            };
+        };
+        ScopeDecision::Allowed {
+            rule,
+            target: ip.to_string(),
+        }
+    }
+
+    fn review_net(&self, net: IpNet) -> ScopeDecision {
+        if self.network_is_denied(&net) {
+            return ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                target: net.to_string(),
+            };
+        }
+        match self
+            .scope
+            .cidrs
+            .iter()
+            .find(|allowed| covers(allowed, &net))
+        {
+            Some(allowed) => ScopeDecision::Allowed {
+                rule: format!("cidr:{allowed}"),
+                target: net.to_string(),
+            },
+            None => ScopeDecision::Denied {
+                reason: DenialReason::NotListed,
+                target: net.to_string(),
+            },
+        }
+    }
+
     fn denied_ip(&self, ip: IpAddr) -> bool {
         self.scope.deny_ips.contains(&ip)
             || self.scope.deny_cidrs.iter().any(|net| net.contains(&ip))
@@ -1356,6 +1458,90 @@ mod tests {
             unresolved.check("app.example.com").reason(),
             Some(DenialReason::Unresolved)
         );
+    }
+
+    #[test]
+    fn review_checks_the_rules_without_a_lookup() {
+        let mut scope = TargetScope::new("ENG-2026-046", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+        scope
+            .allow_domain("*.app.example.com")
+            .expect("wildcard domain");
+        scope.deny_ips.push("10.20.0.66".parse().expect("deny ip"));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = calls.clone();
+        let guard = ScopeGuard::with_resolver(scope, move |_| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            None
+        })
+        .expect("guard");
+
+        // A discovered name is evidence even when it has no address right now.
+        assert!(guard.review("api.app.example.com").is_allowed());
+        assert!(guard.review("http://10.20.0.10:8080/admin").is_allowed());
+        assert!(guard.review("10.20.0.0/26").is_allowed());
+        // A deny rule protects its address even inside a narrower slice.
+        assert!(matches!(
+            guard.review("10.20.0.64/26"),
+            ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                ..
+            }
+        ));
+        assert!(matches!(
+            guard.review("cdn.example.net"),
+            ScopeDecision::Denied {
+                reason: DenialReason::NotListed,
+                ..
+            }
+        ));
+        assert!(matches!(
+            guard.review("http://198.51.100.7/"),
+            ScopeDecision::Denied {
+                reason: DenialReason::NotListed,
+                ..
+            }
+        ));
+        assert!(matches!(
+            guard.review("10.20.0.66"),
+            ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                ..
+            }
+        ));
+        assert!(matches!(
+            guard.review("10.20.0.0/16"),
+            ScopeDecision::Denied {
+                reason: DenialReason::DeniedByRule,
+                ..
+            }
+        ));
+        assert!(matches!(
+            guard.review("10.99.0.0/16"),
+            ScopeDecision::Denied {
+                reason: DenialReason::NotListed,
+                ..
+            }
+        ));
+        // The whole point of `review`: not one DNS lookup, so an offline
+        // engagement can still ingest what its tools reported.
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn review_still_honours_an_expired_engagement() {
+        let mut scope = TargetScope::new("ENG-2026-047", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.expires_at = Some(Utc::now() - Duration::days(1));
+        let guard = ScopeGuard::new(scope).expect("guard");
+        assert!(matches!(
+            guard.review("10.20.0.10"),
+            ScopeDecision::Denied {
+                reason: DenialReason::Expired,
+                ..
+            }
+        ));
     }
 
     #[test]
