@@ -16,6 +16,51 @@ so the plan can be checked instead of merely read.
 | 3.2 | Trzy poziomy parserów: A, B, C | Three parser tiers: A, B, C | `crates/aegis-parsers/src/declarative.rs`, `external.rs` |
 | 3.3 | Workflow DAG ze stanem w bazie | Stateful DAG workflow engine | `crates/aegis-core/src/workflow.rs`, `crates/aegis-db/src/store.rs` |
 
+## 2. Scope Guard 2.0 — utwardzanie / hardening
+
+Filarem 2 nie jest nowy moduł, tylko domknięcie tego, co już stoi: każda
+gwarancja ma jedno miejsce w kodzie i jeden test, który ją pinuje. Pełna
+tabela dowodów jest w [ACCEPTANCE.md](ACCEPTANCE.md#scope-guard-20-evidence);
+poniżej plan i decyzje.
+
+### 2.1 Jedna resolucja, przypięty adres / Resolve once, pin the IP
+
+`ScopeGuard::authorize` jest jedynym konstruktorem `AuthorizedTarget`, a pola
+typu są prywatne — nie da się ominąć kontroli i podać runnerowi
+niesprawdzonego celu. Nazwa jest rozwiązywana **raz**; każda odpowiedź A/AAAA
+musi być dozwolona i żadna nie może trafić w regułę deny (deny bije allow).
+Do argumentów trafia adres, nie nazwa, więc narzędzie nie odpytuje DNS drugi
+raz. Odmiany wiązania: `pinned` (adres), `resolve` (nazwa + flaga
+`--resolve`), `name` (tylko narzędzia pasywne, których zapytaniem *jest* nazwa).
+Strona celów (`targets.txt`) jest budowana tym samym `tool_target`, więc partia
+również dostaje przypięte adresy zamiast nazw.
+
+### 2.2 Kontrole dodatkowe / Additional controls
+
+| Kontrola / Control | Kod / Code | Uwaga / Note |
+| --- | --- | --- |
+| Typowane placeholdery | `registry.rs`, `registry::PlaceholderKind` | `ip`, `cidr`, `domain`, `url`, `path`, `int`, `wordlist`, `input_pcap`; niezgodność odrzucana przed spawnem |
+| Przekierowania / redirects | `registry::is_redirect_flag`, `no_redirect_args` | domyślnie wyłączone; `nuclei` dostaje `-dr`, bo sam podąża za przekierowaniem |
+| Filtrowanie tego, co zgłasza narzędzie | `scope::ScopeGuard::review`, `keep_reported_in_scope` | assety i usługi poza zakresem nie trafiają do bazy; zdarzenie `ingest.out_of_scope` w audycie |
+| Bramki ryzyka / risk gates | `commands.rs` (`--confirm`, `--lab-safe`) | medium/high wymagają potwierdzenia; `--lab-safe` blokuje high |
+| Limity / rate limits | `limits.rs`, `rate_limit` w manifeście | globalna współbieżność i start/s, nadpisywalne per narzędzie i per profil |
+| Dziennik audytu / audit log | `audit.rs`, `aegis audit verify` | łańcuch SHA-256; każdy allow/deny i `ingest.out_of_scope` |
+| Uprawnienia / privileges | `privilege.rs`, `aegis doctor` | manifest deklaruje `net_raw`/`net_admin`/`root`, doctor sprawdza (best-effort) |
+| Izolacja / sandboxing | `runner::Sandbox` | opcjonalny `bubblewrap` na Linuksie; brak `bwrap` przerywa run zamiast biec bez piaskownicy |
+| Zarządzanie procesami | `runner.rs`, `interrupt.rs` | własna grupa procesów, SIGTERM → SIGKILL, `taskkill /T` na Windows |
+| Sekrety i redakcja | `redact.rs`, `Redactor::from_env` | wartości env o kształcie sekretu, nagłówki `Authorization`/`Cookie`, tokeny i userinfo w URL |
+
+### Czego świadomie nie ma / Deliberately not added
+
+- **Keyring.** Sekrety przychodzą ze zmiennych środowiskowych, a manifest nie
+  może ich zawierać (`literal_credentials_are_rejected_before_a_run`). Keyring
+  dodałby zależność platformową bez zmiany tej gwarancji.
+- **cgroups/limity pamięci.** `bubblewrap` daje przestrzenie nazw i read-only
+  root; limity CPU/RAM zostają po stronie hosta, bo przenośny CLI nie może
+  założyć, że cgroups v2 są dostępne.
+- **Potwierdzenie w TUI.** Dashboard jest read-only i nie uruchamia narzędzi,
+  więc bramka ryzyka żyje wyłącznie w `--confirm`/`--lab-safe`.
+
 ## 3.1 Manifest v2 / Manifest schema v2
 
 ### Co dodajemy / What is added

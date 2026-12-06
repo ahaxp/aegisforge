@@ -27,7 +27,10 @@ other way around:
   cannot perform a second lookup and race the guard.
 - **No shell, ever.** Tools are started with `Command::new` and an owned
   `Vec<String>`. No interpolation, no pipes, no `sh -c`.
-- **Guardrails after the check.** Redirects are off unless a manifest opts in;
+- **Guardrails after the check.** Redirects are off unless a manifest opts in
+  (`nuclei` gets `-dr` because it follows them by default); a page of targets is
+  written with the pinned addresses, so no tool resolves it again; anything a
+  tool reports outside the engagement is dropped before it is stored;
   medium/high-risk profiles need `--confirm` (`--lab-safe` refuses the worst);
   global and per-tool rate limits bound concurrency; timeouts and Ctrl+C kill
   the whole process tree; evidence is redacted; and every allow/deny is

@@ -27,7 +27,10 @@ i gotowy do raportu.
 - **Zero powłoki.** Narzędzia uruchamiane są przez `Command::new` z owned
   `Vec<String>`. Bez interpolacji, bez potoków, bez `sh -c`.
 - **Zabezpieczenia po sprawdzeniu.** Przekierowania są wyłączone, chyba że
-  manifest wyraźnie je włączy; profile medium/high wymagają `--confirm`
+  manifest wyraźnie je włączy (`nuclei` dostaje `-dr`, bo sam za nimi podąża);
+  strona celów jest zapisana przypiętymi adresami, więc żadne narzędzie nie
+  rozwiązuje jej ponownie; to, co narzędzie zgłosi poza zakresem, nie trafia do
+  bazy; profile medium/high wymagają `--confirm`
   (`--lab-safe` blokuje najgroźniejsze); globalne i per-narzędzie limity
   ograniczają współbieżność; timeout i Ctrl+C zabijają całe drzewo procesów;
   dowody są redagowane; każdy allow/deny trafia do łańcucha SHA-256, który
