@@ -32,7 +32,9 @@ use aegis_core::registry::{OutputFormat, ParserKind, ToolManifest, ToolProfile};
 
 pub use declarative::parse_declarative;
 pub use error::ParseError;
-pub use external::{parse_external_response, run_external};
+pub use external::{
+    parse_external_response, run_external, run_external_with, ExternalRunner, ProcessRunner,
+};
 pub use jsonl::{parse_ffuf_json, parse_httpx_jsonl, parse_nuclei_jsonl};
 pub use nmap::parse_nmap_xml;
 pub use tshark::parse_tshark_json;
@@ -147,9 +149,23 @@ pub fn parse_profile_output(
     text: &str,
     context: &ParseContext,
 ) -> Result<ParseOutput, ParseError> {
+    parse_profile_output_with(&external::ProcessRunner, manifest, profile, text, context)
+}
+
+/// Same as [`parse_profile_output`], with an explicit tier C process runner.
+///
+/// The CLI passes a runner that applies the configured sandbox and limiter, so
+/// an external normalizer is confined like every other child process.
+pub fn parse_profile_output_with<R: ExternalRunner>(
+    process: &R,
+    manifest: &ToolManifest,
+    profile: &ToolProfile,
+    text: &str,
+    context: &ParseContext,
+) -> Result<ParseOutput, ParseError> {
     if let Some(parser) = profile.parser.as_ref() {
         return match parser.kind {
-            ParserKind::External => external::run_external(parser, text, context),
+            ParserKind::External => external::run_external_with(process, parser, text, context),
             _ => parse_declarative(parser, text, context),
         };
     }

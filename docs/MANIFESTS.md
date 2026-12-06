@@ -370,7 +370,10 @@ both declare `nmap-xml` and neither needs its own parser.
 through the same shell-free runner as a scanner, with a timeout and a
 process-tree kill, so a stuck normalizer cannot outlive the run. Its command
 must be a bare binary name and must pass `allow_binaries`, so a reviewed tool
-manifest cannot smuggle an unreviewed normalizer past the config.
+manifest cannot smuggle an unreviewed normalizer past the config. It also
+runs inside the configured sandbox and waits for a limiter slot, and the
+scanner's own slot is released before parsing starts, so a normalizer never
+deadlocks against a `max_concurrency` of one.
 
 `format: text` and a manifest without any parser remain valid: the raw
 output is kept as a hashed artifact and nothing is normalized.

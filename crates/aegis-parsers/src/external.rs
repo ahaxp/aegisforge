@@ -12,10 +12,11 @@
 //!          "findings":[{"title":"…","severity":"info","evidence":"…"}]}
 //! ```
 //!
-//! The process runs through [`aegis_core::runner::run_with_input`], so it gets
-//! the same argv validation, timeout and process-tree kill as a scanner. The
-//! invocation is behind [`ExternalRunner`] so the JSON contract is testable
-//! without spawning anything.
+//! The process runs through [`aegis_core::runner::run_with_input_sandboxed`] in
+//! the CLI, so it gets the same argv validation, timeout, process-tree kill,
+//! sandbox and limiter as a scanner. The invocation is behind
+//! [`ExternalRunner`] so the JSON contract is testable without spawning
+//! anything.
 
 use std::time::Duration;
 

@@ -16,8 +16,8 @@ use aegis_core::model::{
     Artifact, Host, PacketFlow, Platform, RunStatus, Service, Severity, ToolRun,
 };
 use aegis_core::params::ParamSource;
-use aegis_core::registry::{OutputFormat, RiskLevel, ToolManifest};
-use aegis_core::runner;
+use aegis_core::registry::{OutputFormat, RateLimit, RiskLevel, ToolManifest};
+use aegis_core::runner::{self, CommandPlan, RunOutcome};
 use aegis_core::scope::{normalize_domain, AuthorizedTarget, DenialReason, ScopeGuard};
 use aegis_core::workflow::WorkflowStep;
 use aegis_core::{
@@ -25,7 +25,9 @@ use aegis_core::{
     Workflow, WorkflowRun, WorkflowState,
 };
 use aegis_db::Store;
-use aegis_parsers::{parse_output, parse_profile_output, ParseContext, ParseOutput};
+use aegis_parsers::{
+    parse_output, parse_profile_output_with, ExternalRunner, ParseContext, ParseOutput,
+};
 use chrono::Utc;
 
 use crate::app::App;
@@ -916,6 +918,32 @@ struct Executed {
     output_path: Option<PathBuf>,
 }
 
+/// Runs tier C normalizers under the workspace sandbox and limiter.
+///
+/// The scanner's own permit is released before parsing starts, so a normalizer
+/// cannot deadlock against a `max_concurrency` of one, and the normalizer takes
+/// the same tool slot a second scan of that tool would.
+struct SandboxedNormalizer<'a> {
+    sandbox: Sandbox,
+    writable: Vec<PathBuf>,
+    limiter: &'a Limiter,
+    tool: &'a str,
+    limit: Option<RateLimit>,
+}
+
+impl ExternalRunner for SandboxedNormalizer<'_> {
+    fn run(
+        &self,
+        plan: &CommandPlan,
+        payload: &[u8],
+        timeout: Duration,
+    ) -> Result<RunOutcome, String> {
+        let _permit = self.limiter.acquire(self.tool, self.limit.as_ref());
+        runner::run_with_input_sandboxed(plan, timeout, payload, self.sandbox, &self.writable)
+            .map_err(|error| error.to_string())
+    }
+}
+
 impl Execution<'_> {
     /// Authorizes a requested target and executes the profile.
     fn execute(
@@ -1178,7 +1206,7 @@ impl Execution<'_> {
             });
         }
 
-        let _permit = self
+        let permit = self
             .limiter
             .acquire(&manifest.id, manifest.rate_limit_for(profile));
         run.mark_running();
@@ -1210,6 +1238,9 @@ impl Execution<'_> {
                 });
             }
         };
+        // The scanner exited; free its slot before a tier C normalizer asks for
+        // one, otherwise `max_concurrency = 1` would wait on itself.
+        drop(permit);
 
         // A tool that echoes its token must not persist it in the evidence.
         write_file(
@@ -1254,7 +1285,15 @@ impl Execution<'_> {
         let has_parser = profile.parser.is_some() || manifest.output.is_some();
         if has_parser {
             if !text.trim().is_empty() {
-                match parse_profile_output(
+                let normalizer = SandboxedNormalizer {
+                    sandbox: self.config.sandbox,
+                    writable: writable.to_vec(),
+                    limiter: self.limiter,
+                    tool: &manifest.id,
+                    limit: manifest.rate_limit_for(profile).cloned(),
+                };
+                match parse_profile_output_with(
+                    &normalizer,
                     manifest,
                     profile,
                     &text,
@@ -2809,6 +2848,35 @@ mod tests {
     use aegis_core::model::Severity;
 
     use super::*;
+
+    #[test]
+    fn a_tier_c_normalizer_runs_under_the_sandbox_and_limiter() {
+        let limiter = Limiter::new(1, 0);
+        let normalizer = SandboxedNormalizer {
+            sandbox: Sandbox::Off,
+            writable: Vec::new(),
+            limiter: &limiter,
+            tool: "demo",
+            limit: Some(RateLimit {
+                max_concurrency: Some(1),
+                requests_per_second: None,
+            }),
+        };
+        let plan = if cfg!(windows) {
+            CommandPlan::new("cmd", vec!["/C".to_string(), "more".to_string()])
+        } else {
+            CommandPlan::new("/bin/sh", vec!["-c".to_string(), "cat".to_string()])
+        };
+        let outcome = ExternalRunner::run(&normalizer, &plan, b"aegis", Duration::from_secs(30))
+            .expect("normalizer");
+        assert_eq!(outcome.status, RunStatus::Succeeded);
+        assert!(outcome.stdout_text().contains("aegis"));
+        // The slot is released after the process exits, so a second normalizer
+        // with `max_concurrency = 1` still starts instead of waiting on itself.
+        let second = ExternalRunner::run(&normalizer, &plan, b"again", Duration::from_secs(30))
+            .expect("second normalizer");
+        assert!(second.stdout_text().contains("again"));
+    }
 
     #[test]
     fn authorized_urls_keep_their_port_for_the_tool_and_lose_their_password() {

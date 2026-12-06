@@ -334,6 +334,25 @@ pub fn run_sandboxed(
     run(&wrapped, timeout)
 }
 
+/// Executes a plan through the optional sandbox and feeds it `input` on stdin.
+///
+/// Tier C normalizers get the same confinement as the scanner that produced
+/// the data they normalize; without this a hostile normalizer would run
+/// outside the sandbox exactly when it processes attacker-controlled output.
+pub fn run_with_input_sandboxed(
+    plan: &CommandPlan,
+    timeout: Duration,
+    input: &[u8],
+    sandbox: Sandbox,
+    writable: &[PathBuf],
+) -> Result<RunOutcome, RunnerError> {
+    if sandbox == Sandbox::Off {
+        return run_with_input(plan, timeout, input);
+    }
+    let wrapped = sandbox_plan(plan, sandbox, writable)?;
+    run_with_input(&wrapped, timeout, input)
+}
+
 #[cfg(target_os = "linux")]
 fn sandbox_plan(
     plan: &CommandPlan,
@@ -632,6 +651,25 @@ mod tests {
         let outcome = run(&shell("echo aegis"), Duration::from_secs(30)).expect("run");
         assert!(outcome.succeeded(), "exit: {:?}", outcome.exit_code);
         assert!(outcome.stdout_text().contains("aegis"));
+    }
+
+    #[test]
+    fn an_off_sandbox_still_feeds_stdin_to_the_child() {
+        let plan = if cfg!(windows) {
+            CommandPlan::new("cmd", vec!["/C".to_string(), "more".to_string()])
+        } else {
+            CommandPlan::new("/bin/sh", vec!["-c".to_string(), "cat".to_string()])
+        };
+        let outcome = run_with_input_sandboxed(
+            &plan,
+            Duration::from_secs(30),
+            b"aegis normalizer",
+            Sandbox::Off,
+            &[],
+        )
+        .expect("run");
+        assert!(outcome.succeeded(), "exit: {:?}", outcome.exit_code);
+        assert!(outcome.stdout_text().contains("aegis normalizer"));
     }
 
     #[test]

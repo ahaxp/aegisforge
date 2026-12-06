@@ -310,8 +310,9 @@ These are real and tracked:
   `aegis workflow status` reads the store, never the file.
 - **An external normalizer is trusted input.** Tier C returns normalized
   JSON, so a hostile normalizer can invent assets and findings. It runs
-  through the same runner and timeout as a scanner but is not sandboxed
-  differently; treat a community parser as reviewed code.
+  through the same runner, timeout, sandbox and limiter as a scanner, but its
+  output is still treated as evidence rather than ground truth; treat a
+  community parser as reviewed code.
 - **The sandbox is coarse and Linux-only.** `sandbox = "bubblewrap"` isolates
   the filesystem and PID/IPC/UTS namespaces but shares the host network, so it
   does not contain a malicious tool that exploits a network-facing kernel bug
