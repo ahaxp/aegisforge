@@ -137,8 +137,8 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
     elevation binary.
 12. **Optional sandbox.** `sandbox = "bubblewrap"` in `aegis.toml` wraps every
     plan in `bwrap` on Linux: a read-only root bind, private PID/IPC/UTS
-    namespaces, a fresh `/tmp`, `--die-with-parent`, and writable bind mounts
-    only for `data_dir`, `reports_dir` and the active run directory. Networking
+    namespaces, a fresh `/tmp`, `--die-with-parent`, and a writable bind mount
+    only for the active run's evidence directory. Networking
     is shared so the scope guard, pinned targets and the tool's own protocol
     handling stay authoritative. The wrapped process still goes through the
     same limiter, timeout, process-tree kill and audit path; a missing `bwrap`

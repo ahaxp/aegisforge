@@ -1358,13 +1358,10 @@ impl Execution<'_> {
                 .timeout_for(profile)
                 .min(self.config.max_runtime_secs),
         );
-        // Tools may write only into the workspace evidence and report trees;
-        // the sandbox keeps the rest of the filesystem read-only.
-        let writable = [
-            PathBuf::from(&self.config.data_dir),
-            PathBuf::from(&self.config.reports_dir),
-            base_dir.to_path_buf(),
-        ];
+        // Tools may write only into the evidence tree this run owns. Binding
+        // all of `data_dir` would also hand the child the audit log and the
+        // database, the two files the chain and the store depend on.
+        let writable = [base_dir.to_path_buf()];
         let outcome = match runner::run_sandboxed(&plan, timeout, self.config.sandbox, &writable) {
             Ok(outcome) => outcome,
             Err(error) => {
@@ -3192,11 +3189,9 @@ fn pcap_through_tshark(
     // same concurrency slot and the same optional sandbox as `aegis run`.
     let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
     let permit = limiter.acquire(&manifest.id, manifest.rate_limit_for(tool_profile));
-    let writable = [
-        PathBuf::from(&app.config.data_dir),
-        PathBuf::from(&app.config.reports_dir),
-    ];
-    let outcome = runner::run_sandboxed(&plan, timeout, app.config.sandbox, &writable);
+    // This helper only reads the capture, so it needs no writable bind; the
+    // fresh `/tmp` from the sandbox covers any temporary file tshark creates.
+    let outcome = runner::run_sandboxed(&plan, timeout, app.config.sandbox, &[]);
     drop(permit);
     let outcome = outcome?;
     let parsed = parse_output(
