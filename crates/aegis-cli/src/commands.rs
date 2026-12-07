@@ -3150,8 +3150,22 @@ fn pcap_through_tshark(
         absolute.to_string_lossy().into_owned(),
     );
     let plan = manifest.render(Some(&profile_name), &values)?;
-    let timeout = Duration::from_secs(manifest.timeout_for(tool_profile));
-    let outcome = runner::run(&plan, timeout)?;
+    let timeout = Duration::from_secs(
+        manifest
+            .timeout_for(tool_profile)
+            .min(app.config.max_runtime_secs),
+    );
+    // This helper is a second path to the same child process, so it takes the
+    // same concurrency slot and the same optional sandbox as `aegis run`.
+    let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
+    let permit = limiter.acquire(&manifest.id, manifest.rate_limit_for(tool_profile));
+    let writable = [
+        PathBuf::from(&app.config.data_dir),
+        PathBuf::from(&app.config.reports_dir),
+    ];
+    let outcome = runner::run_sandboxed(&plan, timeout, app.config.sandbox, &writable);
+    drop(permit);
+    let outcome = outcome?;
     let parsed = parse_output(
         OutputFormat::TsharkJson,
         &outcome.stdout_text(),

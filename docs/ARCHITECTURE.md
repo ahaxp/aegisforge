@@ -144,6 +144,9 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
     same limiter, timeout, process-tree kill and audit path; a missing `bwrap`
     fails the run instead of silently running unsandboxed. The default is
     `off`, and the setting is refused at config load on non-Linux platforms.
+    `aegis pcap inspect --use-tshark` is a direct spawn outside `aegis run`,
+    so it takes the same limiter, sandbox, `max_runtime_secs` cap and
+    allow-list check explicitly.
 13. **Authorized use.** The scope guard is a rail, not a license. Rules of
     engagement and the law still apply; see `SECURITY.md`.
 
