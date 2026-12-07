@@ -78,6 +78,8 @@ impl Limiter {
             .and_then(|limit| limit.max_concurrency)
             .unwrap_or(self.max_concurrency)
             .max(1);
+        // A per-tool rate may be stricter than the global one, never looser:
+        // the global budget still counts every tool's starts.
         let tool_rate = limit
             .and_then(|limit| limit.requests_per_second)
             .unwrap_or(self.requests_per_second);
@@ -93,10 +95,14 @@ impl Limiter {
             let tool_active = state.active_by_tool.get(tool).copied().unwrap_or(0);
             let global_slot = state.active < self.max_concurrency;
             let tool_slot = tool_active < tool_concurrency;
-            let global_rate = tool_rate == 0 || state.started < tool_rate;
             let tool_started = state.started_by_tool.get(tool).copied().unwrap_or(0);
-            let per_tool_rate = tool_rate == 0 || tool_started < tool_rate;
-            if global_slot && tool_slot && global_rate && per_tool_rate {
+            let rate_ok = rate_allows(
+                self.requests_per_second,
+                state.started,
+                tool_rate,
+                tool_started,
+            );
+            if global_slot && tool_slot && rate_ok {
                 state.active += 1;
                 *state.active_by_tool.entry(tool.to_string()).or_insert(0) += 1;
                 state.started += 1;
@@ -106,11 +112,7 @@ impl Limiter {
                     tool: tool.to_string(),
                 };
             }
-            let wait = if tool_rate > 0 && !(global_rate && per_tool_rate) {
-                RATE_POLL
-            } else {
-                SLOT_POLL
-            };
+            let wait = if !rate_ok { RATE_POLL } else { SLOT_POLL };
             state = self.wait(state, wait);
         }
     }
@@ -131,6 +133,12 @@ impl Limiter {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .0
     }
+}
+
+/// Whether another start fits both rate budgets. Zero means unlimited.
+fn rate_allows(global_rate: u32, global_started: u32, tool_rate: u32, tool_started: u32) -> bool {
+    (global_rate == 0 || global_started < global_rate)
+        && (tool_rate == 0 || tool_started < tool_rate)
 }
 
 /// A held concurrency slot; dropping it wakes every waiter.
@@ -206,5 +214,16 @@ mod tests {
         let third = limiter.acquire("nmap", None);
         drop(third);
         assert!(started.elapsed() >= Duration::from_millis(900));
+    }
+
+    #[test]
+    fn a_per_tool_rate_cannot_loosen_the_global_rate() {
+        // Global budget exhausted even though the tool budget is wide open.
+        assert!(!rate_allows(1, 1, 100, 0));
+        // Global budget left, tool budget exhausted.
+        assert!(!rate_allows(10, 1, 2, 2));
+        assert!(rate_allows(10, 1, 2, 1));
+        // Zero means unlimited on either side.
+        assert!(rate_allows(0, 9_999, 0, 9_999));
     }
 }

@@ -100,7 +100,8 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    and exit 3.
 8. **Bounded execution.** Every manifest declares a timeout (1 second to 24
    hours), and the global `max_runtime_secs` caps it. A global and per-tool
-   limiter enforce concurrency and process-start rate; manifests can pass the
+   limiter enforce concurrency and process-start rate; a per-tool limit can
+   tighten the global budget but never loosen it. Manifests can pass the
    configured rate to the tool through `rate_args`. On timeout or Ctrl+C the
    runner terminates the whole child process group — SIGTERM followed by
    SIGKILL on Unix, `taskkill /T` followed by `/T /F` on Windows — and reaps
