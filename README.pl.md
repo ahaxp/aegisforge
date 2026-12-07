@@ -95,6 +95,7 @@ cargo build --release
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis report --lang pl-en --format html --out reports/engagement.html
+./target/release/aegis report --format sarif --out reports/findings.sarif
 ./target/release/aegis tui
 ```
 

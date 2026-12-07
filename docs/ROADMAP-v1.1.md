@@ -198,3 +198,19 @@ pusty JSON to błąd parsowania, nie cichy sukces.
   czytania plików JSON.
 - `--dry-run` kończy się kodem 0 i nie tworzy procesu potomnego.
 - Krok z `consumes` nie wymaga `--target` i nie czyta rekordów spoza scope.
+
+## 4. Model danych v2 / Data model v2
+
+- Schemat v4 z krokami migracji i `meta.user_version`; nowsza baza jest
+  odrzucana (`SchemaTooNew`), a starsza dostaje backfill kolumn i indeksów.
+- `workflow_runs` niesie `engagement_id`, `workflow_id`, `status` i `params`;
+  `step_runs` — `execution_run_id`; `artifacts` — `execution_run_id`, `mime`
+  i `redacted`.
+- Deduplikacja: `findings.fingerprint` + `last_seen`, unikalność usług po
+  `asset:port:protocol`, hostów po `engagement:ip`; import przechwycenia
+  zapisuje przepływy jedną transakcją.
+- Eksport `aegis report --format json|csv|sarif` z redakcją dowodów i SARIF
+  2.1.0 dla findings.
+
+Pełny opis i mapowanie pojęć SQLite na `redb`:
+[DATA-MODEL.md](DATA-MODEL.md).

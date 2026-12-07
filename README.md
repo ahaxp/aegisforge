@@ -97,6 +97,7 @@ cargo build --release
 ./target/release/aegis run tshark --pcap capture.pcap --dry-run
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis report --lang pl-en --format html --out reports/engagement.html
+./target/release/aegis report --format sarif --out reports/findings.sarif
 ./target/release/aegis tui
 ```
 
@@ -215,6 +216,7 @@ checklist live in [`labs/README.md`](labs/README.md).
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — design, crates and invariants
 - [`docs/MANIFESTS.md`](docs/MANIFESTS.md) — manifest and workflow reference
+- [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) — data model v2, deduplication and JSON/CSV/SARIF export
 - [`docs/ROADMAP-v1.1.md`](docs/ROADMAP-v1.1.md) — manifest v2, parser tiers and stateful workflows
 - [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — v1.0 acceptance checklist and evidence
 - [`docs/AUDIT-v1.0.md`](docs/AUDIT-v1.0.md) — v1.0 handbook audit findings and their answers

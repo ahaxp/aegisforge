@@ -181,10 +181,20 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
 
 The store is an embedded, transactional key/value database (`redb`) with the
 tables of the relational model from the handbook (see
-`crates/aegis-db/src/schema.rs`). Values are JSON documents from the shared
-domain model, keyed by stable identifiers, so evidence can be inspected
-without the tool. The schema version lives in `meta`; a store written by a
-newer build is refused instead of being silently downgraded.
+`crates/aegis-db/src/schema.rs` and [DATA-MODEL.md](DATA-MODEL.md)). Values are
+JSON documents from the shared domain model, keyed by stable identifiers, so
+evidence can be inspected without the tool.
+
+Schema version 4 is data model v2. `meta` carries both `schema_version` and
+`user_version`; opening runs the pending steps of `MIGRATIONS` once each, so
+v4 backfills `last_seen`, `fingerprint`, the artifact run/mime/redaction
+columns and the workflow id/params, then rebuilds the uniqueness indexes. A
+store written by a newer build is refused instead of being silently
+downgraded. `finding_index` (`fingerprint -> finding id`) and `service_index`
+(`asset:port:protocol -> service id`) stand in for SQL's `UNIQUE` constraints:
+a rescan refreshes `last_seen` or the banner fields instead of appending a
+duplicate. A capture writes its flows in one transaction (`save_flows`),
+which is the batched write a million-packet import needs.
 
 | Table | Key columns | Role |
 |---|---|---|
@@ -195,14 +205,20 @@ newer build is refused instead of being silently downgraded.
 | `findings` | `id`, `asset`, `tool`, `severity`, `title`, `evidence` | observations, misconfigurations and vulnerabilities |
 | `packet_flows` | `id`, `engagement_id`, `pcap_file`, `src_ip`, `dst_ip`, `dst_port`, `proto`, `bytes` | streams extracted from a capture |
 | `execution_runs` | `id`, `tool_id`, `command_argv`, `exit_code`, `duration_ms`, `raw_output_path` | audit of every command that ran |
-| `workflow_runs` | `id`, `name`, `target`, `started_at`, `finished_at` | identity and timing of one DAG run |
-| `step_runs` | `run/step`, `state`, `attempts`, `error`, `run_ids` | one row per step, rewritten on every transition |
+| `workflow_runs` | `id`, `engagement_id`, `workflow_id`, `status`, `started_at`, `finished_at`, `params` | identity, timing and inputs of one DAG run |
+| `step_runs` | `run/step`, `state`, `attempts`, `execution_run_id`, `error`, `run_ids` | one row per step, rewritten on every transition |
+| `artifacts` | `id`, `execution_run_id`, `path`, `sha256`, `bytes`, `mime`, `redacted` | raw output files and their integrity metadata |
+| `finding_index` | `fingerprint -> finding id` | uniqueness for findings; a rescan updates `last_seen` |
+| `service_index` | `asset:port:protocol -> service id` | uniqueness for services; one row per exposed port |
 
 Where the model names `execution_runs`, the redb store keeps the `runs`
 table written by earlier releases; the fields map one-to-one (argv, exit
 status, duration and the path to the raw output). The `assets` and
 `artifacts` tables sit next to the model, since findings reference an asset
-rather than a host.
+rather than a host. `aegis report --format json|csv|sarif` exports the
+findings as a JSON document, a CSV table or SARIF 2.1.0; all three redact
+evidence like the rendered reports, and SARIF maps high/critical to `error`,
+medium to `warning` and the rest to `note`.
 
 The scope file stays the source of truth the guard reads. `aegis run` mirrors
 it into `engagements` and `scope_rules` before the first check, and
