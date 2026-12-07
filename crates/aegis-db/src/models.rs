@@ -13,6 +13,19 @@ pub use aegis_core::model::{
     RunStatus, ScopeRule, Service, Severity, ToolRun,
 };
 
+/// Stable storage key for a service: asset, port and protocol.
+///
+/// This is the engine's `UNIQUE(host_id, port, protocol)`: Nmap, masscan and
+/// a rescan all land on one row per exposed port.
+pub fn service_key(service: &Service) -> String {
+    format!(
+        "{}:{}:{}",
+        service.asset.trim().to_ascii_lowercase(),
+        service.port,
+        service.protocol.trim().to_ascii_lowercase()
+    )
+}
+
 /// Stable storage key for an asset: kind and lowercased value.
 ///
 /// Deduplicating on this key means httpx, nuclei and Nmap can all discover

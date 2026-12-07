@@ -20,7 +20,7 @@ pub mod models;
 pub mod schema;
 pub mod store;
 
-pub use models::{asset_key, Stats};
+pub use models::{asset_key, service_key, Stats};
 pub use store::{DbError, Store};
 
 /// Store crate version.

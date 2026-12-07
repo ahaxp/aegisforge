@@ -13,7 +13,11 @@
 use redb::TableDefinition;
 
 /// Version written to the `meta` table on first open.
-pub const SCHEMA_VERSION: u32 = 3;
+///
+/// This is the store's `user_version`: [`crate::Store::open`] applies every
+/// step above the version it finds and refuses a store written by a newer
+/// build instead of guessing at its shape.
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// Schema history. Append an entry whenever [`SCHEMA_VERSION`] changes; the
 /// migration runner refuses to open a store written by a newer build.
@@ -31,6 +35,12 @@ pub const SCHEMA_HISTORY: &[(u32, &str)] = &[
         3,
         "workflow_runs and step_runs: DAG progress persisted on every \
          transition, keyed by run id and `run/step`",
+    ),
+    (
+        4,
+        "data model v2: finding fingerprints and last_seen, artifact run/mime/\
+         redaction columns, engagement and params on workflow runs, and the \
+         uniqueness indexes for findings and services",
     ),
 ];
 
@@ -75,3 +85,15 @@ pub const WORKFLOW_RUNS: TableDefinition<&str, &str> = TableDefinition::new("wor
 
 /// One JSON `StepRun` per step, keyed by `run id/step id`.
 pub const STEP_RUNS: TableDefinition<&str, &str> = TableDefinition::new("step_runs");
+
+/// Uniqueness index for findings: `fingerprint -> finding id`.
+///
+/// This is the engine's `UNIQUE(fingerprint)`: a rescan finds the row it
+/// already wrote and updates `last_seen` instead of appending a duplicate.
+pub const FINDING_INDEX: TableDefinition<&str, &str> = TableDefinition::new("finding_index");
+
+/// Uniqueness index for services: `asset:port:protocol -> service id`.
+///
+/// The analogue of `UNIQUE(host_id, port, protocol)`: one row per exposed
+/// port, however many scans observe it.
+pub const SERVICE_INDEX: TableDefinition<&str, &str> = TableDefinition::new("service_index");
