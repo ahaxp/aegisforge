@@ -196,7 +196,7 @@ reading the whole tree.
 | Reported assets and services are re-checked by the rules before they are recorded | `scope::tests::review_checks_the_rules_without_a_lookup`, `scope::tests::review_still_honours_an_expired_engagement`, `aegis-cli` `commands::tests::a_reported_host_outside_the_engagement_is_not_recorded` |
 | Medium/high risk needs `--confirm`; `--lab-safe` blocks real high-risk runs | `aegis-cli/tests/scope_refusal.rs::medium_risk_needs_confirm_and_lab_safe_refuses_high_risk` |
 | Global and per-tool concurrency and start rate | `limits::tests::concurrent_callers_respect_the_limit`, `a_start_rate_spaces_processes` |
-| Hash-chained audit log and tamper detection | `audit::tests::editing_a_record_breaks_the_chain`, `aegis-cli/tests/audit_chain.rs` |
+| Hash-chained audit log and tamper detection | `audit::tests::editing_a_record_breaks_the_chain`, `an_unchained_line_appended_after_the_chain_is_a_break`, `a_record_with_partial_chain_fields_is_a_break`, `aegis-cli/tests/audit_chain.rs` |
 | Declared privileges and advisory probe | `registry::tests::declared_privileges_round_trip_and_duplicates_are_rejected`, the `Privileges` section of `aegis doctor` |
 | Whole process tree terminated on timeout/interrupt | `runner::tests::timeout_kills_the_whole_process_group` (Unix) |
 | Evidence and reports redact credentials | `redact::tests::*`, `aegis-report` `reports_redact_credentials_in_evidence`, `registry::tests::literal_credentials_are_rejected_before_a_run`, `scope::tests::sanitizing_removes_credentials_even_from_a_refused_target` |

@@ -213,6 +213,7 @@ impl AuditLog {
         let mut expected_seq = 1u64;
         let mut records = 0usize;
         let mut legacy = 0usize;
+        let mut chained = false;
         for (index, line) in text.lines().enumerate() {
             let number = index + 1;
             if line.trim().is_empty() {
@@ -233,11 +234,23 @@ impl AuditLog {
             let (Some(seq), Some(prev), Some(hash)) =
                 (entry.seq, entry.prev.as_deref(), entry.hash.as_deref())
             else {
+                // A record without chain fields is only acceptable in the
+                // pre-chain prefix. After the first chained record an
+                // unchained line is an appended forgery, not a legacy entry.
+                if chained || entry.seq.is_some() || entry.prev.is_some() || entry.hash.is_some() {
+                    return Ok(AuditVerification::broken(
+                        records,
+                        legacy,
+                        number,
+                        "record has no chain fields after the chain started".to_string(),
+                    ));
+                }
                 legacy += 1;
                 expected_prev = sha256_hex(line.as_bytes());
                 expected_seq = 1;
                 continue;
             };
+            chained = true;
             if seq != expected_seq {
                 return Ok(AuditVerification::broken(
                     records,
@@ -470,6 +483,46 @@ mod tests {
         assert!(verified.valid, "{verified:?}");
         assert_eq!(verified.records, 2);
         assert_eq!(verified.legacy, 1);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn an_unchained_line_appended_after_the_chain_is_a_break() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-audit-append"));
+        let path = dir.join("audit.log");
+        let log = AuditLog::new(&path);
+        log.record("scope.allow", "10.0.0.5", "allowed")
+            .expect("first");
+        log.record("run.start", "nmap", "running").expect("second");
+        let mut text = std::fs::read_to_string(&path).expect("read");
+        // Appending a record without chain fields must not be adopted as
+        // legacy: that would let anyone add entries the chain never saw.
+        text.push_str(
+            "{\"at\":\"2026-01-01T00:00:00Z\",\"action\":\"scope.allow\",\"detail\":\"evil\",\"outcome\":\"allowed\"}\n",
+        );
+        std::fs::write(&path, text).expect("append");
+        let verified = log.verify().expect("verify");
+        assert!(!verified.valid, "{verified:?}");
+        assert_eq!(verified.broken_at, Some(3));
+        assert!(verified.reason.unwrap_or_default().contains("chain fields"));
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn a_record_with_partial_chain_fields_is_a_break() {
+        let dir = std::env::temp_dir().join(crate::model::new_id("aegis-audit-partial"));
+        let path = dir.join("audit.log");
+        let log = AuditLog::new(&path);
+        log.record("scope.allow", "10.0.0.5", "allowed")
+            .expect("first");
+        let mut text = std::fs::read_to_string(&path).expect("read");
+        text.push_str(
+            "{\"seq\":2,\"at\":\"2026-01-01T00:00:00Z\",\"action\":\"run.start\",\"detail\":\"nmap\",\"outcome\":\"running\"}\n",
+        );
+        std::fs::write(&path, text).expect("append");
+        let verified = log.verify().expect("verify");
+        assert!(!verified.valid, "{verified:?}");
+        assert_eq!(verified.broken_at, Some(2));
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 

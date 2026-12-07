@@ -315,8 +315,11 @@ reordering or deleting a line breaks every later record. The file is opened in
 append mode; a new process reads the tail and continues the chain instead of
 starting over. Logs written before the chain existed are still readable: the
 next chained record adopts the raw SHA-256 of the legacy line, and
-`aegis audit verify` reports how many legacy records were adopted. A broken
-chain exits 2 and names the first bad line.
+`aegis audit verify` reports how many legacy records were adopted. Legacy
+adoption is limited to the prefix: once a chained record is present, an
+unchained line, or one with only some chain fields, is reported as the break
+instead of being accepted, so appending a forged entry does not pass
+verification. A broken chain exits 2 and names the first bad line.
 
 The chain is tamper-evident, not tamper-proof. An actor who can rewrite the
 whole file can recompute every hash, and truncating the newest records leaves
