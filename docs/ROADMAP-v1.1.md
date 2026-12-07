@@ -214,3 +214,24 @@ pusty JSON to błąd parsowania, nie cichy sukces.
 
 Pełny opis i mapowanie pojęć SQLite na `redb`:
 [DATA-MODEL.md](DATA-MODEL.md).
+
+## 5. Jakość, testy i łańcuch dostaw / Quality, testing & supply chain
+
+- **Testy własności** (`proptest`, `tests/scope_properties.rs`): losowe
+  CIDR/IPv6, IPv4-mapped IPv6 i zapisy dziesiętne/heksadecymalne/ósemkowe;
+  deny zawsze wygrywa, nic poza allow nie przechodzi.
+- **Migawki** (`insta`, `tests/golden.rs`): znormalizowany wynik każdego
+  fixture'a jako commitowany `.snap`.
+- **Fuzzing** (`fuzz/`, cargo-fuzz): parsery XML/JSONL i czytnik PCAP nie
+  panikują na dowolnych bajtach; crate poza workspace.
+- **Szybsze testy** (`cargo-nextest`) i **pokrycie** (`cargo-llvm-cov` +
+  `scripts/coverage_gate.py`: 90% dla `scope.rs`/`runner.rs`, 80% dla
+  parserów).
+- **Zależności** (`deny.toml`, `cargo-audit`): licencje, duplikaty, źródła,
+  CVE.
+- **Wydajność** (`criterion`, `benches/capture.rs`): deterministyczne
+  przechwycenie 100 000 pakietów.
+- **Wydania**: `cross` dla x86_64/aarch64, sumy SHA-256, SBOM CycloneDX,
+  podpis cosign (keyless) i wymuszony podpisany tag; MSRV sprawdzany w CI.
+
+Komendy, progi i podział lokalnie/CI: [QUALITY.md](QUALITY.md).

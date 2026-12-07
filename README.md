@@ -194,10 +194,29 @@ explains the layout and the review gate.
 ## Development
 
 ```bash
-cargo test --workspace        # unit + integration tests
+cargo test --workspace        # unit, property, golden and integration tests
 cargo clippy --workspace --all-targets
 cargo fmt --check
 ```
+
+The same rules have machine-checked gates behind optional tools:
+
+```bash
+make nextest                  # faster parallel run (cargo-nextest)
+make deny                     # licences, duplicates, sources (cargo-deny)
+make audit                    # known advisories (cargo-audit)
+make cov                      # scope/runner >=90%, parsers >=80% (llvm-cov)
+make bench                    # PCAP reader benchmark (criterion)
+make fuzz-parsers             # cargo +nightly fuzz run parsers
+```
+
+`crates/aegis-core/tests/scope_properties.rs` generates CIDRs, IPv6 and
+IPv4-mapped forms so the scope invariants hold beyond the named examples;
+`crates/aegis-parsers/tests/golden.rs` snapshots normalized parser output;
+`fuzz/` keeps the parser and capture readers panic-free on arbitrary bytes.
+Slices, checksums, SBOM and keyless signing are wired in
+[`.github/workflows/release.yml`](.github/workflows/release.yml), and CI also
+enforces the MSRV pinned in `Cargo.toml`.
 
 On Windows either the MSVC toolchain with the Visual Studio C++ workload or a
 GNU toolchain with a complete MinGW-w64 (`gcc`, `as`, `dlltool`, `ld`) on
@@ -217,6 +236,7 @@ checklist live in [`labs/README.md`](labs/README.md).
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — design, crates and invariants
 - [`docs/MANIFESTS.md`](docs/MANIFESTS.md) — manifest and workflow reference
 - [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) — data model v2, deduplication and JSON/CSV/SARIF export
+- [`docs/QUALITY.md`](docs/QUALITY.md) — property tests, fuzzing, coverage, supply chain and releases
 - [`docs/ROADMAP-v1.1.md`](docs/ROADMAP-v1.1.md) — manifest v2, parser tiers and stateful workflows
 - [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — v1.0 acceptance checklist and evidence
 - [`docs/AUDIT-v1.0.md`](docs/AUDIT-v1.0.md) — v1.0 handbook audit findings and their answers

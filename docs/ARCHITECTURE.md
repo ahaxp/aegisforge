@@ -499,6 +499,36 @@ The gate is `make check` (`fmt --check`, `clippy --all-targets`,
 `test --workspace`); no test requires credentials, a live host or internet
 access.
 
+### Quality gates and supply chain
+
+`make check` is the contract; the rest of the quality plan is wired so a
+review can reproduce it (see [QUALITY.md](QUALITY.md)):
+
+- **Property tests** (`crates/aegis-core/tests/scope_properties.rs`) generate
+  networks, addresses, IPv4-mapped IPv6 and decimal/hex/octal spellings. They
+  pin that nothing outside every allow rule is authorized, that a deny always
+  wins, and that a name is allowed only when every resolver answer is in
+  scope.
+- **Golden files** (`crates/aegis-parsers/tests/golden.rs`, `insta`) snapshot
+  the normalized output of every committed fixture, so a parser change shows
+  up as a diff instead of a silently different count.
+- **Fuzzing** (`fuzz/`, cargo-fuzz) targets the XML/JSONL parsers and the
+  native capture reader with arbitrary bytes. The crate is detached from the
+  workspace, so stable `cargo test` does not need nightly or libFuzzer.
+- **Coverage** (`scripts/coverage_gate.py`) enforces ≥90% lines for
+  `scope.rs`/`runner.rs` and ≥80% for `aegis-parsers/src` from the
+  `cargo llvm-cov` JSON report.
+- **Supply chain** (`deny.toml`) allows a reviewed licence set, refuses
+  wildcard dependencies and unknown registries, and reports duplicate crate
+  versions for review; `cargo audit` covers RustSec advisories.
+- **Benchmark** (`crates/aegis-pcap/benches/capture.rs`, criterion) measures
+  a deterministic 100 000-packet capture, so a parser regression is visible
+  without committing a large fixture. TC-04 itself stays a reference-hardware
+  measurement.
+- **Releases** build Linux x86_64/aarch64 with `cross`, publish SHA-256 sums,
+  a CycloneDX SBOM and a keyless cosign signature, and refuse a lightweight
+  tag; the MSRV from `Cargo.toml` is checked in its own CI job.
+
 ## Build environment
 
 `cargo test --workspace` is the contract. On Windows, two toolchain setups are

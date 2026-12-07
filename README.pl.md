@@ -192,10 +192,30 @@ układ katalogów i bramkę przeglądu opisuje
 ## Praca nad projektem
 
 ```bash
-cargo test --workspace        # testy jednostkowe i integracyjne
+cargo test --workspace        # testy jednostkowe, własności, migawki i integracyjne
 cargo clippy --workspace --all-targets
 cargo fmt --check
 ```
+
+Te same reguły mają bramki w opcjonalnych narzędziach:
+
+```bash
+make nextest                  # szybszy równoległy przebieg (cargo-nextest)
+make deny                     # licencje, duplikaty, źródła (cargo-deny)
+make audit                    # znane CVE (cargo-audit)
+make cov                      # scope/runner >=90%, parsery >=80% (llvm-cov)
+make bench                    # benchmark czytnika PCAP (criterion)
+make fuzz-parsers             # cargo +nightly fuzz run parsers
+```
+
+`crates/aegis-core/tests/scope_properties.rs` generuje CIDR-y, IPv6 i formy
+IPv4-mapped, więc invarianty Scope Guarda trzymają się poza nazwanymi
+przykładami. `crates/aegis-parsers/tests/golden.rs` zapisuje znormalizowany
+wynik każdego fixture'a jako migawkę, a `fuzz/` pilnuje, żeby parsery i
+czytnik przechwyceń nie panikowały na dowolnych bajtach. Binarki, sumy,
+SBOM i podpis keyless są w
+[`.github/workflows/release.yml`](.github/workflows/release.yml), a CI
+sprawdza też MSRV z `Cargo.toml`.
 
 Na Windows potrzebny jest toolchain MSVC z workloadem C++ Visual Studio albo
 pełny MinGW-w64 (`gcc`, `as`, `dlltool`, `ld`) w `PATH`; szczegóły w
@@ -213,6 +233,8 @@ THM/HTB są w [`labs/README.md`](labs/README.md).
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — projekt, craty i invarianty
 - [`docs/MANIFESTS.md`](docs/MANIFESTS.md) — manifesty i workflow
+- [`docs/DATA-MODEL.md`](docs/DATA-MODEL.md) — model danych v2, deduplikacja i eksport JSON/CSV/SARIF
+- [`docs/QUALITY.md`](docs/QUALITY.md) — testy własności, fuzzing, pokrycie, łańcuch dostaw i wydania
 - [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) — checklista odbioru v1.0 i dowody
 - [`docs/AUDIT-v1.0.md`](docs/AUDIT-v1.0.md) — odpowiedzi na audyt podręcznika v1.0
 - [`SECURITY.md`](SECURITY.md) — autoryzacja i zgłaszanie luk
