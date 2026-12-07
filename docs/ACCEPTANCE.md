@@ -194,6 +194,7 @@ reading the whole tree.
 | IPv4-mapped IPv6 cannot bypass an IPv4 deny rule | `scope::tests::ipv4_mapped_targets_are_checked_as_ipv4`, `ipv4_mapped_networks_are_canonicalized_on_both_sides` |
 | A network target never includes a denied address or slice | `scope::tests::a_network_target_may_not_touch_a_deny_rule` |
 | Typed placeholders reject a mismatch before spawn | `registry::tests::typed_placeholders_reject_a_mismatched_value`, `target_values_cannot_look_like_flags`, `url_parameters_never_carry_credentials` |
+| A workflow input cannot fill a `scope_target` slot | `aegis-cli` `commands::tests::a_workflow_input_cannot_fill_a_scope_target_slot` |
 | Redirects are off unless a manifest opts in | `registry::tests::redirect_following_flags_are_refused_by_default`, `redirect_flags_cannot_hide_in_supporting_arguments` |
 | Reported assets and services are re-checked by the rules before they are recorded | `scope::tests::review_checks_the_rules_without_a_lookup`, `scope::tests::review_still_honours_an_expired_engagement`, `aegis-cli` `commands::tests::a_reported_host_outside_the_engagement_is_not_recorded` |
 | Medium/high risk needs `--confirm`; `--lab-safe` blocks real high-risk runs | `aegis-cli/tests/scope_refusal.rs::medium_risk_needs_confirm_and_lab_safe_refuses_high_risk` |

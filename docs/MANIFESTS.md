@@ -522,7 +522,9 @@ steps:
 - Execution order is a stable topological sort; ties keep declaration order.
 - The engine supplies `target` and `output` for every step. `--wordlist`
   supplies `{wordlist}`, `aegis run --pcap` supplies `{input_pcap}`; step
-  `inputs` can supply additional literals.
+  `inputs` can supply additional literals. A `scope_target` slot other than
+  `target` is engine-owned too: only a target the scope guard authorized can
+  fill it, so `inputs` cannot name a host the guard never saw.
 - A denial stops the workflow (`exit 3`). A failure stops the workflow unless
   `--keep-going` is passed (`exit 4`). `Ctrl+C` kills the running child,
   records that step as `interrupted` and exits `130`.

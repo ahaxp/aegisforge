@@ -1285,7 +1285,7 @@ impl Execution<'_> {
                 absolute.to_string_lossy().into_owned(),
             );
         }
-        apply_overrides(overrides, &mut values);
+        apply_overrides(manifest, overrides, &mut values)?;
         if manifest.placeholders.contains_key("input_pcap") {
             let capture = self.pcap.as_ref().ok_or_else(|| {
                 CliError::Message(format!(
@@ -2665,18 +2665,35 @@ fn inject_params(
     Ok(())
 }
 
-/// Fills the argument slots a `--param` may override.
+/// Fills the argument slots a `--param` or workflow input may override.
 ///
 /// `target` and `output` stay engine-owned: the guard authorized the first and
 /// the run directory owns the second, so neither a typo nor a manifest input
-/// can point evidence at another path. Every other slot is filled only when
-/// the engine has not resolved it already.
-fn apply_overrides(overrides: &BTreeMap<String, String>, values: &mut BTreeMap<String, String>) {
+/// can point evidence at another path. A `scope_target` slot is engine-owned
+/// for the same reason: only the guard's `AuthorizedTarget` may fill it, and a
+/// workflow input must not smuggle in a host the guard never saw.
+fn apply_overrides(
+    manifest: &ToolManifest,
+    overrides: &BTreeMap<String, String>,
+    values: &mut BTreeMap<String, String>,
+) -> Result<(), CliError> {
     for (key, value) in overrides {
-        if key != "target" && key != "output" {
-            values.entry(key.clone()).or_insert_with(|| value.clone());
+        if key == "target" || key == "output" {
+            continue;
         }
+        if manifest
+            .placeholders
+            .get(key)
+            .is_some_and(|spec| spec.kind == PlaceholderKind::ScopeTarget)
+        {
+            return Err(CliError::Message(format!(
+                "{} input {key:?} cannot supply a scope target; targets come from the scope guard, not from a workflow input",
+                manifest.id
+            )));
+        }
+        values.entry(key.clone()).or_insert_with(|| value.clone());
     }
+    Ok(())
 }
 
 /// Name and port filter shared by `services[...]` consumption.
@@ -3839,7 +3856,7 @@ placeholders:
         overrides.insert("output".to_string(), "../../etc/passwd".to_string());
         overrides.insert("target".to_string(), "192.0.2.9".to_string());
         overrides.insert("wordlist".to_string(), "/lists/common.txt".to_string());
-        apply_overrides(&overrides, &mut values);
+        apply_overrides(&manifest, &overrides, &mut values).expect("overrides");
 
         assert_eq!(
             values["output"], "/runs/run-1/output.txt",
@@ -3991,6 +4008,39 @@ placeholders:
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&audit_path);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_workflow_input_cannot_fill_a_scope_target_slot() {
+        let yaml = r#"
+id: endpoint-demo
+binary: nmap
+category: web
+phase: 1
+name:
+  en: Endpoint demo
+  pl: Endpoint demo
+description:
+  en: A manifest with a second scope-target slot.
+  pl: Manifest z drugim slotem celu.
+risk_level: low
+default_profile: run
+profiles:
+  run:
+    description:
+      en: Probe the endpoint.
+      pl: Sondowanie endpointu.
+    args: ["{endpoint}"]
+placeholders:
+  target: { kind: scope_target, required: false }
+  endpoint: { kind: scope_target, required: true }
+"#;
+        let manifest: ToolManifest = serde_yaml::from_str(yaml).expect("manifest");
+        let overrides = BTreeMap::from([("endpoint".to_string(), "evil.example".to_string())]);
+        let mut values = BTreeMap::new();
+        let error = apply_overrides(&manifest, &overrides, &mut values)
+            .expect_err("an input must not fill a scope target");
+        assert!(error.to_string().contains("scope target"), "{error}");
     }
 
     #[test]
