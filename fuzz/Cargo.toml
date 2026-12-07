@@ -1,0 +1,30 @@
+[package]
+name = "aegis-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+aegis-core = { path = "../crates/aegis-core" }
+aegis-parsers = { path = "../crates/aegis-parsers" }
+aegis-pcap = { path = "../crates/aegis-pcap" }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "parsers"
+path = "fuzz_targets/parsers.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "pcap"
+path = "fuzz_targets/pcap.rs"
+test = false
+doc = false
+
+# Detach the fuzz crate from the workspace: it needs nightly and libFuzzer,
+# which the stable `cargo test --workspace` gate must not require.
+[workspace]
