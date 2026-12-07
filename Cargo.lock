@@ -82,6 +82,7 @@ dependencies = [
  "aegis-core",
  "aegis-db",
  "chrono",
+ "serde_json",
 ]
 
 [[package]]

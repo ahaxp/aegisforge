@@ -8,6 +8,8 @@
 //! Every label exists in Polish and English. [`Lang::PlEn`] prints each label
 //! once as `polski / English`, so a single document serves both audiences.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
@@ -184,6 +186,14 @@ pub fn render_markdown(data: &ReportData, lang: Lang) -> String {
                 label(lang, "Zapisano", "Recorded"),
                 finding.created_at.to_rfc3339()
             );
+            if finding.last_seen != finding.created_at {
+                let _ = writeln!(
+                    out,
+                    "- {}: {}",
+                    label(lang, "Ostatnio widziano", "Last seen"),
+                    finding.last_seen.to_rfc3339()
+                );
+            }
             if !finding.description.is_empty() {
                 let _ = writeln!(out, "\n{}\n", finding.description);
             }
@@ -451,6 +461,14 @@ pub fn render_html(data: &ReportData, lang: Lang) -> String {
                 escape_html(&finding.tool_id),
                 escape_html(&finding.created_at.to_rfc3339())
             );
+            if finding.last_seen != finding.created_at {
+                let _ = write!(
+                    out,
+                    "<p>{} {}</p>",
+                    label(lang, "Ostatnio widziano", "Last seen"),
+                    escape_html(&finding.last_seen.to_rfc3339())
+                );
+            }
             if !finding.description.is_empty() {
                 let _ = write!(out, "<p>{}</p>", escape_html(&finding.description));
             }
@@ -615,6 +633,189 @@ pub fn render_html(data: &ReportData, lang: Lang) -> String {
     out
 }
 
+/// Findings the exports can publish: evidence and description redacted with
+/// the same rules the Markdown and HTML renderers use.
+fn export_findings(findings: &[Finding]) -> Vec<Finding> {
+    let redactor = Redactor::from_env();
+    findings
+        .iter()
+        .map(|finding| {
+            let mut copy = finding.clone();
+            copy.description = redactor.text(&copy.description);
+            copy.evidence = copy
+                .evidence
+                .as_deref()
+                .map(|evidence| redactor.text(evidence));
+            copy
+        })
+        .collect()
+}
+
+/// Renders the findings as a machine-readable JSON document.
+pub fn render_findings_json(data: &ReportData) -> String {
+    let findings: Vec<serde_json::Value> = export_findings(&data.findings)
+        .iter()
+        .map(finding_json)
+        .collect();
+    let document = serde_json::json!({
+        "generator": format!("AegisForge {}", env!("CARGO_PKG_VERSION")),
+        "generated_at": data.generated_at.to_rfc3339(),
+        "engagement": data.engagement.as_ref().map(|scope| scope.engagement.clone()),
+        "schema": "findings/v2",
+        "findings": findings,
+    });
+    let mut out =
+        serde_json::to_string_pretty(&document).unwrap_or_else(|_| "{\"findings\":[]}".to_string());
+    out.push('\n');
+    out
+}
+
+fn finding_json(finding: &Finding) -> serde_json::Value {
+    serde_json::json!({
+        "id": finding.id,
+        "fingerprint": finding.fingerprint,
+        "title": finding.title,
+        "severity": finding.severity.as_str(),
+        "tool": finding.tool_id,
+        "target": finding.target,
+        "description": finding.description,
+        "evidence": finding.evidence,
+        "references": finding.references,
+        "created_at": finding.created_at.to_rfc3339(),
+        "last_seen": finding.last_seen.to_rfc3339(),
+    })
+}
+
+/// Renders the findings as CSV with a header row.
+///
+/// Fields containing a comma, a quote or a line break are quoted and their
+/// quotes doubled, so a scanner banner cannot break the table.
+pub fn render_findings_csv(data: &ReportData) -> String {
+    let mut out = String::from(
+        "id,fingerprint,severity,tool,target,title,description,evidence,references,created_at,last_seen\n",
+    );
+    for finding in export_findings(&data.findings) {
+        let fields = [
+            finding.id,
+            finding.fingerprint,
+            finding.severity.as_str().to_string(),
+            finding.tool_id,
+            finding.target,
+            finding.title,
+            finding.description,
+            finding.evidence.unwrap_or_default(),
+            finding.references.join(" "),
+            finding.created_at.to_rfc3339(),
+            finding.last_seen.to_rfc3339(),
+        ];
+        let row: Vec<String> = fields.iter().map(|field| csv_field(field)).collect();
+        out.push_str(&row.join(","));
+        out.push('\n');
+    }
+    out
+}
+
+fn csv_field(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+/// Renders the findings as SARIF 2.1.0.
+///
+/// One rule per finding fingerprint and one result per finding, so GitHub
+/// Code Scanning and IDE integrations can ingest the store without a
+/// converter. Severity maps onto the SARIF level ladder: high and critical
+/// are errors, medium a warning, everything else a note.
+pub fn render_findings_sarif(data: &ReportData) -> String {
+    let findings = export_findings(&data.findings);
+    let mut rules = Vec::new();
+    let mut results = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for finding in &findings {
+        let rule_id = if finding.fingerprint.is_empty() {
+            finding.id.clone()
+        } else {
+            finding.fingerprint.clone()
+        };
+        if seen.insert(rule_id.clone()) {
+            let mut rule = serde_json::json!({
+                "id": rule_id,
+                "name": finding.title,
+                "shortDescription": { "text": finding.title },
+                "fullDescription": { "text": finding.description },
+                "properties": {
+                    "severity": finding.severity.as_str(),
+                    "tool": finding.tool_id,
+                },
+            });
+            if let Some(reference) = finding.references.first() {
+                rule["helpUri"] = serde_json::json!(reference);
+            }
+            rules.push(rule);
+        }
+        results.push(serde_json::json!({
+            "ruleId": rule_id,
+            "level": sarif_level(finding.severity),
+            "message": { "text": sarif_message(finding) },
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": { "uri": finding.target },
+                    "region": { "startLine": 1 },
+                }
+            }],
+            "fingerprints": { "aegisFinding/v1": finding.fingerprint },
+            "properties": {
+                "severity": finding.severity.as_str(),
+                "tool": finding.tool_id,
+                "created_at": finding.created_at.to_rfc3339(),
+                "last_seen": finding.last_seen.to_rfc3339(),
+            },
+        }));
+    }
+    let document = serde_json::json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "AegisForge",
+                    "informationUri": "https://github.com/Bart3k777333/aegisforge",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "rules": rules,
+                }
+            },
+            "invocations": [{
+                "executionSuccessful": true,
+                "startTimeUtc": data.generated_at.to_rfc3339(),
+            }],
+            "results": results,
+        }],
+    });
+    let mut out = serde_json::to_string_pretty(&document)
+        .unwrap_or_else(|_| "{\"version\":\"2.1.0\",\"runs\":[]}".to_string());
+    out.push('\n');
+    out
+}
+
+fn sarif_level(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Critical | Severity::High => "error",
+        Severity::Medium => "warning",
+        Severity::Low | Severity::Info => "note",
+    }
+}
+
+fn sarif_message(finding: &Finding) -> String {
+    if finding.description.is_empty() {
+        finding.title.clone()
+    } else {
+        format!("{}: {}", finding.title, finding.description)
+    }
+}
+
 fn escape_html(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
@@ -694,6 +895,56 @@ mod tests {
     #[test]
     fn markdown_escapes_table_pipes() {
         assert_eq!(escape_markdown("a|b\nc"), "a\\|b c");
+    }
+
+    #[test]
+    fn findings_export_as_json_csv_and_sarif() {
+        let report = data();
+        let json: serde_json::Value =
+            serde_json::from_str(&render_findings_json(&report)).expect("json");
+        assert_eq!(json["schema"], "findings/v2");
+        assert_eq!(json["findings"][0]["severity"], "high");
+        assert!(json["findings"][0]["fingerprint"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty()));
+
+        let csv = render_findings_csv(&report);
+        let header = csv.lines().next().expect("header");
+        assert_eq!(header.split(',').count(), 11);
+        assert!(csv.contains("Reflected XSS"), "{csv}");
+        assert!(csv.contains("dalfox-xss"), "{csv}");
+        assert_eq!(csv_field("a,b\"c"), "\"a,b\"\"c\"");
+
+        let sarif: serde_json::Value =
+            serde_json::from_str(&render_findings_sarif(&report)).expect("sarif");
+        assert_eq!(sarif["version"], "2.1.0");
+        assert_eq!(sarif["runs"][0]["results"][0]["level"], "error");
+        assert_eq!(
+            sarif["runs"][0]["tool"]["driver"]["rules"]
+                .as_array()
+                .expect("rules")
+                .len(),
+            1
+        );
+        assert!(sarif["runs"][0]["results"][0]["message"]["text"]
+            .as_str()
+            .expect("message")
+            .contains("Reflected XSS"));
+    }
+
+    #[test]
+    fn exports_redact_credentials_in_evidence() {
+        let mut report = data();
+        report.findings[0].evidence = Some("Authorization: Bearer abc123".to_string());
+        let json = render_findings_json(&report);
+        let csv = render_findings_csv(&report);
+        let sarif = render_findings_sarif(&report);
+        for export in [&json, &csv] {
+            assert!(!export.contains("abc123"), "{export}");
+            assert!(export.contains("[REDACTED]"), "{export}");
+        }
+        // SARIF carries the message, not the raw evidence block.
+        assert!(!sarif.contains("abc123"), "{sarif}");
     }
 
     #[test]
