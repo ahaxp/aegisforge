@@ -112,7 +112,8 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    listed is refused and recorded as blocked. Entries must be bare names, so a
    path cannot sneak in. The same list covers the command of a tier C
    normalizer, because that command is another child process a manifest could
-   otherwise smuggle past the review.
+   otherwise smuggle past the review, and the `tshark` helper behind
+   `aegis pcap inspect --use-tshark`, which spawns outside `aegis run`.
 10. **Evidence, not vibes.** stdout, stderr and the rendered command are
     written to `data/runs/<run id>/`; parsed artifacts are hashed with streamed
     SHA-256, so a multi-gigabyte capture is fingerprinted without being loaded

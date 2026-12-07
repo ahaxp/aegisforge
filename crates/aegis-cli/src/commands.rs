@@ -3118,6 +3118,17 @@ fn pcap_through_tshark(
 ) -> Result<u8, CliError> {
     let registry = app.registry()?;
     let manifest = registry.require("tshark")?;
+    // This path spawns tshark directly instead of going through `aegis run`,
+    // so it must honour the same binary allow-list. Otherwise
+    // `pcap inspect --use-tshark` is a way around a reviewed allow-list.
+    if !app.config.binary_allowed(&manifest.binary) {
+        println!(
+            "{} {ALLOW_LIST_REFUSAL} binary {} is not listed in allow_binaries",
+            style::deny(),
+            manifest.binary
+        );
+        return Ok(EXIT_SCOPE);
+    }
     let (profile_name, tool_profile) = manifest.profile(Some(profile))?;
     let profile_name = profile_name.to_string();
     if runner::find_in_path(&manifest.binary).is_none() {

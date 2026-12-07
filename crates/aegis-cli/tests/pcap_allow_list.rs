@@ -1,0 +1,99 @@
+//! `pcap inspect --use-tshark` spawns a process outside `aegis run`, so the
+//! binary allow-list has to cover it too.
+//!
+//! Without the check, an operator who reviewed `allow_binaries` could still
+//! execute an unreviewed `tshark` through the capture helper.
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const TSHARK: &str = include_str!("../../../manifests/tools/04_traffic_wireshark/tshark.yaml");
+
+const SCOPE: &str = r#"{
+  "engagement": "LAB-2026-778",
+  "authorized_by": "local lab rules of engagement",
+  "cidrs": ["192.0.2.10/32"],
+  "verify_dns": false
+}
+"#;
+
+fn lab_dir(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("aegis-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("manifests/tools")).expect("lab directory");
+    std::fs::write(root.join("manifests/tools/tshark.yaml"), TSHARK).expect("manifest");
+    std::fs::write(root.join("scope.json"), SCOPE).expect("scope");
+    // The allow-list must be consulted before the file or the binary is
+    // touched, so an empty capture is enough to prove the refusal.
+    std::fs::write(root.join("empty.pcap"), b"not a capture").expect("capture");
+    root
+}
+
+fn write_config(lab: &Path, allow_binaries: &str) {
+    let config = format!(
+        "language = \"en\"\n\
+         db_path = \"data/aegis.redb\"\n\
+         manifests_dir = \"manifests/tools\"\n\
+         workflows_dir = \"manifests/workflows\"\n\
+         scope_path = \"scope.json\"\n\
+         data_dir = \"data\"\n\
+         reports_dir = \"reports\"\n\
+         default_timeout_secs = 60\n\
+         allow_binaries = [{allow_binaries}]\n"
+    );
+    std::fs::write(lab.join("aegis.toml"), config).expect("aegis.toml");
+}
+
+fn aegis(lab: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_aegis"))
+        .arg("--config")
+        .arg(lab.join("aegis.toml"))
+        .args(args)
+        .current_dir(lab)
+        .output()
+        .expect("aegis should start")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn exit_code(output: &Output) -> i32 {
+    output
+        .status
+        .code()
+        .unwrap_or_else(|| panic!("aegis was killed by a signal: {output:?}"))
+}
+
+#[test]
+fn pcap_tshark_must_pass_the_binary_allow_list() {
+    let lab = lab_dir("pcap-allow-list");
+    write_config(&lab, "\"nmap\"");
+    let blocked = aegis(
+        &lab,
+        &[
+            "pcap",
+            "inspect",
+            lab.join("empty.pcap").to_str().expect("path"),
+            "--use-tshark",
+        ],
+    );
+    assert_eq!(exit_code(&blocked), 3, "{}", stdout(&blocked));
+    assert!(
+        stdout(&blocked).contains("allow_binaries"),
+        "{}",
+        stdout(&blocked)
+    );
+    assert!(stdout(&blocked).contains("tshark"), "{}", stdout(&blocked));
+    assert!(
+        !stderr(&blocked).contains("cannot start"),
+        "tshark must not be spawned: {}",
+        stderr(&blocked)
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
