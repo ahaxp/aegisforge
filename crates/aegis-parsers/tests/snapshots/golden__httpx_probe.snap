@@ -1,0 +1,15 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+asset domain api.example.com
+asset domain example.com
+asset url http://example.com:8080/admin
+asset url https://api.example.com/health
+asset url https://example.com
+service api.example.com 443/tcp https (envoy)
+service example.com 443/tcp https (nginx)
+service example.com 8080/tcp http (Apache)
+finding info HTTP endpoint http://example.com:8080/admin @ 192.0.2.10
+finding info HTTP endpoint https://api.example.com/health @ 192.0.2.10
+finding info HTTP endpoint https://example.com @ 192.0.2.10

@@ -1,0 +1,9 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+asset domain api.example.com
+asset domain www.example.com
+asset ip 93.184.216.34
+asset ip 93.184.216.35
+asset ip 93.184.216.36

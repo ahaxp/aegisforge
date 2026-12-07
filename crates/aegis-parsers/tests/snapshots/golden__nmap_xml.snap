@@ -1,0 +1,12 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+asset domain shop.lab.example
+asset ip 192.0.2.10
+asset ip 192.0.2.11
+service 192.0.2.10 22/tcp ssh (OpenSSH 9.6p1)
+service 192.0.2.10 80/tcp http (nginx 1.24.0)
+service 192.0.2.10 443/tcp https (nginx 1.24.0)
+service 192.0.2.11 161/udp snmp (net-snmp 5.9)
+service 192.0.2.11 445/tcp microsoft-ds (Microsoft Windows SMB)

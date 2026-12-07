@@ -1,0 +1,6 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+asset url https://api.example.com:8443
+asset url https://example.com

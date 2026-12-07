@@ -18,5 +18,8 @@ regex.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+insta.workspace = true
+
 [lints]
 workspace = true
