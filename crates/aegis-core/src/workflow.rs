@@ -419,6 +419,10 @@ pub struct StepRun {
     /// `ToolRun` ids produced by the step, newest last.
     #[serde(default)]
     pub run_ids: Vec<String>,
+    /// Most recent `ToolRun` id, kept as one column so a status query does
+    /// not have to walk the list.
+    #[serde(default)]
+    pub execution_run_id: Option<String>,
 }
 
 /// One persisted workflow run.
@@ -433,6 +437,17 @@ pub struct WorkflowRun {
     pub id: String,
     /// Workflow name this run belongs to.
     pub name: String,
+    /// Engagement the run belongs to, mirrored from the scope file.
+    #[serde(default)]
+    pub engagement_id: Option<String>,
+    /// Workflow manifest id; equal to `name` today and explicit for the
+    /// v2 model, where a display name and a manifest id need not match.
+    #[serde(default)]
+    pub workflow_id: String,
+    /// Step input values the run was started with, persisted as
+    /// `params_json` by the store.
+    #[serde(default)]
+    pub params: BTreeMap<String, String>,
     /// Target the run was started with, reused by resume and retry.
     #[serde(default)]
     pub target: Option<String>,
@@ -467,9 +482,13 @@ impl WorkflowRun {
         directory: impl Into<String>,
     ) -> Self {
         let now = Utc::now();
+        let name = name.into();
         WorkflowRun {
             id: id.into(),
-            name: name.into(),
+            workflow_id: name.clone(),
+            name,
+            engagement_id: None,
+            params: BTreeMap::new(),
             target,
             from_store,
             dry_run,
@@ -504,6 +523,33 @@ impl WorkflowRun {
         self.finished_at.is_some()
     }
 
+    /// One-word status of the whole run.
+    ///
+    /// A finished run reports the worst step outcome, so `workflow status`
+    /// does not call a run successful because its last step happened to pass.
+    pub fn status(&self) -> StepState {
+        if self.finished_at.is_none() {
+            return StepState::Running;
+        }
+        let mut status = StepState::Succeeded;
+        for step in self.steps.values() {
+            match step.state {
+                StepState::Failed => return StepState::Failed,
+                StepState::Blocked => status = StepState::Blocked,
+                StepState::Interrupted => {
+                    if status == StepState::Succeeded {
+                        status = StepState::Interrupted;
+                    }
+                }
+                StepState::Pending | StepState::Running | StepState::Planned => {
+                    status = StepState::Pending;
+                }
+                StepState::Succeeded | StepState::Skipped => {}
+            }
+        }
+        status
+    }
+
     /// Records a step as running and counts the attempt.
     pub fn begin(&mut self, id: &str) {
         self.touch();
@@ -535,11 +581,11 @@ impl WorkflowRun {
     /// Records the `ToolRun` ids a step produced.
     pub fn record_runs(&mut self, id: &str, run_ids: Vec<String>) {
         self.touch();
-        self.steps
-            .entry(id.to_string())
-            .or_default()
-            .run_ids
-            .extend(run_ids);
+        let step = self.steps.entry(id.to_string()).or_default();
+        if let Some(last) = run_ids.last() {
+            step.execution_run_id = Some(last.clone());
+        }
+        step.run_ids.extend(run_ids);
     }
 
     /// Resets one step to pending, keeping its attempt history.

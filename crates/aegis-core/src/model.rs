@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::hash::sha256_hex;
+
 static ID_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 /// Generates an identifier that is unique within a process and sorts by time.
@@ -336,6 +338,18 @@ pub struct Finding {
     pub target: String,
     pub references: Vec<String>,
     pub created_at: DateTime<Utc>,
+    /// Stable identity of the observation: a hash over the tool, target,
+    /// title and the first evidence line.
+    ///
+    /// A rescan that reports the same observation produces the same
+    /// fingerprint, so the store updates `last_seen` instead of appending a
+    /// second row. Documents written before v2 carry no value; the store
+    /// computes and backfills it on open.
+    #[serde(default)]
+    pub fingerprint: String,
+    /// Last time a scan observed this finding.
+    #[serde(default = "Utc::now")]
+    pub last_seen: DateTime<Utc>,
 }
 
 impl Finding {
@@ -346,7 +360,8 @@ impl Finding {
         tool_id: impl Into<String>,
         target: impl Into<String>,
     ) -> Self {
-        Finding {
+        let created_at = Utc::now();
+        let mut finding = Finding {
             id: new_id("find"),
             title: title.into(),
             severity,
@@ -355,26 +370,54 @@ impl Finding {
             tool_id: tool_id.into(),
             target: target.into(),
             references: Vec::new(),
-            created_at: Utc::now(),
-        }
+            created_at,
+            fingerprint: String::new(),
+            last_seen: created_at,
+        };
+        finding.fingerprint = finding.compute_fingerprint();
+        finding
+    }
+
+    /// Recomputes the deduplication fingerprint of this observation.
+    ///
+    /// The description is not part of the identity: a template can reword its
+    /// explanation without turning the same finding into a second one. The
+    /// first line of evidence is, because that is the part a scanner repeats
+    /// verbatim on a rescan.
+    pub fn compute_fingerprint(&self) -> String {
+        let evidence = self.evidence.as_deref().unwrap_or(&self.description);
+        let key = evidence.lines().next().unwrap_or_default().trim();
+        let canonical = format!(
+            "{}\u{1f}{}\u{1f}{}\u{1f}{}",
+            self.tool_id, self.target, self.title, key
+        );
+        sha256_hex(canonical.as_bytes())
     }
 
     /// Attaches a human explanation.
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
+        self.refresh_fingerprint();
         self
     }
 
     /// Attaches raw evidence (a line of tool output, a request/response pair).
     pub fn with_evidence(mut self, evidence: impl Into<String>) -> Self {
         self.evidence = Some(evidence.into());
+        self.refresh_fingerprint();
         self
     }
 
     /// Attaches advisory links.
     pub fn with_references(mut self, references: Vec<String>) -> Self {
         self.references = references;
+        self.refresh_fingerprint();
         self
+    }
+
+    /// Recomputes the fingerprint after a field that feeds it changed.
+    pub fn refresh_fingerprint(&mut self) {
+        self.fingerprint = self.compute_fingerprint();
     }
 }
 
@@ -388,6 +431,31 @@ pub struct Artifact {
     pub sha256: String,
     pub tool_id: String,
     pub created_at: DateTime<Utc>,
+    /// Tool execution that produced the file (`ToolRun::id`).
+    #[serde(default)]
+    pub execution_run_id: Option<String>,
+    /// Media type of the file, derived from the output dialect.
+    #[serde(default = "default_mime")]
+    pub mime: String,
+    /// Whether the redactor rewrote the file before it was hashed.
+    #[serde(default)]
+    pub redacted: bool,
+}
+
+fn default_mime() -> String {
+    "application/octet-stream".to_string()
+}
+
+/// Media type for an output dialect or parser kind.
+pub fn mime_for_kind(kind: &str) -> &'static str {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "nmap-xml" | "xml" | "xml_xpath" => "application/xml",
+        "httpx-jsonl" | "nuclei-jsonl" | "jsonl" => "application/x-ndjson",
+        "ffuf-json" | "tshark-json" | "json" => "application/json",
+        "csv" => "text/csv",
+        "regex_lines" => "text/plain",
+        _ => "text/plain",
+    }
 }
 
 impl Artifact {
@@ -399,15 +467,37 @@ impl Artifact {
         sha256: impl Into<String>,
         tool_id: impl Into<String>,
     ) -> Self {
+        let kind = kind.into();
         Artifact {
             id: new_id("art"),
-            kind: kind.into(),
+            mime: mime_for_kind(&kind).to_string(),
+            kind,
             path: path.into(),
             bytes,
             sha256: sha256.into(),
             tool_id: tool_id.into(),
             created_at: Utc::now(),
+            execution_run_id: None,
+            redacted: false,
         }
+    }
+
+    /// Links the artifact to the tool execution that produced it.
+    pub fn for_run(mut self, run_id: impl Into<String>) -> Self {
+        self.execution_run_id = Some(run_id.into());
+        self
+    }
+
+    /// Overrides the derived media type.
+    pub fn with_mime(mut self, mime: impl Into<String>) -> Self {
+        self.mime = mime.into();
+        self
+    }
+
+    /// Records whether the redactor rewrote the file before hashing.
+    pub fn with_redaction(mut self, redacted: bool) -> Self {
+        self.redacted = redacted;
+        self
     }
 }
 
@@ -638,6 +728,43 @@ mod tests {
         assert_eq!(first.id, second.id);
         assert_eq!(first.id, "LAB-1:a.pcap:10.0.0.5>10.0.0.9:443/tcp");
         assert_eq!(first.bytes, 1200);
+    }
+
+    #[test]
+    fn a_finding_fingerprint_survives_a_rescan() {
+        let first = Finding::new(
+            "Open redirect",
+            Severity::Medium,
+            "nuclei",
+            "https://a.test",
+        )
+        .with_evidence("https://a.test/?next=//evil.test\nextra detail");
+        let mut second = Finding::new(
+            "Open redirect",
+            Severity::Medium,
+            "nuclei",
+            "https://a.test",
+        )
+        .with_evidence("https://a.test/?next=//evil.test\nsecond scan detail");
+        second.id = new_id("find");
+        assert_eq!(first.fingerprint, second.fingerprint);
+
+        let other_tool = Finding::new("Open redirect", Severity::Medium, "ffuf", "https://a.test")
+            .with_evidence("https://a.test/?next=//evil.test");
+        assert_ne!(first.fingerprint, other_tool.fingerprint);
+        assert_eq!(first.last_seen, first.created_at);
+    }
+
+    #[test]
+    fn artifacts_derive_a_mime_and_keep_the_run() {
+        let artifact = Artifact::new("httpx-jsonl", "out.jsonl", 12, "abc", "httpx")
+            .for_run("run-1")
+            .with_redaction(true);
+        assert_eq!(artifact.mime, "application/x-ndjson");
+        assert_eq!(artifact.execution_run_id.as_deref(), Some("run-1"));
+        assert!(artifact.redacted);
+        assert_eq!(mime_for_kind("nmap-xml"), "application/xml");
+        assert_eq!(mime_for_kind("text"), "text/plain");
     }
 
     #[test]
