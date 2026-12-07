@@ -95,6 +95,10 @@ fn pcap_tshark_must_pass_the_binary_allow_list() {
         "tshark must not be spawned: {}",
         stderr(&blocked)
     );
+    // A direct spawn outside `aegis run` still has to leave a trace.
+    let audit = std::fs::read_to_string(lab.join("data/audit.jsonl")).expect("audit log");
+    assert!(audit.contains("run.blocked"), "{audit}");
+    assert!(audit.contains("tshark"), "{audit}");
     let _ = std::fs::remove_dir_all(&lab);
 }
 

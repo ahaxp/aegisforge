@@ -3121,10 +3121,16 @@ fn pcap_through_tshark(
 ) -> Result<u8, CliError> {
     let registry = app.registry()?;
     let manifest = registry.require("tshark")?;
+    // The helper spawns a process outside `aegis run`, so it keeps its own
+    // audit trail: a refused allow-list, a spawn error and a finished run all
+    // land in the same hash chain as a regular tool run.
+    let detail = format!("{}:{} -> {}", manifest.id, profile, file.display());
+    let audit = app.audit();
     // This path spawns tshark directly instead of going through `aegis run`,
     // so it must honour the same binary allow-list. Otherwise
     // `pcap inspect --use-tshark` is a way around a reviewed allow-list.
     if !app.config.binary_allowed(&manifest.binary) {
+        audit.record("run.blocked", &detail, "binary not allowed")?;
         println!(
             "{} {ALLOW_LIST_REFUSAL} binary {} is not listed in allow_binaries",
             style::deny(),
@@ -3162,11 +3168,18 @@ fn pcap_through_tshark(
     // same concurrency slot and the same optional sandbox as `aegis run`.
     let limiter = Limiter::new(app.config.max_concurrency, app.config.requests_per_second);
     let permit = limiter.acquire(&manifest.id, manifest.rate_limit_for(tool_profile));
+    audit.record("run.start", &detail, "running")?;
     // This helper only reads the capture, so it needs no writable bind; the
     // fresh `/tmp` from the sandbox covers any temporary file tshark creates.
     let outcome = runner::run_sandboxed(&plan, timeout, app.config.sandbox, &[]);
     drop(permit);
-    let outcome = outcome?;
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            audit.record("run.finish", &detail, "spawn_error")?;
+            return Err(error.into());
+        }
+    };
     if !outcome.succeeded() {
         let reason = if outcome.timed_out {
             "timed out".to_string()
@@ -3179,6 +3192,7 @@ fn pcap_through_tshark(
                     .unwrap_or_else(|| "no exit code".to_string())
             )
         };
+        audit.record("run.finish", &detail, outcome.status.as_str())?;
         println!("{} {} {}", style::deny(), manifest.id, reason);
         return Ok(exit_for(outcome.status));
     }
@@ -3191,6 +3205,7 @@ fn pcap_through_tshark(
         &text,
         &ParseContext::new(manifest.id.clone(), absolute.display().to_string()),
     )?;
+    audit.record("run.finish", &detail, "succeeded")?;
     let (assets, services, findings) = parsed.counts();
 
     if json {

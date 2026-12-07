@@ -146,7 +146,8 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
     `off`, and the setting is refused at config load on non-Linux platforms.
     `aegis pcap inspect --use-tshark` is a direct spawn outside `aegis run`,
     so it takes the same limiter, sandbox, `max_runtime_secs` cap and
-    allow-list check explicitly.
+    allow-list check explicitly, and writes `run.start`/`run.finish` (or
+    `run.blocked`) to the same audit chain.
 13. **Authorized use.** The scope guard is a rail, not a license. Rules of
     engagement and the law still apply; see `SECURITY.md`.
 
