@@ -43,7 +43,10 @@ use crate::cli::{
 use crate::error::CliError;
 use crate::style;
 use crate::tui;
-use aegis_report::{render_html, render_markdown, ReportData};
+use aegis_report::{
+    render_findings_csv, render_findings_json, render_findings_sarif, render_html, render_markdown,
+    ReportData,
+};
 
 /// Prefix stored in `ToolRun::error` when `allow_binaries` refuses a tool.
 const ALLOW_LIST_REFUSAL: &str = "allow_binaries:";
@@ -1413,7 +1416,8 @@ impl Execution<'_> {
             source: source_error,
         })?;
         let bytes = redactor.bytes(&raw);
-        if bytes != raw {
+        let was_redacted = bytes != raw;
+        if was_redacted {
             // The tool's own `-o` file is evidence too; redact it in place
             // before hashing so the artifact matches what is stored.
             write_file(&source, &bytes)?;
@@ -1455,7 +1459,9 @@ impl Execution<'_> {
                     size,
                     digest,
                     manifest.id.clone(),
-                );
+                )
+                .for_run(run.id.clone())
+                .with_redaction(was_redacted);
                 self.store.save_artifact(&artifact)?;
             }
         }
@@ -1908,6 +1914,22 @@ fn run_workflow_from(
     record.from_store = from_store;
     record.dry_run |= options.dry_run;
     record.finished_at = None;
+    record.engagement_id = Some(scope.scope().engagement.clone());
+    record.workflow_id = options.name.to_string();
+    record
+        .params
+        .insert("from_store".to_string(), from_store.to_string());
+    record
+        .params
+        .insert("dry_run".to_string(), record.dry_run.to_string());
+    if let Some(target) = &target {
+        record.params.insert("target".to_string(), target.clone());
+    }
+    if let Some(wordlist) = &options.wordlist {
+        record
+            .params
+            .insert("wordlist".to_string(), wordlist.display().to_string());
+    }
     for step in &flow.steps {
         record.steps.entry(step.id.clone()).or_default();
     }
@@ -3065,7 +3087,7 @@ fn summarize_capture(app: &App, file: &Path, json: bool, save: bool) -> Result<u
         // must apply the same scope review as `keep_reported_in_scope`: an
         // out-of-scope host or flow is evidence the engagement never allowed.
         let mut refused: Vec<String> = Vec::new();
-        let mut flows = 0usize;
+        let mut accepted = Vec::new();
         for flow in &summary.flows {
             if !guard.review(&flow.source).is_allowed()
                 || !guard.review(&flow.destination).is_allowed()
@@ -3073,7 +3095,7 @@ fn summarize_capture(app: &App, file: &Path, json: bool, save: bool) -> Result<u
                 refused.push(format!("flow {} -> {}", flow.source, flow.destination));
                 continue;
             }
-            store.save_flow(&PacketFlow::new(
+            accepted.push(PacketFlow::new(
                 &engagement,
                 &pcap_file,
                 flow.source.clone(),
@@ -3081,9 +3103,11 @@ fn summarize_capture(app: &App, file: &Path, json: bool, save: bool) -> Result<u
                 flow.destination_port,
                 &flow.protocol,
                 flow.bytes,
-            ))?;
-            flows += 1;
+            ));
         }
+        // One transaction for the whole capture: a million-flow import must
+        // not pay a commit per row.
+        let flows = store.save_flows(&accepted)?;
         let mut hosts = 0usize;
         for talker in &summary.top_talkers {
             if !guard.review(&talker.host).is_allowed() {
@@ -3309,6 +3333,9 @@ fn report(app: &App, args: ReportArgs) -> Result<u8, CliError> {
     let (body, extension) = match args.format {
         ReportFormat::Markdown => (render_markdown(&data, app.lang), "md"),
         ReportFormat::Html => (render_html(&data, app.lang), "html"),
+        ReportFormat::Json => (render_findings_json(&data), "json"),
+        ReportFormat::Csv => (render_findings_csv(&data), "csv"),
+        ReportFormat::Sarif => (render_findings_sarif(&data), "sarif"),
     };
     let out = match args.out {
         // Operator-supplied paths are relative to the invocation directory.

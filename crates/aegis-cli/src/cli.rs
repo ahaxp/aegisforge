@@ -376,7 +376,7 @@ pub enum PcapCommand {
     },
 }
 
-/// Available report renderers.
+/// Available report and export renderers.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ReportFormat {
     /// Markdown suited for a repository or wiki.
@@ -385,6 +385,15 @@ pub enum ReportFormat {
     /// Standalone HTML with inline styling.
     #[value(name = "html", alias = "htm")]
     Html,
+    /// Findings as a machine-readable JSON document.
+    #[value(name = "json")]
+    Json,
+    /// Findings as a CSV table.
+    #[value(name = "csv")]
+    Csv,
+    /// Findings as SARIF 2.1.0 for code scanning and IDE integrations.
+    #[value(name = "sarif")]
+    Sarif,
 }
 
 /// Options for `aegis report`.
@@ -393,7 +402,8 @@ pub struct ReportArgs {
     /// Compatibility word for the handbook's `aegis report generate`.
     #[arg(value_name = "ACTION", hide = true, value_parser = ["generate"])]
     pub action: Option<String>,
-    /// Output format.
+    /// Output format: a Markdown/HTML report, or a JSON/CSV/SARIF export of
+    /// the findings.
     #[arg(long, value_enum, default_value_t = ReportFormat::Markdown)]
     pub format: ReportFormat,
     /// Output path; defaults to reports/engagement-<timestamp>.<ext>.
