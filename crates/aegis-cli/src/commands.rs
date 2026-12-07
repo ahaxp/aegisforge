@@ -2632,6 +2632,17 @@ fn inject_params(
             // what the step reads, so it has no argument slot of its own.
             continue;
         };
+        // A `scope_target` slot may only be filled by an `AuthorizedTarget`,
+        // which carries the verified address the tool must connect to. A store
+        // row would carry the name instead, and the tool would resolve it a
+        // second time, outside the guard. `apply_overrides` refuses the same
+        // slot for workflow inputs.
+        if placeholder.kind == PlaceholderKind::ScopeTarget {
+            return Err(CliError::Message(format!(
+                "{} param {name:?} cannot fill a scope target; only the target the scope guard authorized may do that",
+                manifest.id
+            )));
+        }
         if placeholder.kind == PlaceholderKind::TargetsFile {
             if page.is_empty() {
                 continue;
@@ -4074,6 +4085,39 @@ placeholders:
         let mut values = BTreeMap::new();
         let error = apply_overrides(&manifest, &overrides, &mut values)
             .expect_err("an input must not fill a scope target");
+        assert!(error.to_string().contains("scope target"), "{error}");
+    }
+
+    #[test]
+    fn a_store_param_cannot_fill_a_scope_target_slot() {
+        let yaml = r#"
+id: endpoint-demo
+binary: nmap
+category: web
+phase: 1
+name:
+  en: Endpoint demo
+  pl: Endpoint demo
+description:
+  en: A manifest with a second scope-target slot.
+  pl: Manifest z drugim slotem celu.
+risk_level: low
+default_profile: run
+profiles:
+  run:
+    description:
+      en: Probe the endpoint.
+      pl: Sondowanie endpointu.
+    args: ["{endpoint}"]
+placeholders:
+  target: { kind: scope_target, required: false }
+  endpoint: { kind: scope_target, required: true }
+"#;
+        let manifest: ToolManifest = serde_yaml::from_str(yaml).expect("manifest");
+        let resolved = BTreeMap::from([("endpoint".to_string(), vec!["app.example".to_string()])]);
+        let mut values = BTreeMap::new();
+        let error = inject_params(&manifest, &resolved, Path::new("run"), &mut values)
+            .expect_err("a store value must not fill a scope target");
         assert!(error.to_string().contains("scope target"), "{error}");
     }
 

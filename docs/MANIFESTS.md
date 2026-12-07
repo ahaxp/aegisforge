@@ -168,7 +168,10 @@ profiles:
 
 A param whose name matches a placeholder must fit that slot: a list can only
 fill a file (`targets_file`) or a single-value slot of the same shape, and a
-mismatch fails `tools validate` instead of the run.
+mismatch fails `tools validate` instead of the run. A `scope_target` slot is
+engine-owned and cannot be filled by a param or a step `input`: only a target
+the scope guard authorized may fill it, so the tool always receives the
+verified address instead of a name it would resolve again.
 
 Every profile can override the tool defaults, which is how one manifest
 carries a gentle default and a slower, riskier technique:
