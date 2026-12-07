@@ -3167,9 +3167,28 @@ fn pcap_through_tshark(
     let outcome = runner::run_sandboxed(&plan, timeout, app.config.sandbox, &[]);
     drop(permit);
     let outcome = outcome?;
+    if !outcome.succeeded() {
+        let reason = if outcome.timed_out {
+            "timed out".to_string()
+        } else {
+            format!(
+                "exited with {}",
+                outcome
+                    .exit_code
+                    .map(|code| code.to_string())
+                    .unwrap_or_else(|| "no exit code".to_string())
+            )
+        };
+        println!("{} {} {}", style::deny(), manifest.id, reason);
+        return Ok(exit_for(outcome.status));
+    }
+    // A capture can carry credentials in cleartext HTTP headers; redact before
+    // the normalizer turns the text into records that reach the store.
+    let redactor = Redactor::from_env();
+    let text = redactor.text(&outcome.stdout_text());
     let parsed = parse_output(
         OutputFormat::TsharkJson,
-        &outcome.stdout_text(),
+        &text,
         &ParseContext::new(manifest.id.clone(), absolute.display().to_string()),
     )?;
     let (assets, services, findings) = parsed.counts();

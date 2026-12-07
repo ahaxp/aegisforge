@@ -389,8 +389,9 @@ Packet captures are handled in two layers:
 
 Both layers treat the capture as attacker-controlled. The native reader applies
 the scope guard to every extracted host and flow before `--save` writes it, and
-the TShark path runs its parsed records through the same review as a scanner, so
-a capture cannot inject an out-of-scope host into the store or a report.
+the TShark path redacts its stdout, refuses to parse a failed or timed-out run,
+and runs its parsed records through the same review as a scanner, so a capture
+cannot inject an out-of-scope host into the store or a report.
 
 The manifest is `requires_scope: false`: it reads a local capture, so there is
 no network target for the guard to authorize, and `aegis run tshark --pcap
