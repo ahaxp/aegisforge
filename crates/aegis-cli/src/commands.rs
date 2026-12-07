@@ -3077,9 +3077,21 @@ fn summarize_capture(app: &App, file: &Path, json: bool, save: bool) -> Result<u
         let store = app.store()?;
         sync_scope(app, &store, &guard)?;
         let engagement = guard.scope().engagement.clone();
+        let audit = app.audit();
         let pcap_file = file.display().to_string();
+        // A capture is attacker-controlled input. The built-in reader is the
+        // one path that turns packets into store rows without a parser, so it
+        // must apply the same scope review as `keep_reported_in_scope`: an
+        // out-of-scope host or flow is evidence the engagement never allowed.
+        let mut refused: Vec<String> = Vec::new();
         let mut flows = 0usize;
         for flow in &summary.flows {
+            if !guard.review(&flow.source).is_allowed()
+                || !guard.review(&flow.destination).is_allowed()
+            {
+                refused.push(format!("flow {} -> {}", flow.source, flow.destination));
+                continue;
+            }
             store.save_flow(&PacketFlow::new(
                 &engagement,
                 &pcap_file,
@@ -3093,9 +3105,30 @@ fn summarize_capture(app: &App, file: &Path, json: bool, save: bool) -> Result<u
         }
         let mut hosts = 0usize;
         for talker in &summary.top_talkers {
+            if !guard.review(&talker.host).is_allowed() {
+                refused.push(format!("host {}", talker.host));
+                continue;
+            }
             if store.upsert_host(&Host::new(&engagement, talker.host.clone()))? {
                 hosts += 1;
             }
+        }
+        if !refused.is_empty() {
+            audit.record(
+                "ingest.out_of_scope",
+                &format!("pcap:{pcap_file}"),
+                &format!(
+                    "{} not recorded: {}",
+                    refused.len(),
+                    summarize_records(&refused)
+                ),
+            )?;
+            println!(
+                "{} {} capture record(s) outside the engagement, not recorded: {}",
+                style::warn(),
+                refused.len(),
+                summarize_records(&refused)
+            );
         }
         println!(
             "{} saved {} flow(s) and {} host(s) of engagement {}",
@@ -3205,8 +3238,29 @@ fn pcap_through_tshark(
             .map(|guard| guard.scope().engagement.clone())
             .unwrap_or_else(|| "local".to_string());
         let store = app.store()?;
+        let audit = app.audit();
         if let Some(guard) = &scope {
             sync_scope(app, &store, guard)?;
+        }
+        // The normalizer output comes from attacker-controlled packets; review
+        // it before it becomes evidence, exactly like a scanner's output.
+        let (parsed, refused) = keep_reported_in_scope(parsed, scope.as_ref());
+        if !refused.is_empty() {
+            audit.record(
+                "ingest.out_of_scope",
+                &format!("pcap:{}", absolute.display()),
+                &format!(
+                    "{} not recorded: {}",
+                    refused.len(),
+                    summarize_records(&refused)
+                ),
+            )?;
+            println!(
+                "{} {} reported record(s) outside the engagement, not recorded: {}",
+                style::warn(),
+                refused.len(),
+                summarize_records(&refused)
+            );
         }
         for asset in &parsed.assets {
             store.upsert_asset(asset)?;
@@ -3217,8 +3271,9 @@ fn pcap_through_tshark(
         for finding in &parsed.findings {
             store.save_finding(finding)?;
         }
+        let (saved_assets, saved_services, _) = parsed.counts();
         println!(
-            "{} saved {assets} asset(s) and {services} service(s) of engagement {engagement}",
+            "{} saved {saved_assets} asset(s) and {saved_services} service(s) of engagement {engagement}",
             style::info()
         );
     }

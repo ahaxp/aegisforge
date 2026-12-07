@@ -381,9 +381,15 @@ Packet captures are handled in two layers:
    and sanitizes every string before it reaches a report.
 2. **TShark orchestration (`tshark` manifest).** When a full protocol tree is
    needed, `tshark -r <capture> -T ek` runs through the same shell-free runner,
-   with a manifest timeout and captured stdout. `aegis-parsers::tshark`
-   normalizes the Elasticsearch JSON into domain assets and services, so capture
-   evidence lands in the store next to Nmap and httpx results.
+   with the binary allow-list, limiter, optional sandbox and
+   `max_runtime_secs` cap applied. `aegis-parsers::tshark` normalizes the
+   Elasticsearch JSON into domain assets and services, so capture evidence
+   lands in the store next to Nmap and httpx results.
+
+Both layers treat the capture as attacker-controlled. The native reader applies
+the scope guard to every extracted host and flow before `--save` writes it, and
+the TShark path runs its parsed records through the same review as a scanner, so
+a capture cannot inject an out-of-scope host into the store or a report.
 
 The manifest is `requires_scope: false`: it reads a local capture, so there is
 no network target for the guard to authorize, and `aegis run tshark --pcap

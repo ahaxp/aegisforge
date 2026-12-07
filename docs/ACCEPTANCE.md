@@ -108,7 +108,9 @@ protocols udp 1152000
 The 100 MB criterion holds with margin. The `tshark` path
 (`aegis pcap inspect --use-tshark`) is a separate, slower implementation and is
 not covered by this measurement; `tshark` is not installed here. Adding
-`--save` writes the flows and hosts into the store, covered by the store tests.
+`--save` writes the flows and hosts into the store only after the scope guard
+reviewed each one; `pcap_allow_list.rs` checks that an out-of-scope capture
+leaves the store empty and that the `tshark` helper honours `allow_binaries`.
 
 ## TC-05 — Ctrl+C and resume
 

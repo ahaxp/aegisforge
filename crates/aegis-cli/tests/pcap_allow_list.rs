@@ -1,12 +1,12 @@
-//! `pcap inspect --use-tshark` spawns a process outside `aegis run`, so the
-//! binary allow-list has to cover it too.
-//!
-//! Without the check, an operator who reviewed `allow_binaries` could still
-//! execute an unreviewed `tshark` through the capture helper.
+//! The capture helper has the same safety rails as `aegis run`: the binary
+//! allow-list covers the `tshark` it spawns, and `--save` refuses records the
+//! engagement never authorized.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use aegis_db::Store;
 
 const TSHARK: &str = include_str!("../../../manifests/tools/04_traffic_wireshark/tshark.yaml");
 
@@ -94,6 +94,44 @@ fn pcap_tshark_must_pass_the_binary_allow_list() {
         !stderr(&blocked).contains("cannot start"),
         "tshark must not be spawned: {}",
         stderr(&blocked)
+    );
+    let _ = std::fs::remove_dir_all(&lab);
+}
+
+fn workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+fn pcap_save_refuses_out_of_scope_hosts_and_flows() {
+    let lab = lab_dir("pcap-scope");
+    write_config(&lab, "");
+    let capture = workspace_root().join("labs/sample_pcaps/http_dns.pcap");
+    let saved = aegis(
+        &lab,
+        &[
+            "pcap",
+            "inspect",
+            capture.to_str().expect("capture path"),
+            "--save",
+        ],
+    );
+    assert_eq!(exit_code(&saved), 0, "{}", stdout(&saved));
+    assert!(
+        stdout(&saved).contains("outside the engagement"),
+        "{}",
+        stdout(&saved)
+    );
+    // The sample talks from 192.0.2.20 to 192.0.2.10 and 192.0.2.53; only the
+    // .10 address is authorized here, so neither flow and no host may survive.
+    let store = Store::open(lab.join("data/aegis.redb")).expect("store");
+    assert!(
+        store.list_flows().expect("flows").is_empty(),
+        "an out-of-scope flow must not become evidence"
+    );
+    assert!(
+        store.list_hosts().expect("hosts").is_empty(),
+        "an out-of-scope host must not become evidence"
     );
     let _ = std::fs::remove_dir_all(&lab);
 }
