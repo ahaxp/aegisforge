@@ -361,6 +361,12 @@ These are real and tracked:
 - **The privilege probe is advisory.** Linux reads `CapEff` from
   `/proc/self/status`; file capabilities and setuid binaries are invisible to
   that check. Other platforms report `Unknown` rather than guessing.
+- **The audit chain assumes one writer at a time.** `AuditLog` serializes
+  appends inside one process, but there is no cross-process file lock: two
+  `aegis` commands appending at the same instant can fork `seq`/`prev` and
+  `audit verify` will report the second branch as a break. Run one command per
+  workspace at a time, or add an OS lock when the MSRV allows `File::lock`
+  (stabilized after the declared 1.85).
 
 **Why not SQLite?** The v1.0 notes named SQLite (`sqlx`). This build uses a
 pure-Rust engine instead so `cargo test` stays hermetic on machines without a C
