@@ -29,6 +29,10 @@ Thumbs.db
 # Local MinGW toolchain used to build on this machine
 /.toolchain
 
+# Coverage output from `make cov`
+/coverage.json
+/lcov.info
+
 # Scratch space used while developing
 /.probe
 /.tmp

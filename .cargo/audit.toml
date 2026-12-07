@@ -1,0 +1,8 @@
+# cargo-audit configuration.
+#
+# RUSTSEC-2026-0543: chrono is reported as unmaintained, with no fixed
+# version. It carries no known vulnerability and is used only for UTC
+# timestamps; the migration to a maintained clock crate is tracked in
+# docs/QUALITY.md. Everything else must stay clean.
+[advisories]
+ignore = ["RUSTSEC-2026-0543"]

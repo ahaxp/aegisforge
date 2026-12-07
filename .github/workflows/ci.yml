@@ -4,8 +4,13 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build-and-test:
+  gate:
+    name: format, clippy and tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -22,3 +27,58 @@ jobs:
         run: cargo test --workspace
       - name: Build release binary
         run: cargo build --release --workspace
+
+  nextest:
+    name: tests (nextest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-nextest
+      - name: Run the workspace suite in parallel
+        run: cargo nextest run --workspace --no-fail-fast
+
+  supply-chain:
+    name: supply chain (deny + audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-deny
+      - name: Licences, duplicate crates, sources and advisories
+        run: cargo deny check
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Known vulnerabilities
+        run: cargo audit
+
+  coverage:
+    name: coverage targets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Measure line coverage
+        run: cargo llvm-cov --workspace --json --output-path coverage.json
+      - name: Enforce scope/runner 90% and parsers 80%
+        run: python3 scripts/coverage_gate.py coverage.json
+      - name: Write an LCOV report for review
+        run: cargo llvm-cov report --lcov --output-path lcov.info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: lcov.info
+
+  msrv:
+    name: minimum supported Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the MSRV pinned in Cargo.toml
+        uses: dtolnay/rust-toolchain@1.85.0
+      # Dev-only tooling (proptest, insta, criterion) may need a newer
+      # compiler; the MSRV promise covers the shipped libraries and binary.
+      - name: Check the workspace at the declared MSRV
+        run: cargo check --workspace --lib --bins
