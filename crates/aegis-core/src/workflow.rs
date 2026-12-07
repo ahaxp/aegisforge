@@ -275,8 +275,9 @@ impl Workflow {
     }
 }
 
-/// Progress of one workflow run, persisted as `workflow.json` next to the
-/// step evidence so `--resume` can start after the last successful step.
+/// Progress of one workflow run, mirrored as `workflow.json` next to the step
+/// evidence so a run folder is readable without the database. The store's
+/// [`WorkflowRun`] is authoritative; `--resume` never trusts this file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkflowState {

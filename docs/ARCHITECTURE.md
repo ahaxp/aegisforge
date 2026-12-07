@@ -345,7 +345,8 @@ These are real and tracked:
   are authoritative and are written first; `workflow.json` is saved next to
   the evidence so a run folder is readable without a database. A crash
   between the two leaves the store ahead, which is the safer direction:
-  `aegis workflow status` reads the store, never the file.
+  `aegis workflow status` and `aegis workflow resume --resume` read the store,
+  never the file, so a stale or tool-rewritten mirror cannot skip steps.
 - **An external normalizer is trusted input.** Tier C returns normalized
   JSON, so a hostile normalizer can invent assets and findings. It runs
   through the same runner, timeout, sandbox and limiter as a scanner, but its

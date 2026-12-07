@@ -102,23 +102,6 @@ fn files_named(root: &Path, name: &str) -> Vec<PathBuf> {
 }
 
 /// Path of the newest `workflow.json` written under the lab's run directory.
-fn workflow_state_path(lab: &Path) -> PathBuf {
-    let mut paths = Vec::new();
-    for entry in std::fs::read_dir(lab.join("data/runs")).expect("runs directory") {
-        let path = entry.expect("run entry").path().join("workflow.json");
-        if path.is_file() {
-            paths.push(path);
-        }
-    }
-    paths.sort();
-    paths.pop().expect("a workflow run recorded its state")
-}
-
-fn workflow_state(lab: &Path) -> String {
-    let path = workflow_state_path(lab);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
-
 #[test]
 fn engagement_create_writes_aewla_platform_and_language() {
     let lab = lab_dir("engagement-create");
@@ -488,11 +471,23 @@ fn workflow_resume_reuses_the_run_and_skips_finished_steps() {
     );
     assert_eq!(exit_code(&first), 0, "{}", stdout(&first));
 
-    // Model an interruption after the first step: the state file records it.
-    let state = workflow_state(&lab);
-    let finished = state.replace("\"tcp\": \"planned\"", "\"tcp\": \"succeeded\"");
-    assert_ne!(finished, state, "the run must record its steps: {state}");
-    std::fs::write(workflow_state_path(&lab), finished).expect("state");
+    // Model an interruption after the first step in the authoritative store.
+    // Editing `workflow.json` must no longer be enough: resume reads the store.
+    let store = aegis_db::Store::open(lab.join("data/aegis.redb")).expect("store");
+    let mut run = store
+        .list_workflow_runs()
+        .expect("runs")
+        .into_iter()
+        .next()
+        .expect("a workflow run");
+    assert!(
+        run.steps.contains_key("tcp"),
+        "the run must record its steps: {run:?}"
+    );
+    run.finished_at = None;
+    run.finish("tcp", aegis_core::StepState::Succeeded, None);
+    store.save_workflow_run(&run).expect("save interrupted run");
+    drop(store);
 
     let resumed = aegis(
         &lab,

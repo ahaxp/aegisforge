@@ -1871,8 +1871,9 @@ fn run_workflow_from(
         let state = state_from_run(&record);
         (base, state, record)
     } else if options.resume {
-        let (base, state) = find_interrupted_run(app, options.name, flow)?;
-        let record = workflow_run_from_state(&base, &state, flow);
+        let record = find_interrupted_run(&store, options.name)?;
+        let base = app.absolute(PathBuf::from(&record.directory));
+        let state = state_from_run(&record);
         (base, state, record)
     } else {
         let run_id = WorkflowRun::new_id();
@@ -2163,8 +2164,8 @@ fn run_workflow_from(
     Ok(if failed == 0 { EXIT_OK } else { EXIT_RUN })
 }
 
-/// Rebuilds the legacy JSON state from a persisted run, so resume reuses one
-/// loop instead of two implementations that could disagree.
+/// Rebuilds the loop state from the persisted run, so resume reuses one loop
+/// instead of two implementations that could disagree.
 fn state_from_run(record: &WorkflowRun) -> WorkflowState {
     let mut state = WorkflowState::new(&record.name, record.target.clone(), record.from_store);
     state.started_at = record.started_at;
@@ -2173,34 +2174,6 @@ fn state_from_run(record: &WorkflowRun) -> WorkflowState {
         state.mark(id, step.state);
     }
     state
-}
-
-/// Describes a legacy `workflow.json` run that predates the store record.
-fn workflow_run_from_state(base: &Path, state: &WorkflowState, flow: &Workflow) -> WorkflowRun {
-    let id = base
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(WorkflowRun::new_id);
-    let mut record = WorkflowRun::new(
-        id,
-        &state.name,
-        state.target.clone(),
-        state.from_store,
-        false,
-        base.display().to_string(),
-    );
-    record.started_at = state.started_at;
-    for (step_id, step_state) in &state.steps {
-        record.finish(step_id, *step_state, None);
-        if let Some(step) = record.steps.get_mut(step_id) {
-            step.attempts = step.attempts.max(1);
-        }
-    }
-    record.finished_at = state.finished_at;
-    for step in &flow.steps {
-        record.steps.entry(step.id.clone()).or_default();
-    }
-    record
 }
 
 /// Prints one persisted run with its step records.
@@ -2355,47 +2328,30 @@ fn retry_workflow(
     run_workflow_from(app, options, Some(run))
 }
 
-/// Finds the newest run of a workflow that did not finish, for `--resume`.
-fn find_interrupted_run(
-    app: &App,
-    name: &str,
-    flow: &Workflow,
-) -> Result<(PathBuf, WorkflowState), CliError> {
-    let mut latest: Option<(PathBuf, WorkflowState)> = None;
-    if let Ok(entries) = std::fs::read_dir(app.runs_dir()) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let state_path = path.join("workflow.json");
-            if !path.is_dir() || !state_path.is_file() {
-                continue;
-            }
-            let Ok(state) = WorkflowState::load(&state_path) else {
-                continue;
-            };
-            if state.name != name {
-                continue;
-            }
-            let newer = latest
-                .as_ref()
-                .map(|(_, current)| state.started_at > current.started_at)
-                .unwrap_or(true);
-            if newer {
-                latest = Some((path, state));
-            }
+/// Finds the newest unfinished run of a workflow, for `--resume`.
+///
+/// The store is authoritative. `workflow.json` next to the evidence is only a
+/// readable mirror: a crash can leave it stale, and a sandboxed tool can
+/// rewrite it, so resume never trusts it to decide which steps to skip.
+fn find_interrupted_run(store: &Store, name: &str) -> Result<WorkflowRun, CliError> {
+    let mut latest: Option<WorkflowRun> = None;
+    for run in store.list_workflow_runs()? {
+        if run.name != name || run.is_finished() {
+            continue;
+        }
+        let newer = latest
+            .as_ref()
+            .map(|current| run.updated_at > current.updated_at)
+            .unwrap_or(true);
+        if newer {
+            latest = Some(run);
         }
     }
-    let (path, state) = latest.ok_or_else(|| {
+    latest.ok_or_else(|| {
         CliError::Message(format!(
             "no interrupted run of workflow {name:?}; run it without --resume"
         ))
-    })?;
-    if state.all_succeeded(flow) {
-        return Err(CliError::Message(format!(
-            "workflow {name:?} is already complete at {}; run it without --resume",
-            path.display()
-        )));
-    }
-    Ok((path, state))
+    })
 }
 
 /// Collapses the runs of one step into the state resume looks at.
@@ -4042,5 +3998,30 @@ placeholders:
         let mut severities = Severity::ALL.to_vec();
         severities.reverse();
         assert_eq!(severities[0], Severity::Critical);
+    }
+
+    #[test]
+    fn resume_picks_the_newest_unfinished_run_from_the_store() {
+        let dir = std::env::temp_dir().join(aegis_core::model::new_id("aegis-resume-store"));
+        let store = Store::open(dir.join("aegis.redb")).expect("store");
+        let mut finished = WorkflowRun::new("done", "flow", None, false, false, "runs/done");
+        finished.mark_finished();
+        store.save_workflow_run(&finished).expect("save finished");
+        let mut unfinished = WorkflowRun::new("open", "flow", None, false, false, "runs/open");
+        unfinished.updated_at = Utc::now();
+        store
+            .save_workflow_run(&unfinished)
+            .expect("save unfinished");
+        let other = WorkflowRun::new("other", "different", None, false, false, "runs/other");
+        store.save_workflow_run(&other).expect("save other");
+
+        let found = find_interrupted_run(&store, "flow").expect("interrupted run");
+        assert_eq!(found.id, "open");
+        assert!(
+            find_interrupted_run(&store, "missing").is_err(),
+            "a workflow with no unfinished run must not resume a finished one"
+        );
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
