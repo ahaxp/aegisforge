@@ -2,6 +2,7 @@ id: gobuster
 binary: gobuster
 category: web
 phase: 2
+schema_version: 2
 name:
   en: "Gobuster — directory brute-forcing"
   pl: "Gobuster — zgadywanie katalogów"
@@ -18,6 +19,12 @@ profiles:
       en: "Directory mode, quiet, results written to a file."
       pl: "Tryb katalogów, cicho, wyniki do pliku."
     args: ["dir", "-u", "{target}", "-w", "{wordlist}", "-q", "-o", "{output}"]
+    parser:
+      kind: regex_lines
+      emits: asset
+      map:
+        pattern: '^\s*(?P<value>/\S+)\s+\(Status:\s*(?P<status>\d{3})\)'
+        value: value
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
@@ -26,6 +33,7 @@ output:
   format: text
 timeout_secs: 1800
 version_arg: "version"
+fixtures: ["testdata/gobuster/dirs.txt"]
 tags: [brute-force, content-discovery, wordlist]
 references:
   - https://github.com/OJ/gobuster

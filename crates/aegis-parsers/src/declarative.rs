@@ -465,8 +465,33 @@ fn field(record: &Record, name: &str) -> Option<String> {
     record.get(name).and_then(|value| non_empty(value.clone()))
 }
 
+/// Resolves a path a tool printed against the target it was run for.
+///
+/// Some tools (`gobuster` is one) print only the path they appended to the URL
+/// they were given. Recording `/admin` as an asset would lose the host, so the
+/// path is joined to the target the parser was given. A value that is already
+/// absolute, or that is not a path, is left alone.
+fn absolute_reported(value: &str, target: &str) -> Option<String> {
+    let value = value.trim();
+    let target = target.split(['?', '#']).next().unwrap_or_default().trim();
+    if value.is_empty() || target.is_empty() || !value.starts_with('/') {
+        return None;
+    }
+    if value.contains("://") {
+        return None;
+    }
+    let base = target.trim_end_matches('/');
+    let base = if base.contains("://") {
+        base.to_string()
+    } else {
+        format!("http://{base}")
+    };
+    Some(format!("{base}{value}"))
+}
+
 fn emit_http(record: &Record, context: &ParseContext, output: &mut ParseOutput) {
-    let url = field(record, "url");
+    let url =
+        field(record, "url").map(|url| absolute_reported(&url, &context.target).unwrap_or(url));
     let host = field(record, "host").or_else(|| url.as_deref().and_then(host_of_url));
     let Some(host) = host else {
         return;
@@ -540,7 +565,8 @@ fn emit_service(record: &Record, context: &ParseContext, output: &mut ParseOutpu
 }
 
 fn emit_asset(record: &Record, context: &ParseContext, output: &mut ParseOutput) {
-    let value = field(record, "value");
+    let value = field(record, "value")
+        .map(|value| absolute_reported(&value, &context.target).unwrap_or(value));
     let Some(value) = value else {
         return;
     };
@@ -750,6 +776,81 @@ mod tests {
         let output = parse_declarative(&parser, text, &context()).expect("parse");
         assert_eq!(output.services.len(), 2);
         assert_eq!(output.services[1].port, 443);
+    }
+
+    #[test]
+    fn a_reported_path_is_joined_to_the_target() {
+        let text =
+            "/admin                (Status: 301) [Size: 0]\n/login (Status: 200) [Size: 512]\n";
+        let parser = spec(
+            ParserKind::RegexLines,
+            EmitKind::Asset,
+            &[
+                (
+                    "pattern",
+                    r"^\s*(?P<value>/\S+)\s+\(Status:\s*(?P<status>\d{3})\)",
+                ),
+                ("value", "value"),
+            ],
+        );
+        let output = parse_declarative(
+            &parser,
+            text,
+            &ParseContext::new("gobuster", "http://10.10.11.24"),
+        )
+        .expect("parse");
+        let values: Vec<&str> = output
+            .assets
+            .iter()
+            .map(|asset| asset.value.as_str())
+            .collect();
+        assert_eq!(
+            values,
+            ["http://10.10.11.24/admin", "http://10.10.11.24/login"]
+        );
+        assert!(output
+            .assets
+            .iter()
+            .all(|asset| asset.kind == AssetKind::Url));
+    }
+
+    #[test]
+    fn a_reported_path_keeps_a_target_path_and_scheme() {
+        let parser = spec(
+            ParserKind::RegexLines,
+            EmitKind::Asset,
+            &[
+                ("pattern", r"^(?P<value>/\S+)\s+\(Status:"),
+                ("value", "value"),
+            ],
+        );
+        let text = "/admin (Status: 200)\n";
+        let output = parse_declarative(
+            &parser,
+            text,
+            &ParseContext::new("gobuster", "https://shop.lab.example/base/"),
+        )
+        .expect("parse");
+        assert_eq!(
+            output.assets[0].value,
+            "https://shop.lab.example/base/admin"
+        );
+
+        let bare = parse_declarative(
+            &parser,
+            text,
+            &ParseContext::new("gobuster", "shop.lab.example"),
+        )
+        .expect("parse");
+        assert_eq!(bare.assets[0].value, "http://shop.lab.example/admin");
+    }
+
+    #[test]
+    fn an_absolute_reported_url_is_left_alone() {
+        let parser = spec(ParserKind::Jsonl, EmitKind::Asset, &[("value", "$.url")]);
+        let text = r#"{"url":"https://example.com/admin"}"#;
+        let output = parse_declarative(&parser, text, &context()).expect("parse");
+        assert_eq!(output.assets[0].value, "https://example.com/admin");
     }
 
     #[test]
