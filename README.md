@@ -98,7 +98,7 @@ cargo build --release
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis report --lang pl-en --format html --out reports/engagement.html
 ./target/release/aegis report --format sarif --out reports/findings.sarif
-./target/release/aegis tui
+./target/release/aegis tui                    # dashboard; bare `aegis` opens it too
 ```
 
 A first run looks like this:
@@ -110,6 +110,21 @@ DENY  10.10.0.5 — outside of the engagement scope (no matching CIDR or domain)
 $ aegis run nmap --profile top1000 --target 192.0.2.10 --dry-run
 PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
 ```
+
+## Terminal dashboard
+
+`aegis` on its own opens the workbench: a neon welcome card with the banner,
+the engagement and its scope state, then the dashboard.
+
+- `q`/`Esc` quits, `←`/`→`/`Tab` switches tabs, `↑`/`↓` (or `j`/`k`) moves the
+  selection, `Home`/`End` jumps to the first/last row, `l` toggles Polish and
+  English, `r` reloads the store snapshot.
+- The greeting draws the banner over a code rain with a short boot bar; any key
+  or the two-second timer goes straight to the workbench.
+- The findings tab keeps the selected finding in a details panel (severity,
+  target, tool, description, evidence).
+- The dashboard is read-only: it renders runs, findings, severity totals and the
+  newest runs, and never starts a tool. `aegis run` stays the way to scan.
 
 ## How a run works
 

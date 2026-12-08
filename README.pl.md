@@ -96,7 +96,7 @@ cargo build --release
 ./target/release/aegis report --format md --out reports/engagement.md
 ./target/release/aegis report --lang pl-en --format html --out reports/engagement.html
 ./target/release/aegis report --format sarif --out reports/findings.sarif
-./target/release/aegis tui
+./target/release/aegis tui                    # dashboard; samo `aegis` też go otwiera
 ```
 
 Przykładowy przebieg:
@@ -108,6 +108,22 @@ DENY  10.10.0.5 — poza zakresem zaangażowania (brak pasującego CIDR lub dome
 $ aegis run nmap --profile top1000 --target 192.0.2.10 --dry-run
 PLAN  nmap -sT -sV --top-ports 1000 -oX data/runs/.../nmap.xml 192.0.2.10
 ```
+
+## Pulpit w terminalu
+
+Samo `aegis` otwiera warsztat: neonową kartę powitania z bannerem, nazwą
+zaangażowania i stanem zakresu, a potem pulpit.
+
+- `q`/`Esc` wychodzi, `←`/`→`/`Tab` przełącza zakładki, `↑`/`↓` (albo `j`/`k`)
+  przesuwa wybór, `Home`/`End` skacze do pierwszego/ostatniego wiersza, `l`
+  zmienia język PL/EN, `r` odświeża stan bazy.
+- Przywitanie rysuje banner na deszczu znaków z krótkim paskiem bootowania;
+  dowolny klawisz albo dwie sekundy i jesteś w warsztacie.
+- Zakładka znalezisk trzyma wybrany wpis w panelu szczegółów (waga, cel,
+  narzędzie, opis, dowód).
+- Pulpit jest tylko do odczytu: pokazuje przebiegi, znaleziska, sumy wg
+  wagi i ostatnie przebiegi, ale nie uruchamia narzędzi. Skanowanie nadal robi
+  `aegis run`.
 
 ## Jak wygląda przebieg
 

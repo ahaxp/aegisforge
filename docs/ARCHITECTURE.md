@@ -178,8 +178,8 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
 7. The declared parser normalizes the output; assets are deduplicated by
    `kind:value`, services and findings are appended, and the run's final status
    is persisted.
-8. `aegis report` renders the store snapshot; `aegis tui` shows the same data
-   interactively.
+8. `aegis report` renders the store snapshot; `aegis tui` — and bare `aegis`,
+   which defaults to it — shows the same data interactively.
 
 ## Storage
 

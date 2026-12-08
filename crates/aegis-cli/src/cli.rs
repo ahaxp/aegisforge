@@ -21,8 +21,9 @@ pub struct Cli {
     /// Interface and report language: pl, en or pl-en (overrides aegis.toml).
     #[arg(long, global = true, value_name = "LANG")]
     pub lang: Option<String>,
+    /// Omitted entirely, `aegis` opens the terminal dashboard (`aegis tui`).
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 /// Top-level commands.
@@ -74,7 +75,8 @@ pub enum Command {
         #[command(subcommand)]
         command: ResultsCommand,
     },
-    /// Opens the interactive terminal dashboard.
+    /// Opens the interactive terminal dashboard; also the default when no
+    /// command is given.
     Tui,
 }
 
@@ -409,4 +411,28 @@ pub struct ReportArgs {
     /// Output path; defaults to reports/engagement-<timestamp>.<ext>.
     #[arg(long)]
     pub out: Option<PathBuf>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bare_aegis_parses_without_a_command() {
+        let cli = Cli::try_parse_from(["aegis"]).expect("bare aegis parses");
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn explicit_tui_still_parses() {
+        let cli = Cli::try_parse_from(["aegis", "tui"]).expect("subcommand parses");
+        assert!(matches!(cli.command, Some(Command::Tui)));
+    }
+
+    #[test]
+    fn global_flags_work_without_a_command() {
+        let cli = Cli::try_parse_from(["aegis", "--lang", "pl"]).expect("flags parse");
+        assert!(cli.command.is_none());
+        assert_eq!(cli.lang.as_deref(), Some("pl"));
+    }
 }

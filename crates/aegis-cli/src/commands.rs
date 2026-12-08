@@ -71,22 +71,25 @@ const DEMO_MANIFEST: &str = include_str!("../../../manifests/tools/02_network_di
 /// Routes a parsed command line to its implementation.
 pub fn dispatch(cli: Cli) -> Result<ExitCode, CliError> {
     let app = App::load(cli.config, cli.lang)?;
+    // Bare `aegis` opens the workbench: the welcome screen, then the
+    // dashboard. `aegis tui` is the same dashboard without the greeting.
     let code = match cli.command {
-        Command::Init(args) => init(&app, args)?,
-        Command::Engagement { command } => engagement(&app, command)?,
-        Command::Doctor => doctor(&app)?,
-        Command::Audit { command } => audit(&app, command)?,
-        Command::Scope { command } => scope(&app, command)?,
-        Command::Tools { command } => tools(&app, command)?,
-        Command::Run(args) => run(&app, args)?,
-        Command::Targets(args) => targets(&app, args)?,
-        Command::Seed(args) => seed(&app, args)?,
-        Command::Workflow { command } => workflow(&app, command)?,
-        Command::Pcap(args) => pcap(&app, args)?,
-        Command::Report(args) => report(&app, args)?,
-        Command::Stats => stats(&app)?,
-        Command::Results { command } => results(&app, command)?,
-        Command::Tui => tui::run(&app)?,
+        None => tui::run(&app, true)?,
+        Some(Command::Tui) => tui::run(&app, false)?,
+        Some(Command::Init(args)) => init(&app, args)?,
+        Some(Command::Engagement { command }) => engagement(&app, command)?,
+        Some(Command::Doctor) => doctor(&app)?,
+        Some(Command::Audit { command }) => audit(&app, command)?,
+        Some(Command::Scope { command }) => scope(&app, command)?,
+        Some(Command::Tools { command }) => tools(&app, command)?,
+        Some(Command::Run(args)) => run(&app, args)?,
+        Some(Command::Targets(args)) => targets(&app, args)?,
+        Some(Command::Seed(args)) => seed(&app, args)?,
+        Some(Command::Workflow { command }) => workflow(&app, command)?,
+        Some(Command::Pcap(args)) => pcap(&app, args)?,
+        Some(Command::Report(args)) => report(&app, args)?,
+        Some(Command::Stats) => stats(&app)?,
+        Some(Command::Results { command }) => results(&app, command)?,
     };
     Ok(ExitCode::from(code))
 }

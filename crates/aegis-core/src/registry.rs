@@ -566,6 +566,11 @@ pub struct ToolProfile {
     /// Fixed argument template with `{placeholder}` slots.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Feed the authorized target, or every record of a page, to the process
+    /// on stdin. For tools such as hakrawler that read their URL from stdin and
+    /// have no target argument; the scope guard still authorizes each line.
+    #[serde(default)]
+    pub stdin_target: bool,
     /// Optional timeout override for this profile only.
     #[serde(default, alias = "timeout_s")]
     pub timeout_secs: Option<u64>,
