@@ -1,0 +1,7 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+asset domain mail.example.com
+asset domain staging.example.com
+asset domain vpn.example.com

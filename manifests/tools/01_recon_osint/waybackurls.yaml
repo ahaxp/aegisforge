@@ -2,6 +2,7 @@ id: waybackurls
 binary: waybackurls
 category: recon-osint
 phase: 1
+schema_version: 2
 name:
   en: "waybackurls — archived URLs from the Wayback Machine"
   pl: "waybackurls — zarchiwizowane adresy z Wayback Machine"
@@ -14,6 +15,13 @@ profiles:
   urls:
     description: { en: "Every URL the Wayback Machine remembers.", pl: "Każdy adres, który pamięta Wayback Machine." }
     args: ["{target}"]
+    parser:
+      kind: regex_lines
+      emits: asset
+      map:
+        pattern: '^(?P<value>https?://\S+)$'
+        value: value
 placeholders:
   target: { kind: scope_target, required: true }
 timeout_secs: 300
+fixtures: ["testdata/waybackurls/basic.txt"]

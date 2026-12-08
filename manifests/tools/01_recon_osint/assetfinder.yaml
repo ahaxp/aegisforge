@@ -2,6 +2,7 @@ id: assetfinder
 binary: assetfinder
 category: recon-osint
 phase: 1
+schema_version: 2
 name:
   en: "assetfinder — passive subdomain discovery"
   pl: "assetfinder — pasywne odkrywanie subdomen"
@@ -14,6 +15,13 @@ profiles:
   subs:
     description: { en: "Subdomains only, without the apex domain.", pl: "Same subdomeny, bez domeny głównej." }
     args: ["--subs-only", "{target}"]
+    parser:
+      kind: regex_lines
+      emits: asset
+      map:
+        pattern: '^(?P<value>[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]{2,})$'
+        value: value
 placeholders:
   target: { kind: scope_target, required: true }
 timeout_secs: 300
+fixtures: ["testdata/assetfinder/basic.txt"]

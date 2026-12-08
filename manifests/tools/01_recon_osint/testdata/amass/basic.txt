@@ -1,0 +1,3 @@
+dev.example.com
+staging.example.com
+internal.example.com

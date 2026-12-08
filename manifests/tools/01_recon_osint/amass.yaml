@@ -2,6 +2,7 @@ id: amass
 binary: amass
 category: recon-osint
 phase: 1
+schema_version: 2
 name:
   en: "Amass — attack-surface mapping"
   pl: "Amass — mapowanie powierzchni ataku"
@@ -18,12 +19,19 @@ profiles:
       en: "Passive enumeration of one domain into a text file."
       pl: "Pasywna enumeracja jednej domeny do pliku tekstowego."
     args: ["enum", "-d", "{target}", "-o", "{output}"]
+    parser:
+      kind: regex_lines
+      emits: asset
+      map:
+        pattern: '^(?P<value>[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z0-9-]{2,})$'
+        value: value
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
 output:
   format: text
 timeout_secs: 1800
+fixtures: ["testdata/amass/basic.txt"]
 version_arg: "-version"
 tags: [dns, subdomains, osint]
 references:

@@ -1,0 +1,3 @@
+mail.example.com
+vpn.example.com
+staging.example.com

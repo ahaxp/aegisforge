@@ -1,0 +1,3 @@
+https://example.com/login?next=/home
+https://example.com/admin
+https://api.example.com/v1/users?id=1

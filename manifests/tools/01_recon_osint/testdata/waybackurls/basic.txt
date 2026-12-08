@@ -1,0 +1,3 @@
+https://example.com/old
+http://example.com/legacy
+https://example.com/archive/2020

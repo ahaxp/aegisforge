@@ -2,6 +2,7 @@ id: dirb
 binary: dirb
 category: web
 phase: 2
+schema_version: 2
 name:
   en: "DIRB — classic web content scanner"
   pl: "DIRB — klasyczny skaner zawartości web"
@@ -14,7 +15,14 @@ profiles:
   quiet:
     description: { en: "Silent, non-recursive scan with a wordlist.", pl: "Cichy, nierekurencyjny skan z listą słów." }
     args: ["{target}", "{wordlist}", "-S", "-r"]
+    parser:
+      kind: regex_lines
+      emits: asset
+      map:
+        pattern: '^\s*(?:\+|==>)\s+(?:DIRECTORY:\s+)?(?P<value>https?://\S+)'
+        value: value
 placeholders:
   target: { kind: scope_target, required: true }
   wordlist: { kind: wordlist, required: true }
 timeout_secs: 1800
+fixtures: ["testdata/dirb/basic.txt"]

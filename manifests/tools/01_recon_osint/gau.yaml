@@ -2,6 +2,7 @@ id: gau
 binary: gau
 category: recon-osint
 phase: 1
+schema_version: 2
 name:
   en: "gau — URLs from public archives"
   pl: "gau — adresy URL z publicznych archiwów"
@@ -18,11 +19,18 @@ profiles:
       en: "Known URLs printed to stdout."
       pl: "Znane adresy URL wypisane na stdout."
     args: ["{target}"]
+    parser:
+      kind: regex_lines
+      emits: asset
+      map:
+        pattern: '^(?P<value>https?://\S+)$'
+        value: value
 placeholders:
   target: { kind: scope_target, required: true }
 output:
   format: text
 timeout_secs: 600
+fixtures: ["testdata/gau/basic.txt"]
 tags: [osint, urls, passive]
 references:
   - https://github.com/lc/gau
