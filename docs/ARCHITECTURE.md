@@ -108,7 +108,9 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    runner terminates the whole child process group — SIGTERM followed by
    SIGKILL on Unix, `taskkill /T` followed by `/T /F` on Windows — and reaps
    the direct child so no scan is left running. stdout/stderr are drained on
-   separate threads and capped at 64 MiB per stream.
+   separate threads and capped at 64 MiB per stream; after the child exits the
+   readers get a bounded grace period, so a descendant that inherited a pipe
+   cannot hang the run.
 9. **Explicit binary allow-list.** `allow_binaries` in `aegis.toml` is enforced
    before rendering: when the list is non-empty, a manifest whose binary is not
    listed is refused and recorded as blocked. Entries must be bare names, so a

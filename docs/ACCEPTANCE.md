@@ -204,6 +204,7 @@ reading the whole tree.
 | Hash-chained audit log and tamper detection | `audit::tests::editing_a_record_breaks_the_chain`, `an_unchained_line_appended_after_the_chain_is_a_break`, `a_record_with_partial_chain_fields_is_a_break`, `aegis-cli/tests/audit_chain.rs` |
 | Declared privileges and advisory probe | `registry::tests::declared_privileges_round_trip_and_duplicates_are_rejected`, the `Privileges` section of `aegis doctor` |
 | Whole process tree terminated on timeout/interrupt | `runner::tests::timeout_kills_the_whole_process_group` (Unix) |
+| A descendant holding an inherited pipe cannot hang a finished run | `runner::tests::a_descendant_holding_the_pipe_does_not_hang_the_run` (Unix) |
 | Evidence and reports redact credentials | `redact::tests::*`, `aegis-report` `reports_redact_credentials_in_evidence`, `registry::tests::literal_credentials_are_rejected_before_a_run`, `scope::tests::sanitizing_removes_credentials_even_from_a_refused_target` |
 | Optional bubblewrap sandbox builds a correct argument vector | `runner::tests::bubblewrap_wraps_the_original_plan` (Linux), `bubblewrap_is_refused_outside_linux` |
 

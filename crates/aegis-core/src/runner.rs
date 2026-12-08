@@ -11,7 +11,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,13 @@ const MAX_ARGS_BYTES: usize = 30_000;
 /// Bytes kept from stdout and stderr; the rest is read and discarded so the
 /// child never blocks on a full pipe.
 const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
+/// How long to wait for stdout/stderr to reach EOF after the child exits.
+///
+/// A tool can leave a descendant holding an inherited pipe open. The direct
+/// child is gone, so the run is over; waiting forever would turn it into a
+/// hang. The child's own output was drained concurrently while it ran, so a
+/// short grace is enough to collect what is left in the pipe buffer.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// Grace period between the polite termination request and a hard kill.
 #[cfg(unix)]
 const TERM_GRACE: Duration = Duration::from_secs(1);
@@ -244,14 +251,13 @@ fn run_impl(
 
     let stdout_capture = Capture::default();
     let stderr_capture = Capture::default();
-    let stdout_reader = child
-        .stdout
-        .take()
-        .map(|stream| drain(stream, stdout_capture.clone()));
-    let stderr_reader = child
-        .stderr
-        .take()
-        .map(|stream| drain(stream, stderr_capture.clone()));
+    let mut readers = Vec::new();
+    if let Some(stream) = child.stdout.take() {
+        readers.push(drain(stream, stdout_capture.clone()));
+    }
+    if let Some(stream) = child.stderr.take() {
+        readers.push(drain(stream, stderr_capture.clone()));
+    }
 
     let mut timed_out = false;
     let mut interrupted = false;
@@ -280,19 +286,9 @@ fn run_impl(
         thread::sleep(Duration::from_millis(20));
     };
 
-    if interrupted {
-        // A descendant of the killed child may still hold the pipe open;
-        // keep the bytes captured so far instead of blocking on EOF.
-        drop(stdout_reader);
-        drop(stderr_reader);
-    } else {
-        if let Some(handle) = stdout_reader {
-            let _ = handle.join();
-        }
-        if let Some(handle) = stderr_reader {
-            let _ = handle.join();
-        }
-    }
+    // The child is reaped (or its tree was killed); collect what the pipes
+    // hold, but never wait forever for a descendant that inherited them.
+    drain_with_grace(readers);
     let stdout = stdout_capture.snapshot();
     let stderr = stderr_capture.snapshot();
     let exit_code = exit_status.and_then(|status| status.code());
@@ -510,6 +506,25 @@ fn drain(stream: impl Read + Send + 'static, capture: Capture) -> thread::JoinHa
     thread::spawn(move || drain_into(stream, MAX_CAPTURE_BYTES, &capture))
 }
 
+/// Joins the drain threads, but only for [`DRAIN_GRACE`].
+///
+/// The watcher owns the handles, so a pipe held open by a surviving
+/// descendant is detached instead of blocking the caller. The captured bytes
+/// remain readable while the threads are still alive.
+fn drain_with_grace(readers: Vec<thread::JoinHandle<()>>) {
+    if readers.is_empty() {
+        return;
+    }
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+        for reader in readers {
+            let _ = reader.join();
+        }
+        let _ = done_tx.send(());
+    });
+    let _ = done_rx.recv_timeout(DRAIN_GRACE);
+}
+
 #[cfg(test)]
 fn drain_limited(stream: impl Read, limit: usize) -> Vec<u8> {
     let capture = Capture::default();
@@ -651,6 +666,20 @@ mod tests {
         let outcome = run(&shell("echo aegis"), Duration::from_secs(30)).expect("run");
         assert!(outcome.succeeded(), "exit: {:?}", outcome.exit_code);
         assert!(outcome.stdout_text().contains("aegis"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_descendant_holding_the_pipe_does_not_hang_the_run() {
+        let started = Instant::now();
+        let outcome = run(&shell("sleep 5 & echo done"), Duration::from_secs(30)).expect("run");
+        assert!(outcome.succeeded(), "exit: {:?}", outcome.exit_code);
+        assert!(outcome.stdout_text().contains("done"));
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "waited for a descendant to close the pipe: {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
