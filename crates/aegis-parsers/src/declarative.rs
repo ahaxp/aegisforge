@@ -474,7 +474,11 @@ fn field(record: &Record, name: &str) -> Option<String> {
 fn absolute_reported(value: &str, target: &str) -> Option<String> {
     let value = value.trim();
     let target = target.split(['?', '#']).next().unwrap_or_default().trim();
-    if value.is_empty() || target.is_empty() || !value.starts_with('/') {
+    if value.is_empty()
+        || target.is_empty()
+        || target.chars().any(char::is_whitespace)
+        || !value.starts_with('/')
+    {
         return None;
     }
     if value.contains("://") {
@@ -851,6 +855,25 @@ mod tests {
         let text = r#"{"url":"https://example.com/admin"}"#;
         let output = parse_declarative(&parser, text, &context()).expect("parse");
         assert_eq!(output.assets[0].value, "https://example.com/admin");
+    }
+
+    #[test]
+    fn a_page_label_is_not_used_as_a_base_url() {
+        let parser = spec(
+            ParserKind::RegexLines,
+            EmitKind::Asset,
+            &[
+                ("pattern", r"^(?P<value>/\S+)\s+\(Status:"),
+                ("value", "value"),
+            ],
+        );
+        let output = parse_declarative(
+            &parser,
+            "/admin (Status: 200)\n",
+            &ParseContext::new("gobuster", "page of 2 targets"),
+        )
+        .expect("parse");
+        assert!(output.is_empty());
     }
 
     #[test]
