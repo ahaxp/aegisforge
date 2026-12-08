@@ -2,6 +2,7 @@ id: gospider
 binary: gospider
 category: web
 phase: 2
+schema_version: 2
 name:
   en: "gospider — fast web spider"
   pl: "gospider — szybki spider stron"
@@ -12,8 +13,18 @@ risk_level: low
 requires_scope: true
 profiles:
   crawl:
-    description: { en: "Depth two, five concurrent workers.", pl: "Głębokość dwa, pięć równoległych wątków." }
-    args: ["-s", "{target}", "-c", "5", "-d", "2"]
+    description: { en: "Depth two, five concurrent workers, JSON output.", pl: "Głębokość dwa, pięć równoległych wątków, wynik JSON." }
+    args: ["-s", "{target}", "-c", "5", "-d", "2", "--json"]
+    parser:
+      kind: jsonl
+      emits: asset
+      map:
+        value: "$.output"
 placeholders:
   target: { kind: scope_target, required: true }
+# gospider follows redirects unless told not to; a redirect can leave the
+# authorized scope after the guard has passed.
+follow_redirects: false
+no_redirect_args: ["--no-redirect"]
 timeout_secs: 600
+fixtures: ["testdata/gospider/basic.jsonl"]

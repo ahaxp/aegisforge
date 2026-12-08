@@ -1,0 +1,2 @@
+{"timestamp":"2026-01-01T00:00:00Z","request":{"method":"GET","endpoint":"https://example.com/","raw":"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"},"response":{"status_code":200,"headers":{"content_type":"text/html"},"body":"<html></html>"}}
+{"timestamp":"2026-01-01T00:00:01Z","request":{"method":"GET","endpoint":"https://example.com/about","raw":"GET /about HTTP/1.1\r\nHost: example.com\r\n\r\n"},"response":{"status_code":200,"headers":{"content_type":"text/html"},"body":"<html>about</html>"}}

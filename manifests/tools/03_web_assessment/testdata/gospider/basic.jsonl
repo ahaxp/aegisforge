@@ -1,0 +1,2 @@
+{"input":"https://example.com","source":"href","type":"url","output":"https://example.com/about","status":200,"length":1234}
+{"input":"https://example.com","source":"script","type":"url","output":"https://example.com/app.js","status":200,"length":512}

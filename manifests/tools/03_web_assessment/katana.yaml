@@ -2,6 +2,7 @@ id: katana
 binary: katana
 category: web
 phase: 2
+schema_version: 2
 name:
   en: "Katana — web crawler"
   pl: "Katana — crawler WWW"
@@ -17,12 +18,22 @@ profiles:
       en: "Headless-safe default crawl with a JSONL result file."
       pl: "Domyślne crawl bez trybu headless, wynik JSONL."
     args: ["-u", "{target}", "-silent", "-jsonl", "-o", "{output}"]
+    parser:
+      kind: jsonl
+      emits: asset
+      map:
+        value: "$.request.endpoint"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
 output:
   format: text
+# katana follows redirects unless told not to; a redirect can leave the
+# authorized scope after the guard has passed.
+follow_redirects: false
+no_redirect_args: ["-dr"]
 timeout_secs: 1800
+fixtures: ["testdata/katana/basic.jsonl"]
 version_arg: "-version"
 tags: [crawl, http, endpoints]
 references:
