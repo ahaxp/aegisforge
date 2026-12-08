@@ -2,6 +2,7 @@ id: feroxbuster
 binary: feroxbuster
 category: web
 phase: 2
+schema_version: 2
 name:
   en: "feroxbuster — recursive content discovery"
   pl: "feroxbuster — rekurencyjne odkrywanie zasobów"
@@ -19,6 +20,11 @@ profiles:
       pl: "Cichy skan rekurencyjny bez plików stanu."
     args:
       ["-u", "{target}", "-w", "{wordlist}", "-q", "--json", "-o", "{output}", "--no-state"]
+    parser:
+      kind: jsonl
+      emits: asset
+      map:
+        value: "$.url"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
@@ -26,6 +32,7 @@ placeholders:
 output:
   format: text
 timeout_secs: 1800
+fixtures: ["testdata/feroxbuster/basic.jsonl"]
 tags: [brute-force, content-discovery, wordlist]
 references:
   - https://github.com/epi052/feroxbuster

@@ -1,0 +1,28 @@
+{
+  "banner": {
+    "description": "WordPress Security Scanner",
+    "version": "3.8.27"
+  },
+  "interesting_findings": [
+    {
+      "url": "https://example.com/xmlrpc.php",
+      "to_s": "XML-RPC seems to be enabled",
+      "type": "xmlrpc",
+      "found_by": "XML-RPC Interface",
+      "confidence": 100,
+      "confirmed_by": {},
+      "references": {},
+      "interesting_entries": []
+    },
+    {
+      "url": "https://example.com/readme.html",
+      "to_s": "WordPress readme.html found",
+      "type": "readme",
+      "found_by": "Readme File",
+      "confidence": 100,
+      "confirmed_by": {},
+      "references": {},
+      "interesting_entries": []
+    }
+  ]
+}

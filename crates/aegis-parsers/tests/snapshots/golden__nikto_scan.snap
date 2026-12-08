@@ -1,0 +1,6 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+finding info Directory indexing found. @ 192.0.2.10
+finding info The anti-clickjacking X-Frame-Options header is not present. @ 192.0.2.10

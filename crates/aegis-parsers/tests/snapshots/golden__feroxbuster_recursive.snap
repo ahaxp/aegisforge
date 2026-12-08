@@ -1,0 +1,6 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+asset url http://192.0.2.10/admin
+asset url http://192.0.2.10/login

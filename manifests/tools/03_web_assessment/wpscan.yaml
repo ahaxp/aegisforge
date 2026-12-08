@@ -2,6 +2,7 @@ id: wpscan
 binary: wpscan
 category: web
 phase: 2
+schema_version: 2
 name:
   en: "WPScan — WordPress enumeration"
   pl: "WPScan — enumeracja WordPressa"
@@ -18,12 +19,21 @@ profiles:
       en: "Banner-free enumeration with a JSON report."
       pl: "Enumeracja bez bannera z raportem JSON."
     args: ["--url", "{target}", "--format", "json", "--output", "{output}", "--no-banner"]
+    parser:
+      kind: json
+      emits: finding
+      map:
+        record: "$.interesting_findings"
+        title: "$.to_s"
+        description: "$.type"
+        evidence: "$.url"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
 output:
   format: text
 timeout_secs: 1800
+fixtures: ["testdata/wpscan/basic.json"]
 tags: [wordpress, cms, enumeration]
 references:
   - https://github.com/wpscanteam/wpscan

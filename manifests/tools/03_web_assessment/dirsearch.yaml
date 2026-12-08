@@ -2,6 +2,7 @@ id: dirsearch
 binary: dirsearch
 category: web
 phase: 2
+schema_version: 2
 name:
   en: "dirsearch — web path brute force"
   pl: "dirsearch — brute force ścieżek web"
@@ -11,11 +12,18 @@ description:
 risk_level: low
 requires_scope: true
 profiles:
-  plain:
-    description: { en: "Default wordlist, plain-text report.", pl: "Domyślna lista słów, raport tekstowy." }
-    args: ["-u", "{target}", "-q", "-o", "{output}", "--format=plain"]
+  json:
+    description: { en: "Default wordlist, JSON report.", pl: "Domyślna lista słów, raport JSON." }
+    args: ["-u", "{target}", "-q", "-o", "{output}", "--format=json"]
+    parser:
+      kind: json
+      emits: asset
+      map:
+        record: "$.results"
+        value: "$.url"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
 output: { format: text }
 timeout_secs: 1800
+fixtures: ["testdata/dirsearch/basic.json"]

@@ -1,0 +1,2 @@
+{"type":"response","url":"http://192.0.2.10/admin","original_url":"http://example.com/admin","path":"/admin","wildcard":false,"status":301,"method":"GET","content_length":0,"line_count":0,"word_count":0}
+{"type":"response","url":"http://192.0.2.10/login","original_url":"http://example.com/login","path":"/login","wildcard":false,"status":200,"method":"GET","content_length":1234,"line_count":42,"word_count":180}

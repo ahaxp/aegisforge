@@ -1,0 +1,6 @@
+---
+source: crates/aegis-parsers/tests/golden.rs
+expression: render(&output)
+---
+finding info WordPress readme.html found @ 192.0.2.10
+finding info XML-RPC seems to be enabled @ 192.0.2.10

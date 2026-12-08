@@ -1,0 +1,22 @@
+{
+  "info": {
+    "args": "dirsearch -u https://example.com --format=json",
+    "time": "2026-01-01 00:00:00"
+  },
+  "results": [
+    {
+      "url": "https://example.com/admin",
+      "status": 301,
+      "contentLength": 0,
+      "contentType": "text/html",
+      "redirect": "https://example.com/admin/"
+    },
+    {
+      "url": "https://example.com/login",
+      "status": 200,
+      "contentLength": 1234,
+      "contentType": "text/html",
+      "redirect": null
+    }
+  ]
+}

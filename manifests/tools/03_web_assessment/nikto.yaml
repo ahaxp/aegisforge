@@ -2,6 +2,7 @@ id: nikto
 binary: nikto
 category: web
 phase: 3
+schema_version: 2
 name:
   en: "Nikto — web server scanner"
   pl: "Nikto — skaner serwera WWW"
@@ -15,15 +16,24 @@ default_profile: scan
 profiles:
   scan:
     description:
-      en: "Default tuning with a plain-text report."
-      pl: "Domyślne ustawienia z raportem tekstowym."
-    args: ["-h", "{target}", "-nointeractive", "-o", "{output}", "-Format", "txt"]
+      en: "Default tuning with a JSON report."
+      pl: "Domyślne ustawienia z raportem JSON."
+    args: ["-h", "{target}", "-nointeractive", "-o", "{output}", "-Format", "json"]
+    parser:
+      kind: json
+      emits: finding
+      map:
+        record: "$.vulnerabilities"
+        title: "$.msg"
+        evidence: "$.url"
+        references: "$.references"
 placeholders:
   target: { kind: scope_target, required: true }
   output: { kind: output_path, required: true }
 output:
   format: text
 timeout_secs: 1800
+fixtures: ["testdata/nikto/basic.json"]
 version_arg: "-Version"
 tags: [http, misconfiguration]
 references:
