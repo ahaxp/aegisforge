@@ -147,6 +147,16 @@ const CATALOG: &[Entry] = &[
         "Lab-safe mode refuses high-risk profiles.",
     ),
     (
+        "run.no_normalizer",
+        "Narzędzie nie ma normalizatora — surowy wynik zapisano w pliku.",
+        "This tool has no normalizer — the raw output was kept.",
+    ),
+    (
+        "run.no_records",
+        "Narzędzie coś wypisało, ale normalizator nie zapisał żadnych rekordów.",
+        "The tool produced output, but the normalizer recorded nothing.",
+    ),
+    (
         "run.not_allowed",
         "Program spoza listy allow_binaries — proces nie został uruchomiony.",
         "Binary not in allow_binaries — no process was started.",

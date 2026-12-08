@@ -928,6 +928,9 @@ struct Executed {
     run: ToolRun,
     parsed: ParseOutput,
     output_path: Option<PathBuf>,
+    /// i18n key for a note about normalization, when the tool produced output
+    /// that did not become records.
+    notice: Option<&'static str>,
 }
 
 /// How one run of a profile is requested.
@@ -1126,6 +1129,7 @@ impl Execution<'_> {
             run,
             parsed: ParseOutput::default(),
             output_path: None,
+            notice: None,
         })
     }
 
@@ -1193,6 +1197,7 @@ impl Execution<'_> {
                 run,
                 parsed: ParseOutput::default(),
                 output_path: None,
+                notice: None,
             });
         }
 
@@ -1326,6 +1331,7 @@ impl Execution<'_> {
                     run,
                     parsed: ParseOutput::default(),
                     output_path,
+                    notice: None,
                 });
             }
             Err(error) => return Err(error.into()),
@@ -1346,6 +1352,7 @@ impl Execution<'_> {
                 run,
                 parsed: ParseOutput::default(),
                 output_path,
+                notice: None,
             });
         }
 
@@ -1375,6 +1382,7 @@ impl Execution<'_> {
                     run,
                     parsed: ParseOutput::default(),
                     output_path,
+                    notice: None,
                 });
             }
         };
@@ -1424,8 +1432,18 @@ impl Execution<'_> {
         }
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let has_parser = profile.parser.is_some() || manifest.output.is_some();
+        let normalizes = profile.parser.is_some()
+            || manifest
+                .output
+                .as_ref()
+                .is_some_and(|spec| spec.format != OutputFormat::Text);
+        let has_text = !text.trim().is_empty();
+        let mut notice = None;
+        if has_text && !normalizes {
+            notice = Some("run.no_normalizer");
+        }
         if has_parser {
-            if !text.trim().is_empty() {
+            if has_text {
                 let normalizer = SandboxedNormalizer {
                     sandbox: self.config.sandbox,
                     writable: writable.to_vec(),
@@ -1440,9 +1458,15 @@ impl Execution<'_> {
                     &text,
                     &ParseContext::new(manifest.id.clone(), run.target.clone()),
                 ) {
-                    Ok(result) => parsed = result,
+                    Ok(result) => {
+                        parsed = result;
+                        if normalizes && parsed.is_empty() {
+                            notice = Some("run.no_records");
+                        }
+                    }
                     Err(parse_error) => {
                         run.error = Some(format!("parse failed: {parse_error}"));
+                        notice = None;
                     }
                 }
             }
@@ -1519,6 +1543,7 @@ impl Execution<'_> {
             run,
             parsed,
             output_path,
+            notice,
         })
     }
 }
@@ -3427,6 +3452,9 @@ fn print_execution(app: &App, executed: &Executed) {
             }
             let (assets, services, findings) = executed.parsed.counts();
             println!("  assets {assets} · services {services} · findings {findings}");
+            if let Some(key) = executed.notice {
+                println!("  {} {}", style::warn(), app.t(key));
+            }
         }
     }
     if let Some(path) = &executed.output_path {
