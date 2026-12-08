@@ -635,6 +635,14 @@
           ],
           "description": "Bilingual description shown by `tools list` and `tools show`."
         },
+        "host_header_args": {
+          "default": [],
+          "description": "Arguments that restore a virtual host's `Host` header when a named target is pinned to its address, for example `[\"-H\", \"Host: {target_hostport}\"]`. They may use only `{target_host}` and `{target_hostport}`, and are appended only for `pinned` targets that carry a name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "parser": {
           "anyOf": [
             {

@@ -281,6 +281,18 @@ impl AuthorizedTarget {
         self.kind
     }
 
+    /// Whether the target names a host rather than an address.
+    ///
+    /// A pinned name is rendered as an address, so an HTTP tool needs the name
+    /// separately to keep a virtual host's `Host` header.
+    pub fn is_named(&self) -> bool {
+        match self.kind {
+            TargetKind::Domain => true,
+            TargetKind::Url => self.host.parse::<IpAddr>().is_err(),
+            TargetKind::Ip | TargetKind::Network => false,
+        }
+    }
+
     /// Normalized host or network.
     pub fn host(&self) -> &str {
         &self.host

@@ -19,6 +19,7 @@ profiles:
       en: "Directory mode, quiet, results written to a file."
       pl: "Tryb katalogów, cicho, wyniki do pliku."
     args: ["dir", "-u", "{target}", "-w", "{wordlist}", "-q", "-o", "{output}"]
+    host_header_args: ["-H", "Host: {target_hostport}"]
     parser:
       kind: regex_lines
       emits: asset

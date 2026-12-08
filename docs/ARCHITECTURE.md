@@ -66,7 +66,9 @@ Dependencies point one way: `aegis-cli` → (`aegis-core`, `aegis-db`,
    `target_binding: pinned` substitutes a verified address, so the tool cannot
    perform a second lookup and race the guard. `target_binding: resolve` keeps
    the host name for TLS/SNI and appends the manifest's `resolve_args` host →
-   address mapping. A pre-existing bug that accepted a name when only one of
+   address mapping. A pinned profile may append `host_header_args` to keep a
+   virtual host's `Host` header; those arguments may use only `{target_host}`
+   and `{target_hostport}`. A pre-existing bug that accepted a name when only one of
    several answers was in scope is fixed: every answer must pass.
 4. **No shell and a strict target grammar.** `runner::run` calls
    `Command::new(program).args(&args)` with an owned `Vec<String>`. There is no

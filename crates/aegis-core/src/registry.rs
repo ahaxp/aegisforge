@@ -583,6 +583,13 @@ pub struct ToolProfile {
     /// Parser for this profile's output (tier A or C).
     #[serde(default)]
     pub parser: Option<ParserSpec>,
+    /// Arguments that restore a virtual host's `Host` header when a named
+    /// target is pinned to its address, for example
+    /// `["-H", "Host: {target_hostport}"]`. They may use only `{target_host}`
+    /// and `{target_hostport}`, and are appended only for `pinned` targets
+    /// that carry a name.
+    #[serde(default)]
+    pub host_header_args: Vec<String>,
 }
 
 /// One tool definition loaded from a YAML file below `manifests/tools/`.
@@ -1179,6 +1186,7 @@ impl ToolManifest {
                 ));
             }
         }
+        self.validate_host_header_args(name, profile, &used)?;
         if let Some(requires_scope) = profile.requires_scope {
             let uses_scope_target = used.iter().any(|placeholder| {
                 self.placeholders
@@ -1204,6 +1212,76 @@ impl ToolManifest {
             }
         }
         Ok(used)
+    }
+
+    /// Validates the optional virtual-host header arguments.
+    ///
+    /// Only a pinned name loses its host name, so only that combination may
+    /// declare these arguments. Restricting them to two engine-owned
+    /// placeholders keeps the connection target (`{target}`) the only value a
+    /// profile can point a scanner at.
+    fn validate_host_header_args(
+        &self,
+        name: &str,
+        profile: &ToolProfile,
+        used: &BTreeSet<String>,
+    ) -> Result<(), ManifestError> {
+        if profile.host_header_args.is_empty() {
+            return Ok(());
+        }
+        if self.target_binding != TargetBinding::Pinned {
+            return Err(invalid(
+                &self.id,
+                &format!(
+                    "profile {name:?} host_header_args only applies to target_binding: pinned; {} keeps the name in {{target}}",
+                    self.target_binding.as_str()
+                ),
+            ));
+        }
+        let uses_scope_target = used.iter().any(|placeholder| {
+            self.placeholders
+                .get(placeholder)
+                .map(|spec| spec.kind == PlaceholderKind::ScopeTarget)
+                .unwrap_or(false)
+        });
+        if !uses_scope_target {
+            return Err(invalid(
+                &self.id,
+                &format!("profile {name:?} host_header_args needs a scope_target placeholder"),
+            ));
+        }
+        let allowed = ["target_host", "target_hostport"];
+        let mut uses_host = false;
+        for arg in &profile.host_header_args {
+            if let Some(bad) = arg.chars().find(|c| is_shell_metacharacter(*c)) {
+                return Err(invalid(
+                    &self.id,
+                    &format!(
+                        "host header argument {arg:?} contains the shell metacharacter {bad:?}"
+                    ),
+                ));
+            }
+            for placeholder in placeholder_names(arg).map_err(|error| attach_id(error, &self.id))? {
+                if !allowed.contains(&placeholder.as_str()) {
+                    return Err(invalid(
+                        &self.id,
+                        &format!(
+                            "host header argument {arg:?} may use only {{target_host}} or {{target_hostport}}, not {{{placeholder}}}"
+                        ),
+                    ));
+                }
+                uses_host = true;
+            }
+        }
+        if !uses_host {
+            return Err(invalid(
+                &self.id,
+                &format!(
+                    "profile {name:?} host_header_args must use {{target_host}} or {{target_hostport}}"
+                ),
+            ));
+        }
+        Ok(())
     }
 
     /// Risk level that applies to one profile.
@@ -1384,6 +1462,12 @@ impl ToolManifest {
 
         let reserved: BTreeSet<&str> = RESERVED_PLACEHOLDERS.iter().copied().collect();
         let mut plan = self.render_template_set(requested, &merged, &reserved)?;
+        if self.target_binding == TargetBinding::Pinned && target.is_named() {
+            let (_, profile) = self.profile(requested)?;
+            for arg in &profile.host_header_args {
+                plan.args.push(self.render_arg(arg, &merged, &reserved)?);
+            }
+        }
         if self.target_binding == TargetBinding::Resolve {
             for arg in &self.resolve_args {
                 plan.args.push(self.render_arg(arg, &merged, &reserved)?);
@@ -2446,6 +2530,62 @@ timeout_secs: 60
             .render_authorized(None, &target, &values())
             .expect("render");
         assert_eq!(plan.args.last().map(String::as_str), Some("10.20.0.77"));
+    }
+
+    #[test]
+    fn a_pinned_named_target_restores_the_host_header() {
+        use crate::scope::{ScopeGuard, TargetScope};
+
+        let text = NMAP.replace(
+            "    args: [\"-sT\", \"-sV\", \"--top-ports\", \"1000\", \"-oX\", \"{output}\", \"{target}\"]\n",
+            "    args: [\"-sT\", \"-sV\", \"--top-ports\", \"1000\", \"-oX\", \"{output}\", \"{target}\"]\n    host_header_args: [\"-H\", \"Host: {target_hostport}\"]\n",
+        );
+        let tool = manifest(&text);
+        tool.validate().expect("valid");
+
+        let mut scope = TargetScope::new("ENG-2026-042", "client");
+        scope.allow_cidr("10.20.0.0/24").expect("cidr");
+        scope.allow_domain("app.example.com").expect("domain");
+        let guard =
+            ScopeGuard::with_resolver(scope, |_| Some(vec!["10.20.0.77".parse().expect("ip")]))
+                .expect("guard");
+
+        let target = guard
+            .authorize("https://app.example.com:8443/login")
+            .expect("authorized");
+        let plan = tool
+            .render_authorized(None, &target, &values())
+            .expect("render");
+        assert_eq!(plan.args[plan.args.len() - 2], "-H");
+        assert_eq!(plan.args[plan.args.len() - 1], "Host: app.example.com:8443");
+        assert!(
+            plan.args.iter().any(|arg| arg.contains("10.20.0.77")),
+            "the connection target stays pinned"
+        );
+
+        let address = guard.authorize("10.20.0.77").expect("authorized");
+        let plan = tool
+            .render_authorized(None, &address, &values())
+            .expect("render");
+        assert!(
+            !plan.args.iter().any(|arg| arg.starts_with("Host:")),
+            "an address target needs no host header"
+        );
+    }
+
+    #[test]
+    fn host_header_args_reject_other_placeholders() {
+        let text = NMAP.replace(
+            "    args: [\"-sT\", \"-sV\", \"--top-ports\", \"1000\", \"-oX\", \"{output}\", \"{target}\"]\n",
+            "    args: [\"-sT\", \"-sV\", \"--top-ports\", \"1000\", \"-oX\", \"{output}\", \"{target}\"]\n    host_header_args: [\"-H\", \"Host: {target_ip}\"]\n",
+        );
+        let error = manifest(&text).validate().expect_err("must fail");
+        match error {
+            ManifestError::Invalid { message, .. } => {
+                assert!(message.contains("target_host"), "{message}")
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[test]

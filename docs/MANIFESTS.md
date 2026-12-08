@@ -184,6 +184,7 @@ carries a gentle default and a slower, riskier technique:
 | `rate_limit: { rps, concurrency }` | start rate and concurrency for this profile |
 | `privileges` | extra capabilities, merged with the tool's declarations |
 | `parser` | declarative (tier A) or external (tier C) output mapping |
+| `host_header_args` | arguments that restore a virtual host's `Host` header for a pinned name, for example `["-H", "Host: {target_hostport}"]` |
 
 `aegis tools schema` prints the JSON Schema generated from the Rust types
 (`schemars`). Editors and assistants can use `docs/manifest.schema.json` for
@@ -256,6 +257,13 @@ target_binding: name
   `{target_port}`, `{target_url}` and `{target_rule}` are reserved placeholders
   filled from the authorized target; `resolve_args` must use `{target_ip}` at
   least once, otherwise the tool would resolve independently.
+- A pinned name reaches the tool as an address, so an HTTP scanner would send
+  that address as `Host` and miss a virtual host. A profile can append
+  `host_header_args` for that case, for example
+  `["-H", "Host: {target_hostport}"]`. They may use only `{target_host}` and
+  `{target_hostport}`, and the engine appends them only when the authorized
+  target carries a name; the connection target stays pinned. TLS SNI is still
+  the pinned address, so a host that needs SNI should use `resolve`.
 - Redirects are off by default. No argument template — a profile, `resolve_args`,
   `rate_args` or `no_redirect_args` — may contain `--location`,
   `-fr`, `--follow-redirects` or `-follow-redirects` unless the manifest sets
@@ -459,6 +467,10 @@ parser:
   the array with `, `, so an httpx `tech` list stays evidence on one endpoint
   instead of becoming three endpoints. Expansion is limited to `jsonl` and
   `json`.
+- A value that starts with `/` is joined to the target the parser was given
+  before it is classified. A path-only tool such as `gobuster` therefore records
+  `https://app.example.com/admin`, not a bare `/admin`; a target path and scheme
+  are preserved.
 - A manifest with a tier A parser declares `fixtures`; the loader refuses a
   missing file and `crates/aegis-parsers/tests/catalog.rs` runs the parser
   over it.

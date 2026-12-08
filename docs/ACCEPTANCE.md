@@ -191,6 +191,8 @@ reading the whole tree.
 | --- | --- |
 | One DNS resolution; every answer checked; verified addresses pinned | `scope::tests::authorize_resolves_a_name_exactly_once_and_pins_every_answer`, `every_resolved_address_must_be_inside_the_networks`, `a_denied_resolved_address_beats_the_name_rule` |
 | A page of targets holds the pinned addresses, not names the tool would resolve again | `aegis-cli` `commands::tests::a_page_is_written_with_the_addresses_the_guard_pinned` |
+| A pinned name can keep a virtual host's `Host` header without changing the connection target | `registry::tests::a_pinned_named_target_restores_the_host_header`, `host_header_args_reject_other_placeholders` |
+| A path-only parser output becomes a full URL asset | `aegis-parsers` `declarative::tests::a_reported_path_is_joined_to_the_target`, the `gobuster` fixture and golden snapshot |
 | IPv4-mapped IPv6 cannot bypass an IPv4 deny rule | `scope::tests::ipv4_mapped_targets_are_checked_as_ipv4`, `ipv4_mapped_networks_are_canonicalized_on_both_sides` |
 | A network target never includes a denied address or slice | `scope::tests::a_network_target_may_not_touch_a_deny_rule` |
 | Typed placeholders reject a mismatch before spawn | `registry::tests::typed_placeholders_reject_a_mismatched_value`, `target_values_cannot_look_like_flags`, `url_parameters_never_carry_credentials` |
