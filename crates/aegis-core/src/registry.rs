@@ -466,6 +466,7 @@ impl ParserSpec {
     fn allowed_key(&self, key: &str, emits: EmitKind) -> bool {
         match self.kind {
             ParserKind::RegexLines if key == "pattern" => true,
+            ParserKind::Json if key == "record" => true,
             ParserKind::XmlXpath if key == "record" => true,
             _ => emits.fields().contains(&key),
         }

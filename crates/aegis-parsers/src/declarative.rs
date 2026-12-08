@@ -21,7 +21,8 @@
 //! `ParserSpec::validate`) before any output exists and applied here with a
 //! closed set of expressions:
 //!
-//! * `jsonl` / `json` — `$.field`, `$.nested.field`, `$.items[0].name`.
+//! * `jsonl` / `json` — `$.field`, `$.nested.field`, `$.items[0].name`; a
+//!   `json` mapping may also name a `record` path to select a repeated array.
 //! * `csv` — a column name from the header line.
 //! * `regex_lines` — `pattern` holds a regex with named groups; the other
 //!   entries name a group (or a numeric index).
@@ -99,10 +100,25 @@ fn json_records(
         Value::Array(items) => items,
         other => vec![other],
     };
+    let record_path = map.get("record").map(String::as_str);
     let mut records = Vec::with_capacity(items.len());
     for item in &items {
-        records.extend(json_record(item, map));
-        check_record_count(records.len())?;
+        // A `record` entry selects the repeated array inside each document,
+        // for example `results` in a dirsearch report or `vulnerabilities`
+        // inside every host of a nikto report. Without it the document itself
+        // is the record, which is what a plain object or array wants.
+        let selected: Vec<&Value> = match record_path {
+            Some(path) => match json_lookup(item, path) {
+                Some(Value::Array(entries)) => entries.iter().collect(),
+                Some(other) => vec![other],
+                None => Vec::new(),
+            },
+            None => vec![item],
+        };
+        for entry in selected {
+            records.extend(json_record(entry, map));
+            check_record_count(records.len())?;
+        }
     }
     Ok(records)
 }
@@ -116,6 +132,9 @@ fn json_records(
 fn json_record(value: &Value, map: &BTreeMap<String, String>) -> Vec<Record> {
     let mut rows = vec![Record::new()];
     for (field, expression) in map {
+        if field == "record" {
+            continue;
+        }
         let (path, expand) = match expression.strip_suffix("[*]") {
             Some(base) => (base, true),
             None => (expression.as_str(), false),
@@ -923,6 +942,54 @@ mod tests {
             1,
             "the repeated hostname is deduplicated"
         );
+    }
+
+    #[test]
+    fn a_json_record_path_selects_a_repeated_array() {
+        let text = r#"{"info":{"args":"-u https://example.com"},"results":[{"url":"https://example.com/admin","status":301},{"url":"https://example.com/login","status":200}]}"#;
+        let parser = spec(
+            ParserKind::Json,
+            EmitKind::Asset,
+            &[("record", "$.results"), ("value", "$.url")],
+        );
+        let output = parse_declarative(&parser, text, &context()).expect("parse");
+        assert_eq!(output.assets.len(), 2);
+        assert!(output
+            .assets
+            .iter()
+            .any(|asset| asset.value == "https://example.com/login"));
+    }
+
+    #[test]
+    fn a_json_record_path_walks_a_top_level_array() {
+        let text = r#"[{"host":"example.com","vulnerabilities":[{"msg":"header missing","url":"https://example.com/"}]},{"host":"api.example.com","vulnerabilities":[{"msg":"outdated server","url":"https://api.example.com/"}]}]"#;
+        let parser = spec(
+            ParserKind::Json,
+            EmitKind::Finding,
+            &[
+                ("record", "$.vulnerabilities"),
+                ("title", "$.msg"),
+                ("evidence", "$.url"),
+            ],
+        );
+        let output = parse_declarative(&parser, text, &context()).expect("parse");
+        assert_eq!(output.findings.len(), 2);
+        assert_eq!(output.findings[0].title, "header missing");
+        assert_eq!(
+            output.findings[1].evidence.as_deref(),
+            Some("https://api.example.com/")
+        );
+    }
+
+    #[test]
+    fn a_missing_json_record_path_yields_no_records() {
+        let parser = spec(
+            ParserKind::Json,
+            EmitKind::Asset,
+            &[("record", "$.results"), ("value", "$.url")],
+        );
+        let output = parse_declarative(&parser, r#"{"info":{}}"#, &context()).expect("parse");
+        assert!(output.is_empty());
     }
 
     #[test]

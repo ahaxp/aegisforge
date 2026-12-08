@@ -462,6 +462,11 @@ parser:
   `csv` maps header column names; `regex_lines` takes a `pattern` entry with
   named groups; `xml_xpath` takes a `record` entry plus relative paths such
   as `address/@addr` and `hostnames/hostname/text()`.
+- A `json` mapping may also take a `record` entry naming the repeated array,
+  such as `record: "$.results"` for a dirsearch report or
+  `record: "$.vulnerabilities"` for a nikto host. The path is resolved against
+  every top-level document, so a report that is an array of hosts works too.
+  Without `record`, the document itself is the record.
 - `$.answers[*]` expands an array into one record per element, which is how
   dnsx records every A answer as its own IP asset. A plain `$.answers` joins
   the array with `, `, so an httpx `tech` list stays evidence on one endpoint
